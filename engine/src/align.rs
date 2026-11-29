@@ -188,21 +188,9 @@ fn fit(pairs: &[Pair], reposition: bool) -> Option<[f64; 9]> {
         return Some(shift);
     }
     let mut seed = 12345u32;
-    let mut next = || {
-        seed ^= seed << 13;
-        seed ^= seed >> 17;
-        seed ^= seed << 5;
-        (seed % 1_000_000) as f64 / 1e6
-    };
     let mut best: Option<([f64; 9], usize)> = None;
     for _ in 0..500 {
-        let mut pick: Vec<usize> = Vec::with_capacity(4);
-        while pick.len() < 4 {
-            let i = (next() * pairs.len() as f64) as usize % pairs.len();
-            if !pick.contains(&i) {
-                pick.push(i);
-            }
-        }
+        let pick = draw(&mut seed, 4, pairs.len());
         let corner = |f: fn(&Pair) -> (f64, f64)| std::array::from_fn(|k| <[f64; 2]>::from(f(&pairs[pick[k]])));
         let Some(h) = homography(corner(|p| p.0), corner(|p| p.1)) else { continue };
         let n = inliers(&h, pairs);
@@ -214,6 +202,271 @@ fn fit(pairs: &[Pair], reposition: bool) -> Option<[f64; 9]> {
         Some((h, n)) if n as f64 > inliers(&shift, pairs) as f64 * 1.1 => Some(h),
         _ => Some(shift),
     }
+}
+
+// `k` distinct indices below `n` (n >= k) from a xorshift sequence.
+fn draw(seed: &mut u32, k: usize, n: usize) -> Vec<usize> {
+    let mut pick: Vec<usize> = Vec::with_capacity(k);
+    while pick.len() < k {
+        *seed ^= *seed << 13;
+        *seed ^= *seed >> 17;
+        *seed ^= *seed << 5;
+        let i = ((*seed % 1_000_000) as f64 / 1e6 * n as f64) as usize % n;
+        if !pick.contains(&i) {
+            pick.push(i);
+        }
+    }
+    pick
+}
+
+// Least-squares translation, rotation and uniform scale (z' = a z + b over complex numbers).
+fn similarity_ls(pairs: &[&Pair]) -> Option<[f64; 9]> {
+    let n = pairs.len() as f64;
+    let (fx, fy) = (pairs.iter().map(|p| p.0 .0).sum::<f64>() / n, pairs.iter().map(|p| p.0 .1).sum::<f64>() / n);
+    let (tx, ty) = (pairs.iter().map(|p| p.1 .0).sum::<f64>() / n, pairs.iter().map(|p| p.1 .1).sum::<f64>() / n);
+    let (mut re, mut im, mut den) = (0.0, 0.0, 0.0);
+    for ((x, y), (u, v)) in pairs.iter().map(|p| **p) {
+        let (ax, ay, bx, by) = (x - fx, y - fy, u - tx, v - ty);
+        (re, im, den) = (re + ax * bx + ay * by, im + ax * by - ay * bx, den + ax * ax + ay * ay);
+    }
+    if den < 1e-9 {
+        return None;
+    }
+    let (ar, ai) = (re / den, im / den);
+    Some([ar, -ai, tx - (ar * fx - ai * fy), ai, ar, ty - (ai * fx + ar * fy), 0.0, 0.0, 1.0])
+}
+
+// Collage: the similarity of 300 seeded draws of 2 with the most inliers, refit on its inliers.
+fn similarity(pairs: &[Pair]) -> Option<[f64; 9]> {
+    if pairs.len() < 2 {
+        return fit(pairs, true);
+    }
+    let mut seed = 12345u32;
+    let mut best: Option<([f64; 9], usize)> = None;
+    for _ in 0..300 {
+        let pick = draw(&mut seed, 2, pairs.len());
+        let Some(m) = similarity_ls(&[&pairs[pick[0]], &pairs[pick[1]]]) else { continue };
+        let n = inliers(&m, pairs);
+        if best.is_none_or(|(_, b)| n > b) {
+            best = Some((m, n));
+        }
+    }
+    let (m, _) = best?;
+    let close: Vec<&Pair> = pairs.iter().filter(|(f, t)| {
+        let p = map(&m, *f);
+        (p.0 - t.0).hypot(p.1 - t.1) <= 3.0
+    }).collect();
+    if close.len() >= 2 { similarity_ls(&close) } else { Some(m) }
+}
+
+// Sum of squared reprojection errors, each capped at 3 px.
+fn cost(m: &[f64; 9], pairs: &[Pair]) -> f64 {
+    pairs.iter().map(|(f, t)| {
+        let p = map(m, *f);
+        ((p.0 - t.0).powi(2) + (p.1 - t.1).powi(2)).min(9.0)
+    }).sum()
+}
+
+/// Edit > Auto-Align Layers and Photomerge layouts.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Projection {
+    Auto,
+    Perspective,
+    Collage,
+    Cylindrical,
+    Spherical,
+    Reposition,
+}
+
+impl Projection {
+    pub fn parse(s: &str) -> Result<Projection, String> {
+        Ok(match s {
+            "auto" => Projection::Auto,
+            "perspective" => Projection::Perspective,
+            "collage" => Projection::Collage,
+            "cylindrical" => Projection::Cylindrical,
+            "spherical" => Projection::Spherical,
+            "reposition" => Projection::Reposition,
+            _ => return Err(format!("unknown projection {s}")),
+        })
+    }
+
+    fn curved(self) -> bool {
+        matches!(self, Projection::Cylindrical | Projection::Spherical)
+    }
+
+    // On a cylinder or sphere a camera turning about its center only shifts the image.
+    fn fit(self, pairs: &[Pair]) -> Option<[f64; 9]> {
+        match self {
+            Projection::Reposition | Projection::Cylindrical | Projection::Spherical => fit(pairs, true),
+            Projection::Collage => similarity(pairs),
+            Projection::Auto | Projection::Perspective => fit(pairs, false),
+        }
+    }
+}
+
+// One layer's source geometry: center `c`, radius unit `rho` (half diagonal), radial distortion `k`
+// (distorted = undistorted * (1 + k s^2), s = radius / rho) and focal length `f` of a curved projection.
+#[derive(Clone, Copy, Debug)]
+struct Lens {
+    c: (f64, f64),
+    rho: f64,
+    k: f64,
+    f: f64,
+    proj: Projection,
+}
+
+impl Lens {
+    fn of(b: [i32; 4], k: f64, f: f64, proj: Projection) -> Lens {
+        let c = (b[0] as f64 + (b[2] - 1) as f64 / 2.0, b[1] as f64 + (b[3] - 1) as f64 / 2.0);
+        Lens { c, rho: (b[2] as f64).hypot(b[3] as f64) / 2.0, k, f, proj }
+    }
+
+    fn identity(&self) -> bool {
+        self.k == 0.0 && !self.proj.curved()
+    }
+
+    fn distort(&self, (x, y): (f64, f64)) -> (f64, f64) {
+        let (dx, dy) = (x - self.c.0, y - self.c.1);
+        let g = 1.0 + self.k * (dx * dx + dy * dy) / (self.rho * self.rho);
+        (self.c.0 + dx * g, self.c.1 + dy * g)
+    }
+
+    // Fixed-point inverse of `distort`; converges for |k| <= 0.3 inside the image.
+    fn undistort(&self, (x, y): (f64, f64)) -> (f64, f64) {
+        let (dx, dy) = (x - self.c.0, y - self.c.1);
+        let (mut ux, mut uy) = (dx, dy);
+        if self.k != 0.0 {
+            for _ in 0..30 {
+                let g = 1.0 + self.k * (ux * ux + uy * uy) / (self.rho * self.rho);
+                (ux, uy) = (dx / g, dy / g);
+            }
+        }
+        (self.c.0 + ux, self.c.1 + uy)
+    }
+
+    // Source pixel -> its place on the corrected (and projected) image.
+    fn fwd(&self, p: (f64, f64)) -> (f64, f64) {
+        let (x, y) = self.undistort(p);
+        let (dx, dy, f) = (x - self.c.0, y - self.c.1, self.f);
+        let (u, v) = match self.proj {
+            Projection::Cylindrical => (f * dx.atan2(f), f * dy / dx.hypot(f)),
+            Projection::Spherical => (f * dx.atan2(f), f * dy.atan2(dx.hypot(f))),
+            _ => (dx, dy),
+        };
+        (self.c.0 + u, self.c.1 + v)
+    }
+
+    fn inv(&self, (u, v): (f64, f64)) -> Option<(f64, f64)> {
+        let (du, dv, f) = (u - self.c.0, v - self.c.1, self.f);
+        let lim = std::f64::consts::FRAC_PI_2 - 1e-3;
+        let (dx, dy) = match self.proj {
+            Projection::Cylindrical | Projection::Spherical => {
+                let (t, p) = (du / f, dv / f);
+                if t.abs() >= lim || (self.proj == Projection::Spherical && p.abs() >= lim) {
+                    return None;
+                }
+                let x = f * t.tan();
+                (x, if self.proj == Projection::Cylindrical { p * x.hypot(f) } else { x.hypot(f) * p.tan() })
+            }
+            _ => (du, dv),
+        };
+        Some(self.distort((self.c.0 + dx, self.c.1 + dy)))
+    }
+}
+
+// A layer resampled through its lens and fit: straight RGBA over `r` and the source radius `s`
+// (in units of `rho`) behind every pixel.
+struct Warped {
+    id: u32,
+    r: [i32; 4],
+    rgba: Vec<f32>,
+    s: Vec<f32>,
+}
+
+// Gaussian elimination with partial pivoting on the n x n system `a` x = `b`.
+fn solve(mut a: Vec<f64>, mut b: Vec<f64>) -> Option<Vec<f64>> {
+    let n = b.len();
+    for col in 0..n {
+        let piv = (col..n).max_by(|&i, &j| a[i * n + col].abs().total_cmp(&a[j * n + col].abs()))?;
+        if a[piv * n + col].abs() < 1e-12 {
+            return None;
+        }
+        for k in 0..n {
+            a.swap(col * n + k, piv * n + k);
+        }
+        b.swap(col, piv);
+        for row in col + 1..n {
+            let q = a[row * n + col] / a[col * n + col];
+            for k in col..n {
+                a[row * n + k] -= q * a[col * n + k];
+            }
+            b[row] -= q * b[col];
+        }
+    }
+    let mut x = vec![0.0; n];
+    for row in (0..n).rev() {
+        let s: f64 = (row + 1..n).map(|k| a[row * n + k] * x[k]).sum();
+        x[row] = (b[row] - s) / a[row * n + row];
+    }
+    Some(x)
+}
+
+// Vignette Removal: one radial falloff exp(a s^2 + b s^4) for the set (one lens) plus a gain per
+// layer, fitted by least squares to the log luminance ratios where two layers overlap, then divided out.
+fn devignette(ws: &mut [Warped]) -> Option<(f64, f64)> {
+    let n = 1 + ws.len();
+    let (mut ata, mut atb, mut rows) = (vec![0f64; n * n], vec![0f64; n], 0usize);
+    for i in 0..ws.len() {
+        for j in i + 1..ws.len() {
+            let (a, b) = (&ws[i], &ws[j]);
+            let o = super::transform::intersect(a.r, b.r);
+            let step = ((o[2] as f64 * o[3] as f64 / 40_000.0).sqrt() as usize).max(1);
+            for y in (o[1]..o[1] + o[3]).step_by(step) {
+                for x in (o[0]..o[0] + o[2]).step_by(step) {
+                    let at = |w: &Warped| ((y - w.r[1]) as usize) * w.r[2] as usize + (x - w.r[0]) as usize;
+                    let (pa, pb) = (at(a), at(b));
+                    let (la, lb) = (luminance(&a.rgba[pa * 4..pa * 4 + 4])[0], luminance(&b.rgba[pb * 4..pb * 4 + 4])[0]);
+                    if a.rgba[pa * 4 + 3] < 0.999 || b.rgba[pb * 4 + 3] < 0.999 || !(0.02..0.98).contains(&la) || !(0.02..0.98).contains(&lb) {
+                        continue;
+                    }
+                    let (sa, sb) = ((a.s[pa] as f64).powi(2), (b.s[pb] as f64).powi(2));
+                    let mut row = vec![0f64; n];
+                    (row[0], row[1]) = (sa - sb, sa * sa - sb * sb);
+                    // Layer 0 keeps its gain, so the system has one solution.
+                    if i > 0 {
+                        row[1 + i] = 1.0;
+                    }
+                    row[1 + j] = -1.0;
+                    let rhs = (la as f64).ln() - (lb as f64).ln();
+                    for r in 0..n {
+                        atb[r] += row[r] * rhs;
+                        for c in 0..n {
+                            ata[r * n + c] += row[r] * row[c];
+                        }
+                    }
+                    rows += 1;
+                }
+            }
+        }
+    }
+    if rows < 100 {
+        return None;
+    }
+    for d in 0..n {
+        ata[d * n + d] += 1e-6;
+    }
+    let x = solve(ata, atb)?;
+    for w in ws.iter_mut() {
+        for (px, &s) in w.rgba.chunks_exact_mut(4).zip(&w.s) {
+            if px[3] > 0.0 {
+                let s2 = (s as f64).powi(2);
+                let v = (x[0] * s2 + x[1] * s2 * s2).exp().clamp(0.1, 10.0) as f32;
+                px[..3].iter_mut().for_each(|c| *c /= v);
+            }
+        }
+    }
+    Some((x[0], x[1]))
 }
 
 fn invertible(m: &[f64; 9]) -> bool {
@@ -446,52 +699,172 @@ impl Document {
         Ok(d)
     }
 
-    // The homography taking each layer above the bottom one onto it; layers without a fit are left out.
-    fn align_fits(&self, layers: &[u32], reposition: bool, max_features: usize) -> Result<Vec<(u32, [f64; 9])>, String> {
+    // The lens of the bottom layer and, for each layer above it with a fit, the transform taking its
+    // lens output onto the bottom one. With `distortion` or a curved projection, the distortion and
+    // focal length shared by the set are the grid values with the least total reprojection error.
+    fn align_fits(&self, layers: &[u32], proj: Projection, distortion: bool, max_features: usize) -> Result<Option<(Lens, Vec<(u32, [f64; 9], Lens)>)>, String> {
         for &id in layers {
             self.check_pixel_edit(id)?;
             if self.node(id)?.locks.position {
                 return Err("layer position is locked".into());
             }
         }
-        let gray = |id: u32| -> Result<Option<(Gray, (f64, f64))>, String> {
+        let gray = |id: u32| -> Result<Option<(Gray, [i32; 4])>, String> {
             let Some(b) = self.layer_bounds(id)? else { return Ok(None) };
             check_area(b)?;
             let v = luminance(&self.straight_plane(id, b)?);
-            Ok(Some((Gray { w: b[2] as usize, h: b[3] as usize, v }, (b[0] as f64, b[1] as f64))))
+            Ok(Some((Gray { w: b[2] as usize, h: b[3] as usize, v }, b)))
         };
-        let Some((rg, ro)) = gray(layers[0])? else { return Ok(Vec::new()) };
+        let Some((rg, rb)) = gray(layers[0])? else { return Ok(None) };
         let rf = harris(&rg, max_features);
-        let mut fits = Vec::new();
+        let mut sets = Vec::new();
         for &id in &layers[1..] {
-            let Some((g, o)) = gray(id)? else { continue };
+            let Some((g, b)) = gray(id)? else { continue };
             let pairs: Vec<Pair> = match_features(&g, &harris(&g, max_features), &rg, &rf)
                 .into_iter()
-                .map(|(f, t)| ((f.0 + o.0, f.1 + o.1), (t.0 + ro.0, t.1 + ro.1)))
+                .map(|(f, t)| ((f.0 + b[0] as f64, f.1 + b[1] as f64), (t.0 + rb[0] as f64, t.1 + rb[1] as f64)))
                 .collect();
-            if let Some(m) = fit(&pairs, reposition).filter(invertible) {
-                fits.push((id, m));
-            }
+            sets.push((id, b, pairs));
         }
-        Ok(fits)
+        let fits = |k: f64, f: f64| {
+            let rl = Lens::of(rb, k, f, proj);
+            sets.iter().map(move |(id, b, pairs)| {
+                let l = Lens::of(*b, k, f, proj);
+                let mapped: Vec<Pair> = pairs.iter().map(|(a, t)| (l.fwd(*a), rl.fwd(*t))).collect();
+                (*id, proj.fit(&mapped).filter(invertible), l, mapped)
+            })
+        };
+        let total = |k: f64, f: f64| -> f64 { fits(k, f).map(|(_, m, _, p)| m.map_or(9.0 * p.len() as f64, |m| cost(&m, &p))).sum() };
+        let (mut k, mut f) = (0.0, rb[2].max(rb[3]) as f64);
+        if distortion || proj.curved() {
+            let ks: Vec<f64> = if distortion { (-30..=30).map(|i| i as f64 * 0.01).collect() } else { vec![0.0] };
+            // Longest focal length first, so a flat set (any long focal length fits) stays least warped.
+            let fs: Vec<f64> = if proj.curved() { (0..60).rev().map(|i| rb[2] as f64 * 0.3 * 1.06f64.powi(i)).collect() } else { vec![f] };
+            let mut best = (f64::MAX, k, f);
+            let try_at = |best: &mut (f64, f64, f64), k: f64, f: f64| {
+                let c = total(k, f);
+                if c < best.0 - 1e-9 {
+                    *best = (c, k, f);
+                }
+            };
+            ks.iter().for_each(|&k| fs.iter().for_each(|&f| try_at(&mut best, k, f)));
+            let (k0, f0) = (best.1, best.2);
+            if distortion {
+                (-10..=10).for_each(|i| try_at(&mut best, k0 + i as f64 * 0.001, f0));
+            }
+            let k1 = best.1;
+            if proj.curved() {
+                (-6..=6).for_each(|i| try_at(&mut best, k1, f0 * 1.005f64.powi(i * 2)));
+            }
+            (k, f) = (best.1, best.2);
+        }
+        let out = fits(k, f).filter_map(|(id, m, l, _)| m.map(|m| (id, m, l))).collect();
+        Ok(Some((Lens::of(rb, k, f, proj), out)))
     }
 
-    /// Edit > Auto-Align Layers: moves every selected pixel layer onto the bottom one, by shift only
-    /// with `reposition`. Returns how many layers moved.
-    pub fn auto_align(&mut self, ids: &[u32], reposition: bool) -> Result<u32, String> {
+    // Resamples layer `id` (bilinear) through its lens inverse and the inverse of `m`.
+    fn lens_warp(&self, id: u32, m: &[f64; 9], lens: &Lens) -> Result<Option<Warped>, String> {
+        let Some(b) = self.layer_bounds(id)? else { return Ok(None) };
+        let mi = super::canvas::invert3(m).ok_or("No layer could be aligned.")?;
+        let src = self.rgba_plane(self.node(id)?.pixel_tiles()?, b, None).data;
+        let (sw, sh) = (b[2] as i64, b[3] as i64);
+        let (mut x0, mut y0, mut x1, mut y1) = (f64::MAX, f64::MAX, f64::MIN, f64::MIN);
+        for i in 0..=64 {
+            let t = i as f64 / 64.0;
+            let (ex, ey) = (b[0] as f64 + t * (sw - 1) as f64, b[1] as f64 + t * (sh - 1) as f64);
+            for p in [(ex, b[1] as f64), (ex, (b[1] as i64 + sh - 1) as f64), (b[0] as f64, ey), ((b[0] as i64 + sw - 1) as f64, ey)] {
+                let q = map(m, lens.fwd(p));
+                if q.0.is_finite() && q.1.is_finite() {
+                    (x0, y0, x1, y1) = (x0.min(q.0), y0.min(q.1), x1.max(q.0), y1.max(q.1));
+                }
+            }
+        }
+        if x0 > x1 || (x1 - x0) * (y1 - y0) > super::transform::MAX_PIXELS as f64 {
+            return Err("transform result is too large".into());
+        }
+        let r = [x0.floor() as i32 - 2, y0.floor() as i32 - 2, (x1.ceil() - x0.floor()) as i32 + 5, (y1.ceil() - y0.floor()) as i32 + 5];
+        check_area(r)?;
+        let (w, h) = (r[2] as usize, r[3] as usize);
+        let (mut rgba, mut s) = (vec![0f32; w * h * 4], vec![0f32; w * h]);
+        for y in 0..h {
+            for x in 0..w {
+                let q = map(&mi, ((r[0] + x as i32) as f64, (r[1] + y as i32) as f64));
+                let Some((sx, sy)) = lens.inv(q) else { continue };
+                let (sx, sy) = (sx - b[0] as f64, sy - b[1] as f64);
+                if !(sx > -1.0 && sy > -1.0 && sx < sw as f64 && sy < sh as f64) {
+                    continue;
+                }
+                let (fx, fy) = (sx.floor(), sy.floor());
+                let (ax, ay) = ((sx - fx) as f32, (sy - fy) as f32);
+                let u = y * w + x;
+                for (dx, dy, wt) in [(0, 0, (1.0 - ax) * (1.0 - ay)), (1, 0, ax * (1.0 - ay)), (0, 1, (1.0 - ax) * ay), (1, 1, ax * ay)] {
+                    let (ix, iy) = (fx as i64 + dx, fy as i64 + dy);
+                    if wt > 0.0 && (0..sw).contains(&ix) && (0..sh).contains(&iy) {
+                        let at = ((iy * sw + ix) * 4) as usize;
+                        for c in 0..4 {
+                            rgba[u * 4 + c] += wt * src[at + c];
+                        }
+                    }
+                }
+                let a = rgba[u * 4 + 3];
+                if a > 1e-6 {
+                    rgba[u * 4..u * 4 + 3].iter_mut().for_each(|c| *c /= a);
+                }
+                s[u] = ((sx + b[0] as f64 - lens.c.0).hypot(sy + b[1] as f64 - lens.c.1) / lens.rho) as f32;
+            }
+        }
+        Ok(Some(Warped { id, r, rgba, s }))
+    }
+
+    // Aligns `layers` onto the bottom one; a lens correction or curved projection resamples every
+    // layer, the bottom one included. Returns how many layers above the bottom one moved.
+    fn align_layers(&mut self, layers: &[u32], proj: Projection, vignette: bool, distortion: bool, max_features: usize) -> Result<u32, String> {
+        let Some((rl, fits)) = self.align_fits(layers, proj, distortion, max_features)? else { return Ok(0) };
+        if fits.is_empty() {
+            return Ok(0);
+        }
+        if !vignette && rl.identity() {
+            for (id, m, _) in &fits {
+                self.transform_layer_with(*id, m, Interp::Bicubic, false)?;
+            }
+            return Ok(fits.len() as u32);
+        }
+        let mut ws = Vec::with_capacity(fits.len() + 1);
+        for (id, m, l) in std::iter::once((layers[0], [1.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 1.0], rl)).chain(fits.iter().copied()) {
+            ws.extend(self.lens_warp(id, &m, &l)?);
+        }
+        if vignette {
+            devignette(&mut ws);
+        }
+        for wp in &ws {
+            let (r, w) = (wp.r, wp.r[2] as usize);
+            let tiles = self.render_tiles_with(r, None, true, |ox, oy, buf| {
+                for p in 0..TILE_PIXELS {
+                    let (x, y) = (ox + (p % TILE) as i32 - r[0], oy + (p / TILE) as i32 - r[1]);
+                    if x >= 0 && y >= 0 && x < r[2] && y < r[3] {
+                        let at = (y as usize * w + x as usize) * 4;
+                        buf[p * 4..p * 4 + 4].copy_from_slice(&wp.rgba[at..at + 4]);
+                    }
+                }
+                true
+            })?;
+            *self.node_mut(wp.id)?.pixel_tiles_mut()? = tiles;
+        }
+        Ok(fits.len() as u32)
+    }
+
+    /// Edit > Auto-Align Layers: moves every selected pixel layer onto the bottom one by `proj`,
+    /// with optional Vignette Removal and Geometric Distortion correction. Returns how many layers moved.
+    pub fn auto_align(&mut self, ids: &[u32], proj: Projection, vignette: bool, distortion: bool) -> Result<u32, String> {
         self.check_idle()?;
         let layers = self.pixel_stack(Some(ids));
         if layers.len() < 2 {
             return Err("Select at least two pixel layers to align.".into());
         }
-        let fits = self.align_fits(&layers, reposition, 400)?;
-        if fits.is_empty() {
-            return Err("No layer could be aligned.".into());
+        match self.align_layers(&layers, proj, vignette, distortion, 400)? {
+            0 => Err("No layer could be aligned.".into()),
+            n => Ok(n),
         }
-        for (id, m) in &fits {
-            self.transform_layer_with(*id, m, Interp::Bicubic, false)?;
-        }
-        Ok(fits.len() as u32)
     }
 
     /// Edit > Auto-Blend Layers: gives every selected pixel layer a (feathered) mask, by seams for a
@@ -507,6 +880,7 @@ impl Document {
         let mut region: Option<[i32; 4]> = None;
         for &id in &layers {
             self.check_pixel_edit(id)?;
+            self.refuse_background(id, "a layer mask")?;
             if let Some(b) = self.layer_bounds(id)? {
                 region = Some(region.map_or(b, |r| {
                     let (x0, y0) = (r[0].min(b[0]), r[1].min(b[1]));
@@ -554,26 +928,23 @@ impl Document {
         Ok(())
     }
 
-    /// File > Automate > Photomerge: Auto-Align (perspective) of all pixel layers, then, with
-    /// `blend`, a seamless panorama Auto-Blend. Returns how many layers moved; without `blend`
-    /// a merge that aligns nothing fails.
-    pub fn photomerge(&mut self, blend: bool) -> Result<u32, String> {
+    /// File > Automate > Photomerge: Auto-Align of all pixel layers by `proj` (with the lens
+    /// corrections), then, with `blend`, a seamless panorama Auto-Blend. Returns how many layers
+    /// moved; without `blend` a merge that aligns nothing fails.
+    pub fn photomerge(&mut self, proj: Projection, blend: bool, vignette: bool, distortion: bool) -> Result<u32, String> {
         self.check_idle()?;
         let layers = self.pixel_stack(None);
         if layers.len() < 2 {
             return Err("Photomerge needs at least two pixel layers.".into());
         }
-        let fits = self.align_fits(&layers, false, 800)?;
-        if fits.is_empty() && !blend {
+        let n = self.align_layers(&layers, proj, vignette, distortion, 800)?;
+        if n == 0 && !blend {
             return Err("No layer could be aligned.".into());
-        }
-        for (id, m) in &fits {
-            self.transform_layer_with(*id, m, Interp::Bicubic, false)?;
         }
         if blend {
             self.auto_blend(&layers, false, true)?;
         }
-        Ok(fits.len() as u32)
+        Ok(n)
     }
 }
 
@@ -631,7 +1002,7 @@ mod tests {
             let top = d.add_layer("shifted", 1).unwrap();
             // The top layer shows the texture moved by (+7, -5).
             paint(&mut d, top, [20, 20, 230, 230], |x, y| [texture(x - 7, y + 5); 3]);
-            assert_eq!(d.auto_align(&[top, 1], reposition).unwrap(), 1);
+            assert_eq!(d.auto_align(&[top, 1], if reposition { Projection::Reposition } else { Projection::Auto }, false, false).unwrap(), 1);
             let mut off = 0;
             for (x, y) in [(60, 60), (100, 140), (150, 90), (190, 180)] {
                 let (a, b) = (px(&d, 1, x, y)[0], px(&d, top, x, y)[0]);
@@ -650,8 +1021,8 @@ mod tests {
         paint(&mut d, 1, [0, 0, 64, 64], |_, _| [128; 3]);
         let top = d.add_layer("flat", 1).unwrap();
         paint(&mut d, top, [0, 0, 64, 64], |_, _| [90; 3]);
-        assert_eq!(d.auto_align(&[1, top], false).unwrap_err(), "No layer could be aligned.");
-        assert_eq!(d.auto_align(&[1], false).unwrap_err(), "Select at least two pixel layers to align.");
+        assert_eq!(d.auto_align(&[1, top], Projection::Auto, false, false).unwrap_err(), "No layer could be aligned.");
+        assert_eq!(d.auto_align(&[1], Projection::Auto, false, false).unwrap_err(), "Select at least two pixel layers to align.");
     }
 
     #[test]
@@ -699,12 +1070,12 @@ mod tests {
         paint(&mut d, 1, [0, 0, 160, 256], |x, y| [texture(x, y); 3]);
         let top = d.add_layer("right", 1).unwrap();
         paint(&mut d, top, [90, 0, 256, 256], |x, y| [texture(x - 4, y - 3); 3]);
-        assert_eq!(d.photomerge(true).unwrap(), 1);
+        assert_eq!(d.photomerge(Projection::Auto, true, false, false).unwrap(), 1);
         assert!(d.node(1).unwrap().mask.is_some() && d.node(top).unwrap().mask.is_some());
         let (a, b) = (px(&d, 1, 130, 120)[0], px(&d, top, 130, 120)[0]);
         assert!((a - b).abs() < 3.0 / 255.0, "{a} vs {b}");
         let mut one = Document::new(32, 32, 8).unwrap();
-        assert_eq!(one.photomerge(true).unwrap_err(), "Photomerge needs at least two pixel layers.");
+        assert_eq!(one.photomerge(Projection::Auto, true, false, false).unwrap_err(), "Photomerge needs at least two pixel layers.");
     }
 
     #[test]
@@ -731,5 +1102,152 @@ mod tests {
         assert_eq!(px(d, 1, 300, 10)[3], 0.0, "off-canvas pixels stay empty");
         let small = Document::new(10, 10, 8).unwrap();
         assert!(acc.add(&small, 0, 0, 0.0).is_err());
+    }
+
+    // Mean absolute red difference of layers `a` and `b` where both are opaque (every 3rd pixel of `r`).
+    fn mean_diff(d: &Document, a: u32, b: u32, r: [i32; 4]) -> f32 {
+        let (mut sum, mut n) = (0f32, 0);
+        for y in (r[1]..r[3]).step_by(3) {
+            for x in (r[0]..r[2]).step_by(3) {
+                let (p, q) = (px(d, a, x, y), px(d, b, x, y));
+                if p[3] > 0.999 && q[3] > 0.999 {
+                    (sum, n) = (sum + (p[0] - q[0]).abs(), n + 1);
+                }
+            }
+        }
+        assert!(n > 200, "{n} overlap samples");
+        sum / n as f32
+    }
+
+    // A camera turned by `yaw` (focal 200 px, 240 x 180 px) looking at the texture on a cylinder or sphere.
+    fn curved_view(spherical: bool, yaw: f64) -> impl Fn(i32, i32) -> [u8; 3] {
+        move |x, y| {
+            let (dx, dy, f) = (x as f64 - 119.5, y as f64 - 89.5, 200.0);
+            let (rx, rz) = (dx * yaw.cos() + f * yaw.sin(), -dx * yaw.sin() + f * yaw.cos());
+            let v = if spherical { dy.atan2(rx.hypot(rz)) } else { dy / rx.hypot(rz) };
+            [texture((f * rx.atan2(rz) + 110.0).round() as i32, (f * v + 100.0).round() as i32); 3]
+        }
+    }
+
+    #[test]
+    fn cylindrical_and_spherical_estimate_the_focal_length_and_align_a_turned_camera() {
+        for (proj, spherical) in [(Projection::Cylindrical, false), (Projection::Spherical, true)] {
+            let mut d = Document::new(240, 180, 8).unwrap();
+            paint(&mut d, 1, [0, 0, 240, 180], curved_view(spherical, 0.0));
+            let top = d.add_layer("turned", 1).unwrap();
+            paint(&mut d, top, [0, 0, 240, 180], curved_view(spherical, 0.3));
+            let (rl, fits) = d.align_fits(&[1, top], proj, false, 400).unwrap().unwrap();
+            assert!((rl.f - 200.0).abs() < 16.0, "{proj:?}: focal {}", rl.f);
+            let m = fits[0].1;
+            assert!((m[2] - 60.0).abs() < 2.0 && m[5].abs() < 2.0, "{proj:?}: shift {m:?}");
+            assert_eq!(d.auto_align(&[1, top], proj, false, false).unwrap(), 1);
+            let e = mean_diff(&d, 1, top, [60, 10, 230, 170]);
+            assert!(e < 0.05, "{proj:?}: the turned layer lies on the bottom one ({e})");
+        }
+    }
+
+    #[test]
+    fn collage_fits_a_similarity_and_aligns_a_rotated_scaled_copy() {
+        let (ang, sc, tx, ty) = (6f64.to_radians(), 1.08, 5.0, -3.0);
+        let sim = move |x: f64, y: f64| {
+            let (dx, dy) = (x - 128.0, y - 128.0);
+            (128.0 + sc * (ang.cos() * dx - ang.sin() * dy) + tx, 128.0 + sc * (ang.sin() * dx + ang.cos() * dy) + ty)
+        };
+        let mut d = Document::new(256, 256, 8).unwrap();
+        paint(&mut d, 1, [0, 0, 256, 256], |x, y| [texture(x, y); 3]);
+        let top = d.add_layer("turned", 1).unwrap();
+        paint(&mut d, top, [30, 30, 226, 226], move |x, y| {
+            let (u, v) = sim(x as f64, y as f64);
+            [texture(u.round() as i32, v.round() as i32); 3]
+        });
+        let (_, fits) = d.align_fits(&[1, top], Projection::Collage, false, 400).unwrap().unwrap();
+        let m = fits[0].1;
+        let (a, b) = (sc * ang.cos(), sc * ang.sin());
+        assert!((m[0] - a).abs() < 0.01 && (m[3] - b).abs() < 0.01, "{m:?}");
+        assert!(m[0] == m[4] && m[1] == -m[3] && m[6] == 0.0 && m[7] == 0.0, "a similarity: {m:?}");
+        let (cx, cy) = map(&m, (128.0, 128.0));
+        assert!((cx - 133.0).abs() < 1.5 && (cy - 125.0).abs() < 1.5, "{cx} {cy}");
+        assert_eq!(d.auto_align(&[1, top], Projection::Collage, false, false).unwrap(), 1);
+        let e = mean_diff(&d, 1, top, [60, 60, 200, 200]);
+        assert!(e < 0.05, "aligned copy differs by {e}");
+    }
+
+    #[test]
+    fn geometric_distortion_is_estimated_with_the_alignment_and_undone() {
+        let k0 = -0.15;
+        let lens = Lens::of([0, 0, 256, 256], k0, 1.0, Projection::Auto);
+        // Two barrel-distorted views of the texture, the second moved by (40, 25).
+        let view = move |ox: f64, oy: f64| {
+            move |x: i32, y: i32| {
+                let (u, v) = lens.undistort((x as f64, y as f64));
+                [texture((u + ox).round() as i32, (v + oy).round() as i32); 3]
+            }
+        };
+        let mut d = Document::new(256, 256, 8).unwrap();
+        paint(&mut d, 1, [0, 0, 256, 256], view(20.0, 30.0));
+        let top = d.add_layer("moved", 1).unwrap();
+        paint(&mut d, top, [0, 0, 256, 256], view(60.0, 55.0));
+        let (rl, _) = d.align_fits(&[1, top], Projection::Auto, true, 400).unwrap().unwrap();
+        assert!((rl.k - k0).abs() < 0.02, "k {}", rl.k);
+        let mut plain = d.clone();
+        assert_eq!(d.auto_align(&[1, top], Projection::Reposition, false, true).unwrap(), 1);
+        assert_eq!(plain.auto_align(&[1, top], Projection::Reposition, false, false).unwrap(), 1);
+        let (e, e0) = (mean_diff(&d, 1, top, [30, 30, 200, 200]), mean_diff(&plain, 1, top, [30, 30, 200, 200]));
+        assert!(e < 0.04 && e < e0 * 0.6, "corrected {e}, shift only {e0}");
+    }
+
+    #[test]
+    fn vignette_removal_divides_out_the_radial_falloff_of_every_layer() {
+        let scene = |x: i32, y: i32| (60.0 + 0.6 * texture(x, y) as f64) / 255.0;
+        let vig = |r: [i32; 4], x: i32, y: i32| {
+            let l = Lens::of([r[0], r[1], r[2] - r[0], r[3] - r[1]], 0.0, 1.0, Projection::Auto);
+            1.0 - 0.3 * ((x as f64 - l.c.0).hypot(y as f64 - l.c.1) / l.rho).powi(2)
+        };
+        let (ra, rb) = ([0, 0, 200, 200], [120, 0, 320, 200]);
+        let mut d = Document::new(320, 200, 8).unwrap();
+        paint(&mut d, 1, ra, move |x, y| [(scene(x, y) * vig(ra, x, y) * 255.0).round() as u8; 3]);
+        let top = d.add_layer("right", 1).unwrap();
+        paint(&mut d, top, rb, move |x, y| [(scene(x - 7, y + 4) * vig(rb, x, y) * 255.0).round() as u8; 3]);
+        assert!((px(&d, 1, 3, 3)[0] as f64 - scene(3, 3)).abs() > 0.05, "the corners start dark");
+        assert_eq!(d.auto_align(&[1, top], Projection::Reposition, true, false).unwrap(), 1);
+        for (id, x, y) in [(1, 3, 3), (1, 190, 195), (1, 100, 100), (1, 5, 150), (top, 300, 150), (top, 120, 10), (top, 200, 100), (top, 305, 190)] {
+            let v = px(&d, id, x, y)[0] as f64;
+            assert!((v - scene(x, y)).abs() < 0.025, "layer {id} at ({x}, {y}): {v} vs {}", scene(x, y));
+        }
+    }
+
+    // A 256 x 4 px 32-bit radiance ramp from 2^-4 to 2^12, toned by `params` to 8 bits; the red row.
+    fn tone_ramp(params: &str) -> Vec<f32> {
+        let mut d = Document::new(256, 4, 32).unwrap();
+        let mut buf = vec![0f32; TILE_PIXELS * 4];
+        for p in 0..TILE_PIXELS {
+            let v = 2f32.powf((p % TILE) as f32 / 16.0 - 4.0);
+            buf[p * 4..p * 4 + 4].copy_from_slice(&[v, v, v, 1.0]);
+        }
+        let tile = Tile { id: d.alloc_tile_id(), px: Arc::new(Pixels::from_straight(32, &buf)) };
+        if let Kind::Pixel(t) = &mut d.nodes[0].kind {
+            t.put(0, 0, Some(tile));
+        }
+        d.tone_layer(1, &format!(r#"{{"kind":"hdr_toning","params":{{"radius":16,"strength":0.5,"detail":30,"shadow":0,"highlight":0,"exposure":0,"gamma":1,"vibrance":0,"saturation":0,{params}}}}}"#)).unwrap();
+        d.convert_depth(8).unwrap();
+        (0..256).map(|x| px(&d, 1, x, 2)[0]).collect()
+    }
+
+    #[test]
+    fn merge_to_hdr_tone_mapping_maps_a_radiance_ramp_into_range_in_order() {
+        for method in ["local_adaptation", "equalize_histogram", "exposure_gamma", "highlight_compression"] {
+            let row = tone_ramp(&format!(r#""method":"{method}""#));
+            assert!(row.iter().all(|v| (0.0..=1.0).contains(v)), "{method}");
+            assert!(row[24..232].windows(2).all(|w| w[1] >= w[0] - 2.0 / 255.0), "{method}: brighter radiance stays brighter");
+            assert!(row[232] - row[24] > 0.4, "{method}: spread {} .. {}", row[24], row[232]);
+        }
+        let plain = tone_ramp(r#""method":"local_adaptation""#);
+        assert_eq!(tone_ramp(r#""method":"local_adaptation","curve":[[0,0],[255,255]]"#), plain, "a straight curve changes nothing");
+        let inverted = tone_ramp(r#""method":"local_adaptation","curve":[[0,255],[255,0]]"#);
+        for x in [40, 128, 220] {
+            assert!((inverted[x] - (1.0 - plain[x])).abs() < 3.0 / 255.0, "x {x}: {} vs {}", inverted[x], plain[x]);
+        }
+        let mut d = Document::new(8, 8, 32).unwrap();
+        assert!(d.tone_layer(1, r#"{"kind":"hdr_toning","params":{"method":"local_adaptation","radius":16,"strength":0.5,"detail":30,"shadow":0,"highlight":0,"exposure":0,"gamma":1,"vibrance":0,"saturation":0,"curve":[[0,0]]}}"#).is_err());
     }
 }

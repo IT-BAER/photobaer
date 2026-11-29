@@ -10,21 +10,23 @@ import { setIn } from '../layerStyle.ts';
 import { ValueInput } from '../LevelsCurvesBody.tsx';
 import { Field } from '../PropertiesPanel.tsx';
 import type { Viewer } from '../viewer.ts';
-import type { DocInfo } from '../worker/types.ts';
+import type { DocInfo, SmartFilterKind } from '../worker/types.ts';
 import { applyFilter, type CurvePoint, type GalleryLayer, type Light, type ParamValue, type PathPoint } from './lastFilter.ts';
 import { BlurGalleryOverlay } from './BlurGalleryOverlay.tsx';
 import { snap, type Box } from './gallery.ts';
 import { GalleryStack, localFields } from './GalleryStack.tsx';
 import { engineLabel } from './labels.ts';
+import { LENS_TOOLS, LensTools, type LensTab } from './LensTools.tsx';
 import { FlamePath, LightsEditor } from './RenderEditors.tsx';
 import { ShearCurve } from './ShearCurve.tsx';
-import { defaults, previewScale, visibleParams, type FilterSpec } from './schema.ts';
+import { backgroundRgb, defaults, previewScale, visibleParams, type FilterSpec } from './schema.ts';
 
 type Target = 'pixels' | 'mask' | 'selection';
 type Show = (d: DocInfo | null) => void;
 type Params = Record<string, ParamValue>;
 type FadeParams = { opacity: number; mode: string };
-export type FilterRequest = { type: 'filter'; spec: FilterSpec; id: number; target: Target } | { type: 'fade'; id: number; step: string };
+// `fid`: re-edits that smart filter of layer `id`, starting from `init`.
+export type FilterRequest = { type: 'filter'; spec: FilterSpec; id: number; target: Target; fid?: number; init?: Params } | { type: 'fade'; id: number; step: string };
 export interface FilterDialogHandle { open(r: FilterRequest): void }
 
 const FADE_DEFAULTS: Params = { opacity: 100, mode: 'normal' };
@@ -43,6 +45,7 @@ export function FilterDialog({ ref, viewer, show, setError }: {
   const [alt, setAlt] = useState(false);
   // Blur Gallery dialogs stay non-modal so the canvas overlay takes the pointer; handles map onto the layer bounds.
   const [box, setBox] = useState<Box | null>(null);
+  const [lensTab, setLensTab] = useState<LensTab>('auto');
   // `gen` drops scheduled renders once params change or the dialog closes; `session`: a worker preview is open.
   const st = useRef({ gen: 0, session: false, closing: false, chain: Promise.resolve() as Promise<unknown>, timers: [] as ReturnType<typeof setTimeout>[] });
 
@@ -52,8 +55,9 @@ export function FilterDialog({ ref, viewer, show, setError }: {
   const stop = () => { st.current.gen++; st.current.timers.forEach(clearTimeout); st.current.timers = []; };
   const preview = (r: FilterRequest, p: Params, view: number[], scale: number) => {
     st.current.session = true;
+    if (r.type === 'filter' && r.fid !== undefined) return client.call('setSmartFilter', r.id, r.fid, { filter: { kind: r.spec.id, params: p } as SmartFilterKind }, 'Smart Filter', true);
     return r.type === 'filter'
-      ? client.call('applyFilter', r.id, r.target, { kind: r.spec.id, params: p }, r.spec.label, true, view, scale)
+      ? client.call('applyFilter', r.id, r.target, { kind: r.spec.id, params: p }, r.spec.label, true, view, scale, backgroundRgb())
       : client.call('fade', r.id, p as FadeParams, true);
   };
   const endSession = async (commit: boolean) => {
@@ -61,7 +65,7 @@ export function FilterDialog({ ref, viewer, show, setError }: {
     st.current.session = false;
     show(await client.call('previewEnd', commit));
   };
-  const reset = (r: FilterRequest) => setParams(r.type === 'filter' ? defaults(r.spec) : FADE_DEFAULTS);
+  const reset = (r: FilterRequest) => setParams(r.type === 'filter' ? r.init ?? defaults(r.spec) : FADE_DEFAULTS);
 
   useImperativeHandle(ref, () => ({
     open(r) {
@@ -71,7 +75,8 @@ export function FilterDialog({ ref, viewer, show, setError }: {
       reset(r);
       setAlt(false);
       setBox(null);
-      if (r.type === 'filter' && r.spec.group === 'blurGallery') {
+      setLensTab('auto');
+      if (r.type === 'filter' && (r.spec.group === 'blurGallery' || LENS_TOOLS.has(r.spec.id))) {
         dialog.current?.show();
         client.call('movingBounds', r.id).then(b => setBox(b as Box | null)).catch(e => setError((e as Error).message));
       } else dialog.current?.showModal();
@@ -114,9 +119,13 @@ export function FilterDialog({ ref, viewer, show, setError }: {
           if (st.current.session) { await preview(r, p, [], 1); await endSession(true); } else show(await client.call('fade', r.id, p as FadeParams));
           return;
         }
+        if (r.fid !== undefined) {
+          if (st.current.session) { await preview(r, p, [], 1); await endSession(true); } else show(await client.call('setSmartFilter', r.id, r.fid, { filter: { kind: r.spec.id, params: p } as SmartFilterKind }, 'Smart Filter'));
+          return;
+        }
         await applyFilter(async f => {
           if (st.current.session) { await preview(r, f.params, [], 1); await endSession(true); }
-          else show(await client.call('applyFilter', r.id, r.target, { kind: f.kind, params: f.params }, f.label));
+          else show(await client.call('applyFilter', r.id, r.target, { kind: f.kind, params: f.params }, f.label, false, [], 1, backgroundRgb()));
         }, { kind: r.spec.id, params: p, label: r.spec.label });
       } catch (e) {
         await endSession(false);
@@ -141,9 +150,12 @@ export function FilterDialog({ ref, viewer, show, setError }: {
   const fields = req?.type === 'filter' ? localFields(req.spec) : fadeFields();
   const gallery = req?.type === 'filter' && req.spec.group === 'blurGallery' ? req.spec.id.replace('blur_gallery.', '') : null;
   const stacked = req?.type === 'filter' && req.spec.params.some(p => p.kind === 'stack');
+  const lens = req?.type === 'filter' && LENS_TOOLS.has(req.spec.id) ? req.spec.id : null;
+  // Lens Correction: Auto Scale Image and Edge on the Auto Correction tab, the rest on Custom.
+  const tabbed = (path: string) => lens !== 'tool.lens_correction' || (path === 'autoScale' || path === 'edgeMode') === (lensTab === 'auto');
   return (
-    <dialog ref={dialog} className={gallery ? 'filter-dialog docked' : stacked ? 'filter-dialog wide' : 'filter-dialog'} aria-label={title} onClose={cancel}
-      onKeyDown={e => { setAlt(e.altKey); if (gallery && e.key === 'Escape') dialog.current?.close(); }} onKeyUp={e => setAlt(e.altKey)}>
+    <dialog ref={dialog} className={gallery || lens ? 'filter-dialog docked' : stacked ? 'filter-dialog wide' : 'filter-dialog'} aria-label={title} onClose={cancel}
+      onKeyDown={e => { setAlt(e.altKey); if ((gallery || lens) && e.key === 'Escape') dialog.current?.close(); }} onKeyUp={e => setAlt(e.altKey)}>
       {gallery && box && (
         <BlurGalleryOverlay kind={gallery} params={params} box={box} viewer={viewer}
           onChange={patch => setParams(q => ({ ...q, ...snap(req?.type === 'filter' ? req.spec.params : [], patch) }))} onCancel={() => dialog.current?.close()} />
@@ -157,7 +169,8 @@ export function FilterDialog({ ref, viewer, show, setError }: {
         {req?.type === 'filter' && req.spec.params.filter(p => p.kind === 'lights' || p.kind === 'path').map(p => p.kind === 'lights'
           ? <LightsEditor key={p.key} value={params[p.key] as Light[]} onChange={v => setParams(q => ({ ...q, [p.key]: v }))} />
           : <FlamePath key={p.key} value={params[p.key] as PathPoint[]} onChange={v => setParams(q => ({ ...q, [p.key]: v }))} />)}
-        {req && fields.filter(f => !f.path.startsWith('kernel.')).map(f => <Field key={f.path} spec={f} params={params} onChange={(path, v) => setParams(q => setIn(q, path, v as ParamValue))} />)}
+        {lens && <LensTools kind={lens} params={params} set={setParams} box={box} viewer={viewer} tab={lensTab} setTab={setLensTab} setError={setError} onCancel={() => dialog.current?.close()} />}
+        {req && fields.filter(f => !f.path.startsWith('kernel.') && tabbed(f.path)).map(f => <Field key={f.path} spec={f} params={params} onChange={(path, v) => setParams(q => setIn(q, path, v as ParamValue))} />)}
         {req?.type === 'filter' && req.spec.params.some(p => p.kind === 'kernel') && (
           <div className="kernel-grid">
             {fields.filter(f => f.path.startsWith('kernel.')).map(f => f.type === 'number' && (
@@ -183,6 +196,6 @@ export function FilterDialog({ ref, viewer, show, setError }: {
 // A filter command: runs at once without visible params, else opens the dialog.
 export function runFilter(spec: FilterSpec, id: number, target: Target, dialog: FilterDialogHandle | null, show: Show) {
   if (visibleParams(spec).length) { dialog?.open({ type: 'filter', spec, id, target }); return Promise.resolve(); }
-  return applyFilter(async f => show(await client.call('applyFilter', id, target, { kind: f.kind, params: f.params }, f.label)),
+  return applyFilter(async f => show(await client.call('applyFilter', id, target, { kind: f.kind, params: f.params }, f.label, false, [], 1, backgroundRgb())),
     { kind: spec.id, params: defaults(spec), label: spec.label });
 }

@@ -101,16 +101,8 @@
       "Layers to Files…"
      ],
      [
-      "Layer Comps to Files (PNG)…",
-      "Layer Comps to Files (PNG)…"
-     ],
-     [
-      "Layer Comps to Files (JPEG)…",
-      "Layer Comps to Files (JPEG)…"
-     ],
-     [
-      "Layer Comps to Files (WebP)…",
-      "Layer Comps to Files (WebP)…"
+      "Layer Comps to Files…",
+      "Layer Comps to Files…"
      ],
      [
       "Data Sets as Files…",
@@ -180,6 +172,10 @@
      [
       "Load Files into Stack…",
       "Load Files into Stack…"
+     ],
+     [
+      "Statistics…",
+      "Statistics…"
      ],
      [
       "Stop Script",
@@ -452,13 +448,46 @@
     ]
    ],
    [
+    "Presets",
+    "Presets",
+    "›",
+    [
+     [
+      "Preset Manager…",
+      "Preset Manager…"
+     ],
+     [
+      "Export/Import Presets…",
+      "Export/Import Presets…"
+     ]
+    ]
+   ],
+   [
     "Search…",
     "Search…",
     "Ctrl+F"
    ],
    [
+    "Check Spelling…",
+    "Check Spelling…"
+   ],
+   [
     "Find and Replace Text…",
     "Find and Replace Text…"
+   ],
+   [
+    "Keyboard Shortcuts…",
+    "Keyboard Shortcuts…",
+    "Alt+Shift+Ctrl+K"
+   ],
+   [
+    "Menus…",
+    "Menus…",
+    "Alt+Shift+Ctrl+M"
+   ],
+   [
+    "Toolbar…",
+    "Toolbar…"
    ],
    [
     "Preferences",
@@ -466,8 +495,49 @@
     "›",
     [
      [
+      "General…",
+      "General…",
+      "Ctrl+K"
+     ],
+     [
+      "Interface…",
+      "Interface…"
+     ],
+     [
+      "Workspace…",
+      "Workspace…"
+     ],
+     [
+      "Tools…",
+      "Tools…"
+     ],
+     [
+      "File Handling…",
+      "File Handling…"
+     ],
+     [
+      "Export…",
+      "Export…"
+     ],
+     [
+      "Performance…",
+      "Performance…"
+     ],
+     [
       "Cursors…",
       "Cursors…"
+     ],
+     [
+      "Transparency & Gamut…",
+      "Transparency & Gamut…"
+     ],
+     [
+      "Type…",
+      "Type…"
+     ],
+     [
+      "Dictionaries…",
+      "Dictionaries…"
      ]
     ]
    ]
@@ -480,6 +550,18 @@
    [
     "New Group",
     "New Group"
+   ],
+   [
+    "Frame from Layers",
+    "Frame from Layers"
+   ],
+   [
+    "Layer from Background…",
+    "Layer from Background…"
+   ],
+   [
+    "Background from Layer",
+    "Background from Layer"
    ],
    [
     "Layer via Copy",
@@ -1052,6 +1134,17 @@
      [
       "Clear Smart Filters",
       "Clear Smart Filters"
+     ]
+    ]
+   ],
+   [
+    "Video Layers",
+    "Video Layers",
+    "›",
+    [
+     [
+      "New Video Layer from File…",
+      "New Video Layer from File…"
      ]
     ]
    ],
@@ -2243,6 +2336,61 @@
     "Shift+Ctrl+Y"
    ],
    [
+    "Pixel Aspect Ratio",
+    "Pixel Aspect Ratio",
+    "›",
+    [
+     [
+      "Custom Pixel Aspect Ratio…",
+      "Custom Pixel Aspect Ratio…"
+     ],
+     [
+      "Delete Pixel Aspect Ratio…",
+      "Delete Pixel Aspect Ratio…"
+     ],
+     [
+      "Reset Pixel Aspect Ratios…",
+      "Reset Pixel Aspect Ratios…"
+     ],
+     [
+      "Square",
+      "Square"
+     ],
+     [
+      "D1/DV NTSC (0.91)",
+      "D1/DV NTSC (0.91)"
+     ],
+     [
+      "D1/DV PAL (1.09)",
+      "D1/DV PAL (1.09)"
+     ],
+     [
+      "D1/DV NTSC Widescreen (1.21)",
+      "D1/DV NTSC Widescreen (1.21)"
+     ],
+     [
+      "HDV 1080/DVCPRO HD 720 (1.33)",
+      "HDV 1080/DVCPRO HD 720 (1.33)"
+     ],
+     [
+      "D1/DV PAL Widescreen (1.46)",
+      "D1/DV PAL Widescreen (1.46)"
+     ],
+     [
+      "Anamorphic 2:1 (2)",
+      "Anamorphic 2:1 (2)"
+     ],
+     [
+      "DVCPRO HD 1080 (1.5)",
+      "DVCPRO HD 1080 (1.5)"
+     ]
+    ]
+   ],
+   [
+    "Pixel Aspect Ratio Correction",
+    "✓ Pixel Aspect Ratio Correction"
+   ],
+   [
     "32-bit Preview Options…",
     "32-bit Preview Options…"
    ],
@@ -2285,6 +2433,10 @@
    [
     "Flip Horizontal",
     "✓ Flip Horizontal"
+   ],
+   [
+    "Pattern Preview",
+    "✓ Pattern Preview"
    ],
    [
     "Screen Mode",
@@ -2642,6 +2794,10 @@
    [
     "Swatches",
     "Swatches"
+   ],
+   [
+    "Timeline",
+    "✓ Timeline"
    ],
    [
     "Tool Presets",

@@ -235,7 +235,7 @@ impl Document {
                 let grown = |b: [i32; 4]| if spec.keep_alpha || spec.exec == Exec::Global { b } else { grow(b, f.reach()) };
                 let tiles = self.node(id)?.pixel_tiles()?.clone();
                 // Point, pin and path params are fractions of the tight bounds, so only they pay for them in a preview.
-                let exact = spec.params.iter().any(|p| matches!(p.kind, PKind::Point | PKind::Pins | PKind::Paths));
+                let exact = spec.params.iter().any(|p| matches!(p.kind, PKind::Point | PKind::Pins | PKind::Paths | PKind::Constraints));
                 // Render filters fill empty layers; Liquify and the warps move pixels into empty
                 // areas (the warps read the tight bounds as their source rect).
                 let b = if spec.group == "render" || spec.id == "liquify" || spec.extent.is_some() {

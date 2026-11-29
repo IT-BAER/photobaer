@@ -1,6 +1,7 @@
 // Type tool edit session (docs/M4.md section 10): the text model edits, the session's own undo with
 // typing coalescing, and caret/selection math over the engine's text_layout (text space).
 import type { TextJson } from '../psd/text.ts';
+import { intensityOf } from './color.ts';
 
 export interface LayoutLine {
   x: number; y: number; width: number; ascent: number; descent: number;
@@ -40,7 +41,7 @@ export function newText(o: TypeOptions, shape: TextJson, origin: [number, number
       length: 0, family: o.family, style: o.style, postscript_name: '', size: o.size, tracking: 0, leading: null, color: o.color,
       faux_bold: false, faux_italic: false, underline: false, strikethrough: false, caps: 'normal', baseline: 'normal',
       baseline_shift: 0, horizontal_scale: 1, vertical_scale: 1, anti_alias: 'sharp', ligatures: true, discretionary_ligatures: false,
-      kerning: 'metrics', language: '', no_break: false, tsume: 0, features: {},
+      kerning: 'metrics', language: '', no_break: false, tsume: 0, features: {}, ...(intensityOf(o.color) ? { intensity: intensityOf(o.color) } : {}),
     }],
     paragraphs: [{
       length: 0, alignment: o.alignment, indent_left: 0, indent_right: 0, indent_first: 0, space_before: 0, space_after: 0,

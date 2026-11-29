@@ -9,7 +9,7 @@ import { client } from './client.ts';
 import { sendVariableImages } from './app/variableImages.ts';
 import { flatNodes } from './layers.ts';
 import {
-  defaultPixels, imageKey, importDataSets, setBinding, setPixelOptions, valueOf, type DataSet, type PixelMethod, type PixelOptions, type VariableKind, type Variables,
+  decodeText, defaultPixels, imageKey, importDataSets, setBinding, setPixelOptions, valueOf, type DataSet, type PixelMethod, type TextEncodingName, type PixelOptions, type VariableKind, type Variables,
 } from './app/variables.ts';
 import type { LayerNode } from './worker/types.ts';
 
@@ -221,12 +221,13 @@ export function ImportDataSetsDialog({ ref }: { ref: Ref<ImportSetsHandle> }) {
   const [file, setFile] = useState<File | null>(null);
   const [names, setNames] = useState(true);
   const [replace, setReplace] = useState(true);
+  const [encoding, setEncoding] = useState<TextEncodingName>('utf-8');
   const [error, setError] = useState('');
   useImperativeHandle(ref, () => ({ open(m, done) { job.current = { m, done }; setFile(null); setError(''); dialog.current?.showModal(); } }));
   async function run() {
     if (!file || !job.current) return;
     try {
-      const r = importDataSets(job.current.m, await file.text(), { firstColumnIsName: names, replace });
+      const r = importDataSets(job.current.m, decodeText(new Uint8Array(await file.arrayBuffer()), encoding), { firstColumnIsName: names, replace });
       dialog.current?.close();
       const added = r.added, unknown = r.unknown.join(', '), missing = r.missing.join(', ');
       const report = [plural(added, { one: 'Imported # data set.', other: 'Imported # data sets.' }),
@@ -240,7 +241,11 @@ export function ImportDataSetsDialog({ ref }: { ref: Ref<ImportSetsHandle> }) {
       <form onSubmit={e => { e.preventDefault(); void run(); }}>
         <h2><Trans>Import Data Sets</Trans></h2>
         <label><Trans>File</Trans> <input type="file" accept=".csv,.tsv,.txt,text/csv,text/plain" onChange={e => { setFile(e.currentTarget.files?.[0] ?? null); setError(''); }} /></label>
-        <p className="hint"><Trans>UTF-8 text, comma, semicolon or tab separated; the first row names the variables.</Trans></p>
+        <label><Trans>Encoding</Trans> <select value={encoding} onChange={e => setEncoding(e.currentTarget.value as TextEncodingName)}>
+          <option value="utf-8">{t`Unicode (UTF-8)`}</option><option value="utf-16le">{t`Unicode (UTF-16 Little Endian)`}</option>
+          <option value="utf-16be">{t`Unicode (UTF-16 Big Endian)`}</option><option value="windows-1252">{t`Windows Western (1252)`}</option>
+        </select></label>
+        <p className="hint"><Trans>Comma, semicolon or tab separated text; the first row names the variables.</Trans></p>
         <label className="radio"><input type="checkbox" checked={names} onChange={e => setNames(e.currentTarget.checked)} /> <Trans>Use the first column for data set names</Trans></label>
         <label className="radio"><input type="checkbox" checked={replace} onChange={e => setReplace(e.currentTarget.checked)} /> <Trans>Replace existing data sets</Trans></label>
         {error && <p className="hint bad" role="alert">{error}</p>}

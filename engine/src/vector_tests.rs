@@ -38,7 +38,7 @@ fn rect(l: f64, t: f64, r: f64, b: f64) -> VectorPath {
 }
 
 fn solid(color: [u8; 3]) -> FillContent {
-    FillContent::Solid(crate::content::SolidFill { color })
+    FillContent::Solid(crate::content::SolidFill { color, intensity: 0.0 })
 }
 
 fn shape_layer(d: &mut Document, above: u32, path: VectorPath, fill: Option<[u8; 3]>, stroke: Option<ShapeStroke>) -> u32 {

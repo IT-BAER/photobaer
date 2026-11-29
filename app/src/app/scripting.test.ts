@@ -5,14 +5,17 @@ import { scriptHost, scriptSource, type ScriptDeps } from './scripting.ts';
 import type { DocInfo } from '../worker/types.ts';
 
 function deps(doc: object | null = { name: 'a', layers: [{ id: 1 }] }) {
-  const calls: unknown[][] = [], alerts: string[] = [], downloads: unknown[][] = [];
+  const calls: unknown[][] = [], alerts: string[] = [], downloads: unknown[][] = [], docs: unknown[][] = [];
   const d: ScriptDeps = {
     doc: () => doc as DocInfo | null,
     call: async (op, args) => { calls.push([op, ...args]); return { ok: op }; },
     alert: m => { alerts.push(m); },
     download: async (...a) => { downloads.push(a); },
+    open: async (name, bytes) => { docs.push(['open', name, [...bytes]]); return { name } as DocInfo; },
+    save: async name => { docs.push(['save', name]); },
+    close: async () => { docs.push(['close']); return null; },
   };
-  return { d, calls, alerts, downloads };
+  return { d, calls, alerts, downloads, docs };
 }
 
 // Runs a script's source as its worker would, answering requests with scriptHost.
@@ -51,4 +54,19 @@ test('a script cannot call app-level ops and its errors end it with the message'
   assert.equal(await run('await app.download("x.gif", "image/gif")', d), 'Unsupported type "image/gif": use image/png, image/jpeg or image/webp.');
   assert.equal(calls.length, 0);
   assert.equal(await run('await app.call("addLayer", 1)', deps(null).d), 'Open a document first.');
+});
+
+test('a script opens, saves and closes documents', async () => {
+  const { d, docs } = deps();
+  const err = await run(`
+    const o = await app.open(new Uint8Array([1, 2, 3]), 'a.png');
+    await app.save('out.psd');
+    await app.close();
+    if (o.name !== 'a.png') throw new Error('open returned ' + o.name);
+  `, d);
+  assert.equal(err, undefined);
+  assert.deepEqual(docs, [['open', 'a.png', [1, 2, 3]], ['save', 'out.psd'], ['close']]);
+  assert.equal(await run('await app.open(new Uint8Array(0), "e.png")', d), 'There is nothing to open.');
+  assert.equal(await run('await app.save("x.psd")', deps(null).d), 'There is no document to save.');
+  assert.equal(await run('await app.close()', deps(null).d), 'There is no document to close.');
 });

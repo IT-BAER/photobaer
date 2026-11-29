@@ -1587,6 +1587,52 @@ fn several_targeted_alpha_channels_take_the_same_stroke_and_fill_inside_the_sele
 }
 
 #[test]
+fn every_targeted_alpha_channel_takes_a_stroke_live_and_a_cancel_restores_them_all() {
+    let mut e = core_bg(255, 255, 255);
+    let (a, b) = (e.doc.new_channel("Alpha 1").unwrap(), e.doc.new_channel("Alpha 2").unwrap());
+    e.doc.select_rect(0.0, 0.0, 15.0, 30.0, Mode::New).unwrap();
+    e.alpha_targets = vec![a, b];
+    e.stroke_begin(1, "selection", &hard(r#","rgba":[255,255,255,255],"size":20"#)).unwrap();
+    e.stroke_to(&[10.5, 10.5, 1.0]).unwrap();
+    for c in [a, b] {
+        let live = e.channel_tile(c, 0, 0, 0).unwrap().expect("painted while the stroke runs");
+        assert_eq!((live[10 * 256 + 10], live[10 * 256 + 17]), (255, 0), "channel {c}: inside and outside the selection");
+    }
+    e.stroke_to(&[10.5, 20.5, 1.0]).unwrap();
+    assert_eq!(e.channel_tile(b, 0, 0, 0).unwrap().expect("painted")[20 * 256 + 10], 255, "the next segment too");
+    e.stroke_cancel().unwrap();
+    for c in [a, b] {
+        assert_eq!(channel_at(&e, c, 10, 10), 0.0, "channel {c} restored");
+    }
+    assert_eq!(e.doc.selection_bounds(), Some([0, 0, 15, 30]));
+    e.stroke_begin(1, "selection", &hard(r#","rgba":[255,255,255,255],"size":20"#)).unwrap();
+    e.stroke_to(&[10.5, 10.5, 1.0]).unwrap();
+    e.stroke_end().unwrap();
+    for c in [a, b] {
+        assert_eq!((channel_at(&e, c, 10, 10), channel_at(&e, c, 17, 10)), (1.0, 0.0), "channel {c} after the stroke");
+    }
+}
+
+#[test]
+fn a_pixel_stroke_paints_the_targeted_color_channel_and_the_targeted_alpha_channels_live() {
+    let mut e = core_bg(0, 0, 0);
+    let a = e.doc.new_channel("Alpha 1").unwrap();
+    e.color_target = [true, false, false];
+    e.alpha_targets = vec![a];
+    e.stroke_begin(1, "pixels", &hard(r#","rgba":[255,255,255,255],"size":20"#)).unwrap();
+    e.stroke_to(&[10.5, 10.5, 1.0]).unwrap();
+    assert_eq!(e.channel_tile(a, 0, 0, 0).unwrap().expect("painted live")[10 * 256 + 10], 255);
+    e.stroke_cancel().unwrap();
+    assert_eq!(channel_at(&e, a, 10, 10), 0.0, "a cancel restores the channel");
+    e.stroke_begin(1, "pixels", &hard(r#","rgba":[255,255,255,255],"size":20"#)).unwrap();
+    e.stroke_to(&[10.5, 10.5, 1.0]).unwrap();
+    e.stroke_end().unwrap();
+    assert_eq!(at(&e.doc, 10, 10), [255, 0, 0, 255], "only red among the color channels");
+    assert_eq!((channel_at(&e, a, 10, 10), channel_at(&e, a, 40, 10)), (1.0, 0.0));
+    assert!(!e.doc.has_selection());
+}
+
+#[test]
 fn spot_channels_start_without_ink_take_options_duplicate_and_list_their_ink() {
     let mut d = Document::new(16, 16, 8).unwrap();
     let ink = Spot { color: [0, 153, 230], solidity: 0.0 };

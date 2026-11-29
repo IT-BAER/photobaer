@@ -170,7 +170,14 @@ class IdbStore implements SwatchStore {
   }
 }
 
-export async function openSwatchStore(): Promise<SwatchStore> {
+// Writers outside the Swatches panel dispatch 'change' here after a save so the panel reloads.
+export const swatchEvents = new EventTarget();
+let shared: Promise<SwatchStore> | null = null;
+
+/** The app's swatch store, opened once and shared by every caller. */
+export const openSwatchStore = () => (shared ??= openStore());
+
+async function openStore(): Promise<SwatchStore> {
   if (typeof indexedDB === 'undefined') return new MemoryStore(defaultSwatches());
   try {
     const db = await new Promise<IDBDatabase>((resolve, reject) => {

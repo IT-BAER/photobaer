@@ -184,6 +184,40 @@ export function planDataSet(m: Variables, nodes: { id: number; kind: string; nam
   return { visible, text, pixels, errors };
 }
 
-// The first run and paragraph style carry the whole new text.
+// Styled ranges cut to `n` UTF-16 units: ranges past it are dropped, the last one kept reaches `n`.
+function rangesTo<T extends { length: number }>(list: T[], n: number): T[] {
+  const out: T[] = [];
+  let at = 0;
+  for (const r of list) {
+    if (at >= n && out.length) break;
+    out.push({ ...r, length: Math.min(r.length, n - at) });
+    at += r.length;
+  }
+  const last = out.length - 1;
+  out[last] = { ...out[last], length: n - (at - list[last].length) };
+  return out;
+}
+
+/** The type model with text `s`: each run and paragraph style stays on its character range. */
 export const replaceText = (t: TextJson, s: string): TextJson =>
-  ({ ...t, text: s, runs: [{ ...t.runs[0], length: s.length }], paragraphs: [{ ...t.paragraphs[0], length: s.length }] });
+  ({ ...t, text: s, runs: rangesTo(t.runs, s.length), paragraphs: rangesTo(t.paragraphs, s.length) });
+
+export type TextEncodingName = 'utf-8' | 'utf-16le' | 'utf-16be' | 'windows-1252';
+/** File > Import > Variable Data Sets: the file's text in `enc`; a byte order mark is dropped. */
+export const decodeText = (b: Uint8Array, enc: TextEncodingName) => new TextDecoder(enc).decode(b);
+
+/** Data Sets as Files naming parts: names as is, lower or upper case, the 1-based number (1 or 001), a serial
+ * letter (a … z, aa …), dates, separators; any other string is used as typed. */
+export const NAMING_PARTS = ['doc', 'doc_lower', 'DOC', 'set', 'set_lower', 'SET', 'num1', 'num3', 'letter', 'LETTER', 'yyyymmdd', 'mmddyy', 'ddmmyy', '_', '-', ' ', ''] as const;
+export function dataSetFileName(parts: string[], doc: string, set: string, index: number, date: Date): string {
+  const p2 = (v: number) => String(v).padStart(2, '0');
+  const [y, m, d] = [String(date.getFullYear()), p2(date.getMonth() + 1), p2(date.getDate())];
+  let letter = '';
+  for (let k = index + 1; k > 0; k = Math.floor((k - 1) / 26)) letter = String.fromCharCode(97 + (k - 1) % 26) + letter;
+  const map: Record<string, string> = {
+    doc, doc_lower: doc.toLowerCase(), DOC: doc.toUpperCase(), set, set_lower: set.toLowerCase(), SET: set.toUpperCase(),
+    num1: String(index + 1), num3: String(index + 1).padStart(3, '0'), letter, LETTER: letter.toUpperCase(),
+    yyyymmdd: y + m + d, mmddyy: m + d + y.slice(2), ddmmyy: d + m + y.slice(2),
+  };
+  return parts.map(p => Object.hasOwn(map, p) ? map[p] : p).join('') || `${doc}_${set}`;
+}

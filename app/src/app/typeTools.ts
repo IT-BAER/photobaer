@@ -4,6 +4,7 @@ import type { Active } from '../LayersPanel.tsx';
 import { nodeById } from '../layers.ts';
 import type { TextJson } from '../psd/text.ts';
 import { hexToRgb, type Rgb } from '../shell/color.ts';
+import { getPreferences, smartQuote } from '../shell/preferences.ts';
 import type { ToolOptions } from '../shell/OptionsBar.tsx';
 import type { SelectionOverlay } from '../shell/SelectionOverlay.ts';
 import {
@@ -320,7 +321,7 @@ export function useTypeTools(c: TypeToolsCtx) {
         }
         return null;
       }
-      if ([...k].length === 1 && (!ctrl || altGr)) return edit(() => s.insert(k, now));
+      if ([...k].length === 1 && (!ctrl || altGr)) return edit(() => s.insert(getPreferences().smartQuotes ? smartQuote(s.value.slice(0, s.range[0]), k) : k, now));
       return null;
     };
     typeKeysRef.current = ev => {

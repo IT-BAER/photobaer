@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { defaultPrint, printHtml, printLayout } from './print.ts';
+import { defaultPrint, printHtml, printLayout, printPages } from './print.ts';
 
 const near = (a: number, b: number) => assert.ok(Math.abs(a - b) < 1e-6, `${a} != ${b}`);
 
@@ -33,4 +33,20 @@ test('Print page: page size, image box, marks and an escaped label', () => {
   assert.ok(html.includes(`top:${l.yMm - 3}mm;width:5mm`));
   const plain = printHtml(l, defaultPrint(), 'blob:x', 'x');
   assert.ok(!plain.includes('class="mark"') && !plain.includes('class="reg"') && !plain.includes('class="label"'));
+});
+
+test('Print pages: one page per artboard, each with its own image box and a page break between', () => {
+  const s = defaultPrint();
+  const a = printLayout(100, 100, 72, s), b = printLayout(300, 100, 72, s);
+  const html = printPages([{ l: a, src: 'blob:a', label: 'A' }, { l: b, src: 'blob:b', label: 'B' }], s);
+  assert.equal(html.match(/class="page"/g)?.length, 2);
+  assert.ok(html.includes('src="blob:a"') && html.includes('src="blob:b"'));
+  assert.ok(html.includes(`width:${b.widthMm}mm`));
+  assert.ok(html.includes('break-after: page'));
+  assert.equal(printHtml(a, s, 'blob:a', 'A'), printPages([{ l: a, src: 'blob:a', label: 'A' }], s));
+});
+
+test('Print color handling defaults: the printer manages colors, relative colorimetric with black point compensation', () => {
+  const s = defaultPrint();
+  assert.deepEqual([s.color, s.profile, s.intent, s.bpc, s.artboards], ['printer', '', 'relativeColorimetric', true, true]);
 });

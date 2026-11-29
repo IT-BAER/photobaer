@@ -12,7 +12,7 @@ import { inkGray } from './app/channels.ts';
 import { FakeDir, fs } from './fake-opfs.ts';
 import { engineMesh, identityMesh } from './transform/warp.ts';
 import { croppedSize } from './crop/geometry.ts';
-import { decodeExr, toLinear } from './formats.ts';
+import { decodeExr, encodeHdr, toLinear } from './formats.ts';
 import { ADJUSTMENT_KINDS, DESTRUCTIVE_KINDS, DESTRUCTIVE_LABEL, MENU_EN, defaultAdjustment, defaultDestructive } from './adjustments.ts';
 import { defaultBlending, defaultEffect, emptyStyle, type LayerStyle } from './layerStyle.ts';
 import type { LayerNode } from './worker/types.ts';
@@ -55,7 +55,7 @@ async function restored() {
   return { manifest: JSON.parse(d.manifest), tiles, e: loadEngine(d.manifest, id => tiles.get(id)!) };
 }
 
-test('a new document has one Background pixel layer', async () => {
+test('a new transparent document has one pixel layer named Layer 1 and no Background', async () => {
   await call('init');
   const r = await call('newDoc', 64, 64, 8, null);
   const doc = r.result as { layers: { id: number; name: string; kind: string }[] };
@@ -64,7 +64,7 @@ test('a new document has one Background pixel layer', async () => {
     blend_if: { gray: range, red: range, green: range, blue: range }, channels: [true, true, true], knockout: 'none',
     blend_interior: false, blend_clipped: true, transparency_shapes: true, layer_mask_hides_effects: false, vector_mask_hides_effects: false,
   };
-  assert.deepEqual(doc.layers, [{ id: 1, name: 'Background', kind: 'pixel', visible: true, opacity: 1, fill: 1, blend: 'normal', clipping: false, locks: { transparency: false, pixels: false, position: false }, mask: null, style: null, blending, vector_mask: null }]);
+  assert.deepEqual(doc.layers, [{ id: 1, name: 'Layer 1', kind: 'pixel', visible: true, opacity: 1, fill: 1, blend: 'normal', clipping: false, locks: { transparency: false, pixels: false, position: false }, mask: null, style: null, blending, vector_mask: null }]);
 });
 
 test('addLayer picks the next free default name and reports the created id', async () => {
@@ -72,9 +72,9 @@ test('addLayer picks the next free default name and reports the created id', asy
   await call('newDoc', 64, 64, 8, null);
   const a = await call('addLayer', 0);
   assert.equal((a.result as { created: number }).created, 2);
-  assert.equal((a.result as { layers: { name: string }[] }).layers.at(-1)!.name, 'Layer 1');
+  assert.equal((a.result as { layers: { name: string }[] }).layers.at(-1)!.name, 'Layer 2');
   const b = await call('addLayer', 0);
-  assert.equal((b.result as { layers: { name: string }[] }).layers.at(-1)!.name, 'Layer 2');
+  assert.equal((b.result as { layers: { name: string }[] }).layers.at(-1)!.name, 'Layer 3');
 });
 
 test('undo removes the new layer and updates labels', async () => {
@@ -844,6 +844,22 @@ test('setChannelTarget: a fill changes only the targeted color channel, or fills
   assert.deepEqual((await call('sample', 5, 5, 1, null)).result, [10, 200, 30, 255], 'the layer is untouched');
 });
 
+test('setChannelTarget: a pixel stroke paints the targeted color channel and every targeted saved channel live', async () => {
+  await call('init');
+  await call('newDoc', 64, 64, 8, null);
+  await call('command', 'fill', 1, 'pixels', [0, 0, 0, 255]);
+  const ch = ((await call('newChannel')).result as { created: number }).created;
+  const ch2 = ((await call('newChannel')).result as { created: number }).created;
+  await call('setChannelTarget', [true, false, false], [ch, ch2]);
+  const mask = async (c: number) => new Uint8Array(((await call('channelMask', c, 0)).result as { data: ArrayBuffer }).data);
+  await call('strokeBegin', 1, 'pixels', { rgba: [255, 255, 255, 255], mode: 'normal', size: 20, hardness: 1 }, 'Brush');
+  await call('strokeTo', Float64Array.from([10, 10, 1]));
+  for (const c of [ch, ch2]) assert.equal((await mask(c))[10 * 64 + 10], 255, `channel ${c} while the stroke runs`);
+  await call('strokeEnd');
+  for (const c of [ch, ch2]) assert.deepEqual([(await mask(c))[10 * 64 + 10], (await mask(c))[10 * 64 + 40]], [255, 0], `channel ${c}`);
+  assert.deepEqual((await call('sample', 10, 10, 1, null)).result, [255, 0, 0, 255], 'only red among the color channels');
+});
+
 test('spot channels: new with no ink, options, duplicate keeps the ink, one step each', async () => {
   await call('init');
   await call('newDoc', 32, 32, 8, null);
@@ -931,7 +947,7 @@ test('Auto-Align, Auto-Blend and Photomerge are one step each; Merge to HDR Pro 
   const pm = (await call('photomerge', true)).result as D;
   assert.equal(pm.history.labels.at(-1), 'Photomerge');
   await closeAll();
-  assert.match((await call('mergeHdr', 1)).error ?? '', /at least two open documents/);
+  assert.match((await call('mergeHdr', 1)).error ?? '', /at least two exposures/);
   await call('newDoc', 300, 8, 8, [64, 64, 64, 255]);
   await call('newDoc', 300, 8, 8, [128, 128, 128, 255]);
   const hdr = (await call('mergeHdr', 1)).result as D;
@@ -940,6 +956,29 @@ test('Auto-Align, Auto-Blend and Photomerge are one step each; Merge to HDR Pro 
   assert.equal(hdr.docs.length, 3);
   const [v] = (await call('sample', 290, 4, 1, null)).result as number[];
   assert.ok(Math.abs(v - 64) <= 1, `merged value ${v}`);
+  // Chosen files instead of open documents, toned down to 8 bits.
+  const hdrFile = (name: string, value: number) => new File([encodeHdr({ width: 40, height: 4, data: new Float32Array(40 * 4 * 4).map((_, i) => (i % 4 === 3 ? 1 : toLinear(value / 255))) })], name);
+  assert.match((await call('mergeHdr', 1, [hdrFile('a.hdr', 64)])).error ?? '', /at least two exposures/);
+  const params = { ...(defaultDestructive('hdr_toning').params as object), method: 'exposure_gamma', curve: [[0, 0], [255, 255]] };
+  const toned = (await call('mergeHdr', 1, [hdrFile('dark.hdr', 64), hdrFile('bright.hdr', 128)], { depth: 8, params })).result as D;
+  assert.equal(toned.depth, 8);
+  assert.equal(toned.name, 'dark HDR');
+  assert.equal(toned.docs.length, 4);
+  const [tv] = (await call('sample', 20, 2, 1, null)).result as number[];
+  assert.ok(Math.abs(tv - 64) <= 2, `toned value ${tv}`);
+});
+
+test('Auto-Align takes a projection and lens corrections; Photomerge a layout', async () => {
+  type D = { history: { labels: string[] } };
+  await call('init');
+  await closeAll();
+  await call('newDoc', 64, 32, 8, null);
+  const a = await rectLayer(1, 0, 0, 40, 32, [255, 0, 0, 255]);
+  const b = await rectLayer(a, 24, 0, 40, 32, [0, 0, 255, 255]);
+  for (const p of ['collage', 'cylindrical', 'spherical']) assert.equal((await call('autoAlign', [a, b], p, true, true)).error, 'No layer could be aligned.');
+  assert.match((await call('autoAlign', [a, b], 'fisheye')).error ?? '', /unknown projection/);
+  const pm = (await call('photomerge', true, 'cylindrical', true, true)).result as D;
+  assert.equal(pm.history.labels.at(-1), 'Photomerge');
 });
 
 test('Image > Mode: depth and grayscale conversions are one step each and show in the tab', async () => {
@@ -972,6 +1011,17 @@ test('an Exposure layer in a 32-bit document exports values above 1 to EXR', asy
   const img = await decodeExr(new Uint8Array(await blob.arrayBuffer()));
   const want = toLinear(0.8) * 2;
   assert.ok(Math.abs(img.data[0] - want) < 0.01, `linear red ${img.data[0]}, want ${want}`);
+});
+
+test('a multi-part EXR opens one layer per image part, the first part on top', async () => {
+  const { attr, box, cat, chlist, comp, enc, exr, f32, i32 } = await import('./formats.exr.fixtures.ts');
+  const part = (name: string, v: number) => ({ attrs: [chlist([['B', 2], ['G', 2], ['R', 2]]), comp(0), box(0, 0, 1, 0), attr('name', 'string', enc.encode(name)), attr('type', 'string', enc.encode('scanlineimage')), attr('chunkCount', 'int', i32(1))], chunks: [cat(i32(0, 24), f32(v, v, v, v, v, v))] });
+  await call('init');
+  const r = await call('openFile', new File([exr(0, [part('beauty', 1), part('diffuse', 0.2)]) as Uint8Array<ArrayBuffer>], 'passes.exr'));
+  assert.equal(r.error, undefined);
+  const doc = r.result as { layers: { name: string }[]; depth: number };
+  assert.deepEqual(doc.layers.map(l => l.name), ['diffuse', 'beauty'], 'bottom-up: the first part on top');
+  assert.deepEqual((await call('sample', 0, 0, 1, null)).result, [255, 255, 255, 255], 'the first part shows');
 });
 
 test('Save As TIFF keeps 16 bits, File Info and the profile; BMP and Targa are 8-bit flattened copies', async () => {
@@ -1745,6 +1795,7 @@ test('gradient renders a black to white row as one Gradient step', async () => {
 test('moveLayerBegin/Step/Commit previews from the same base and lands as one Move step', async () => {
   await call('init');
   await call('newDoc', 16, 16, 8, [255, 0, 0, 255]);
+  await call('layerFromBackground', 1, { name: 'Background' });
   await call('moveLayerBegin', 1, false, 'Move');
   await call('moveLayerStep', 3, 0);
   assert.deepEqual(await px(1, 5), [0, 0, 0, 0], 'the edge revealed by the shift is transparent');
@@ -1787,6 +1838,7 @@ test('moveFloat on a big layer caps the whole image and adds a sharp image of th
 test('a floated move lands with its step as one Move', async () => {
   await call('init');
   await call('newDoc', 16, 16, 8, [255, 0, 0, 255]);
+  await call('layerFromBackground', 1, { name: 'Background' });
   await call('moveLayerBegin', 1, false, 'Move');
   await call('moveFloat');
   await call('moveLayerStep', 3, 0);
@@ -1798,6 +1850,7 @@ test('a floated move lands with its step as one Move', async () => {
 test('panel refreshes during a floated move (thumbnails, navigator, histogram) leave the move session open', async () => {
   await call('init');
   await call('newDoc', 16, 16, 8, [255, 0, 0, 255]);
+  await call('layerFromBackground', 1, { name: 'Background' });
   await call('moveLayerBegin', 1, false, 'Move');
   await call('moveFloat');
   await call('layerThumbs', [1], 8);
@@ -2043,6 +2096,7 @@ test('moveFloat split on a big document: sharp images of the view first, whole-d
 test('moveFloat on selected pixels clears them until a step; the release without a step restores them', async () => {
   await call('init');
   await call('newDoc', 16, 16, 8, [255, 0, 0, 255]);
+  await call('layerFromBackground', 1, { name: 'Background' });
   await call('select', { kind: 'rect', x: 2, y: 2, w: 4, h: 4 }, 'new', false, 0, 'Rectangular Marquee');
   await call('movePixelsBegin', 1, 'Move Selection', false);
   const f = (await call('moveFloat')).result as { image: { x: number; y: number; w: number; h: number } };
@@ -2066,6 +2120,7 @@ test('moveLayerCommit with a zero net offset makes no history step', async () =>
 test('a move step or commit after another op auto-committed the session is a no-op, not an error', async () => {
   await call('init');
   await call('newDoc', 16, 16, 8, [255, 0, 0, 255]);
+  await call('layerFromBackground', 1, { name: 'Background' });
   await call('moveLayerBegin', 1, false, 'Move');
   await call('moveLayerStep', 3, 0);
   await call('addLayer', 0);
@@ -2102,7 +2157,9 @@ test('moveLayerCancel restores the pre-drag document with no history step', asyn
 
 test('movePixels moves the selected pixels, leaves a hole and lands as one Move Selection step', async () => {
   await call('init');
-  await call('newDoc', 16, 16, 8, [255, 0, 0, 255]);
+  await call('newDoc', 16, 16, 8, null);
+  await call('select', { kind: 'rect', x: 0, y: 0, w: 16, h: 16 }, 'new', false, 0, 'Rectangular Marquee');
+  await call('fillEx', 1, 'pixels', solid([255, 0, 0, 255]), 'Fill');
   await call('select', { kind: 'rect', x: 0, y: 0, w: 4, h: 4 }, 'new', false, 0, 'Rectangular Marquee');
   await call('movePixelsBegin', 1, 'Move Selection');
   await call('movePixelsStep', 8, 8);
@@ -2218,6 +2275,7 @@ test('selectionAt reads the selection coverage at a point, 255 with no selection
 test('another op while a move is open commits the move first', async () => {
   await call('init');
   await call('newDoc', 16, 16, 8, [255, 0, 0, 255]);
+  await call('layerFromBackground', 1, { name: 'Background' });
   await call('moveLayerBegin', 1, false, 'Move');
   await call('moveLayerStep', 3, 0);
   const u = await call('undo');
@@ -2495,10 +2553,9 @@ test('rotating the canvas 90 CW then CCW restores identical pixels', async () =>
   assert.deepEqual(await pixels(8, 4), before);
 });
 
-test('Canvas Size anchors the old pixels, fills the new area on the bottom layer, and undoes', async () => {
+test('Canvas Size anchors the old pixels, fills the new area of the Background, and undoes', async () => {
   await call('init');
-  await call('newDoc', 100, 50, 8, null);
-  await call('fillEx', 1, 'pixels', solid([255, 0, 0, 255]), 'Fill');
+  await call('newDoc', 100, 50, 8, [255, 0, 0, 255]);
   const d = docOf(await call('canvasSize', 120, 50, -1, 0, [1, 1, 1, 1]));
   assert.deepEqual([d.width, d.height, d.undoLabel, count(d, 'Canvas Size')], [120, 50, 'Canvas Size', 1]);
   assert.deepEqual([await px(0, 0), await px(110, 10)], [RED, [255, 255, 255, 255]]);
@@ -2605,6 +2662,7 @@ test('perspective crop is one Perspective Crop step; a collinear quad is refused
 async function styledDoc() {
   await call('init');
   await call('newDoc', 80, 80, 8, [255, 255, 255, 255]);
+  await call('layerFromBackground', 1, { name: 'Background' });
   await call('addLayer', 1);
   await call('select', { kind: 'rect', x: 20, y: 20, w: 30, h: 30 }, 'new', false, 0, 'Rectangular Marquee');
   await call('command', 'fill', 2, 'pixels', [255, 0, 0, 255]);
@@ -2773,6 +2831,38 @@ test('a placement larger than the canvas fits down, never up', async () => {
   assert.deepEqual(r.layers.find(l => l.id === r.created)!.smart!.transform, [0.5, 0, 0, 0, 0.5, 1, 0, 0, 1], "a half-pixel centre offset rounds");
   const l = await call('placeSmart', 1, png(), true, null);
   assert.match(l.error!, /file picker/);
+});
+
+test('Package: the PSD keeps its links, each linked file is copied once, unreadable ones are named', async () => {
+  await call('init');
+  await call('newDoc', 10, 10, 8, [255, 255, 255, 255]);
+  const h = { name: 'photo.png', getFile: async () => png() };
+  await call('placeSmart', 1, png(), true, h);
+  await call('placeSmart', 1, png(), true, h);
+  await call('placeSmart', 1, png(), false);
+  await call('placeSmart', 1, new File([new Uint8Array([0x89, 0x50, 0x4e, 0x47, 1, 2, 3])], 'gone.png'), true, { name: 'gone.png', getFile: () => Promise.reject(new Error('moved')) });
+  const r = await call('packageFiles');
+  assert.equal(r.error, undefined);
+  const p = r.result as { psd: { blob: Blob }; links: { name: string; blob: Blob }[]; missing: string[] };
+  assert.deepEqual(p.links.map(l => l.name), ['photo.png']);
+  assert.deepEqual(new Uint8Array(await p.links[0].blob.arrayBuffer()), new Uint8Array([0x89, 0x50, 0x4e, 0x47, 1, 2, 3]));
+  assert.deepEqual(p.missing, ['gone.png']);
+  assert.equal(p.psd.blob.type, 'image/vnd.adobe.photoshop');
+  const back = (await call('openFile', new File([p.psd.blob], 'pkg.psd'))).result as SmartDoc;
+  assert.equal(back.layers.filter(l => l.smart?.link.type === 'linked').length, 3, 'the links stay linked');
+});
+
+test('Print with Photobaer Manages Colors converts the printed pixels to the printer profile', async () => {
+  await call('init');
+  await call('newDoc', 4, 4, 8, [200, 60, 30, 255]);
+  const r = await call('printPixels', null, { profile: 'Adobe RGB (1998)', intent: 'relativeColorimetric', bpc: true });
+  assert.equal(r.error, undefined);
+  const p = r.result as { data: Uint8ClampedArray; w: number; h: number };
+  assert.deepEqual([p.w, p.h], [4, 4]);
+  await call('convertToProfile', 'Adobe RGB (1998)', { intent: 'relativeColorimetric', blackPointCompensation: true, dither: false, flatten: false });
+  const want = await pixelAt(1, 1);
+  assert.notDeepEqual(want, [200, 60, 30, 255], 'the profiles differ');
+  assert.deepEqual([...p.data.subarray(20, 24)], want, 'the same numbers as Convert to Profile');
 });
 
 test('Convert to Smart Object, Edit Contents, change, close writes back to the parent', async () => {
@@ -2988,6 +3078,7 @@ test('a preset pattern copies into the document once and a pattern fill renders 
 test('a preset picked during a Layer Style preview survives the preview reruns and the commit', async () => {
   await call('init');
   await call('newDoc', 4, 4, 8, [128, 128, 128, 255]);
+  await call('layerFromBackground', 1, { name: 'Background' });
   const preset = { id: 'builtin.pattern.dot', name: 'Dot', width: 1, height: 1, channels: 4, data: Uint8Array.from([9, 8, 7, 255]) };
   await call('setLayerStyle', 1, emptyStyle(), defaultBlending(), 1, null, true);
   await call('addDocumentPattern', preset);
@@ -3090,12 +3181,12 @@ test('Combine Shapes, Pathfinder and Merge Shape Components are one undo step ea
   const b = ((await call('newShape', { name: 'B', path: sq(5), fill: blue, stroke: null })).result as Info).created;
   const u = (await call('combineShapes', [b, a], 'unite')).result as Info;
   assert.equal(u.created, a);
-  assert.deepEqual(u.layers.map(l => l.name), ['Background', 'A']);
+  assert.deepEqual(u.layers.map(l => l.name), ['Layer 1', 'A']);
   assert.equal(u.layers[1].shape.live, null);
   assert.deepEqual(u.layers[1].shape.fill, red, 'the bottom layer keeps its fill');
   assert.equal(u.history.labels.at(-1), 'Unite Shapes');
   const undone = (await call('undo')).result as Info;
-  assert.deepEqual(undone.layers.map(l => l.name), ['Background', 'A', 'B']);
+  assert.deepEqual(undone.layers.map(l => l.name), ['Layer 1', 'A', 'B']);
   assert.match((await call('combineShapes', [a], 'unite')).error!, /two or more shape layers/);
   const two = { fill_rule: 'nonzero', subpaths: [...sq(0).subpaths, ...sq(5).subpaths] };
   const c = ((await call('newShape', { name: 'C', path: two, fill: red, stroke: null })).result as Info).created;
@@ -3199,6 +3290,22 @@ test('a type edit session: New Type Layer, one Edit Type Layer on commit, empty 
   assert.ok(r.history.labels.includes('Edit Type Layer'));
   assert.ok(r.layers.some(l => l.id === m.id));
   assert.ok(events.slice(before).some(ev => (ev as { event: string }).event === 'typeCommitted'));
+});
+
+test('panel reads right after a new type layer keep its session open', async () => {
+  await call('init');
+  await call('newDoc', 200, 100, 8, [255, 255, 255, 255]);
+  await call('fontAdd', readFileSync(new URL('../public/fonts/NotoSans-Regular.ttf', import.meta.url)), 'bundled');
+  const { newText } = await import('./shell/typesession.ts');
+  const t0 = newText({ family: 'Noto Sans', style: 'Regular', size: 28, color: [0, 0, 0], alignment: 'left', orientation: 'horizontal' }, { type: 'point' }, [10, 60]);
+  const { id } = (await call('typeBegin', { text: t0, above: 0 })).result as { id: number };
+  const before = events.length;
+  for (const [op, ...args] of [['layerThumbs', [id], 26], ['navigatorThumb', 64], ['histogram', 0]] as [string, ...unknown[]][]) await call(op, ...args);
+  assert.equal(events.slice(before).some(ev => (ev as { event: string }).event === 'typeCommitted'), false);
+  const t1 = { ...t0, text: 'Hi', runs: [{ ...t0.runs[0], length: 2 }], paragraphs: [{ ...t0.paragraphs[0], length: 2 }] };
+  await call('typeUpdate', t1, 'Hi');
+  const c = (await call('typeCommit')).result as { layers: { id: number; text?: { text: string } }[] };
+  assert.equal(c.layers.find(l => l.id === id)?.text?.text, 'Hi');
 });
 
 test('a type mask commit makes the text coverage the selection and removes the temporary layer', async () => {
@@ -3498,6 +3605,25 @@ test('Paste into a document with another profile converts the pixels; the same p
   await call('setColorSettings', null);
 });
 
+test('Paste asks on a profile mismatch when the Color Settings say so; copies carry the profile of tagged documents only', async () => {
+  await call('init');
+  const s = { rgb: 'sRGB IEC61966-2.1', cmyk: 'Coated Offset CMYK (analytic)', gray: 'Dot Gain 20%', rgbPolicy: 'preserveEmbedded', grayPolicy: 'preserveEmbedded', askWhenOpening: false, askWhenMissing: false, askWhenPasting: true, intent: 'relativeColorimetric', bpc: true, dither: false };
+  await call('setColorSettings', s);
+  await call('newDoc', 16, 16, 8, [100, 150, 50, 255]);
+  await call('assignProfile', 'Adobe RGB (1998)');
+  const c = (await call('copy', 1, false, false)).result as { clip: { icc?: Uint8Array } };
+  assert.ok(c.clip.icc && c.clip.icc.length > 0, 'the system clipboard PNG gets the profile');
+  await call('newDoc', 16, 16, 8, null);
+  const q = (await call('paste', 1, 'inPlace', null)).result as { pasted: boolean; ask?: { source: string; doc: string } };
+  assert.deepEqual([q.pasted, q.ask], [false, { source: 'Adobe RGB (1998)', doc: 'sRGB IEC61966-2.1' }]);
+  const kept = (await call('paste', 1, 'inPlace', null, 'keep')).result as Pasted;
+  assert.deepEqual((await at1(1, 1, kept.created)).slice(0, 3), [100, 150, 50], "Don't Convert keeps the numbers");
+  await call('setColorSettings', { ...s, rgbPolicy: 'off' });
+  await call('newDoc', 16, 16, 8, [1, 2, 3, 255]);
+  assert.equal(((await call('copy', 1, false, false)).result as { clip: { icc?: Uint8Array } }).clip.icc, undefined, 'untagged');
+  await call('setColorSettings', null);
+});
+
 test('Copy then Paste adds a layer above with the pixels centred; Paste in Place keeps the origin', async () => {
   await call('init');
   await call('newDoc', 64, 64, 8, null);
@@ -3506,7 +3632,7 @@ test('Copy then Paste adds a layer above with the pixels centred; Paste in Place
   const c = (await call('copy', 1, false, false)).result as { clip: Clip; undoLabel: string };
   assert.deepEqual([c.clip.w, c.clip.h, c.undoLabel], [8, 8, 'Rectangular Marquee']);
   const p = (await call('paste', 1, 'paste', null)).result as Pasted;
-  assert.deepEqual([p.undoLabel, p.layers.length, p.layers.at(-1)!.id, p.layers.at(-1)!.name], ['Paste', 2, p.created, 'Layer 1']);
+  assert.deepEqual([p.undoLabel, p.layers.length, p.layers.at(-1)!.id, p.layers.at(-1)!.name], ['Paste', 2, p.created, 'Layer 2']);
   assert.deepEqual((await call('movingBounds', p.created)).result, [28, 28, 8, 8]);
   assert.deepEqual(await at1(28, 28, p.created), RED);
   assert.deepEqual(await at1(27, 28, p.created), [0, 0, 0, 0]);
@@ -3673,7 +3799,7 @@ test('Layer via Copy adds the selected pixels in place as one step and leaves th
   await call('copy', 1, false, false);
   await call('select', { kind: 'rect', x: 4, y: 4, w: 8, h: 8 }, 'new', false, 0, 'Rectangular Marquee');
   const v = (await call('layerViaCopy', 1)).result as Pasted;
-  assert.deepEqual([v.undoLabel, v.layers.length, v.layers.at(-1)!.id, v.layers.at(-1)!.name], ['Layer via Copy', 2, v.created, 'Layer 1']);
+  assert.deepEqual([v.undoLabel, v.layers.length, v.layers.at(-1)!.id, v.layers.at(-1)!.name], ['Layer via Copy', 2, v.created, 'Layer 2']);
   assert.deepEqual((await call('movingBounds', v.created)).result, [4, 4, 8, 8]);
   const p = (await call('paste', 1, 'inPlace', null)).result as Pasted;
   assert.deepEqual((await call('movingBounds', p.created)).result, [0, 0, 4, 4]);
@@ -3865,6 +3991,7 @@ test('switching documents commits an open move session on the document it belong
   await call('init');
   await closeAll();
   const a = await res(call('newDoc', 16, 16, 8, [255, 0, 0, 255]));
+  await call('layerFromBackground', 1, { name: 'Background' });
   const b = await res(call('newDoc', 16, 16, 8, null));
   await res(call('switchDoc', a.key));
   await res(call('moveLayerBegin', 1, false, 'Move'));
@@ -4060,6 +4187,27 @@ test('Layer via Cut moves the selected pixels to a new layer and clears only the
   assert.deepEqual(await at1(5, 5, 1), RED);
 });
 
+test('on the Background, Layer via Cut and moving or transforming selected pixels leave the background color', async () => {
+  const BLUE = [0, 0, 255, 255];
+  const start = async () => {
+    await call('init');
+    await call('newDoc', 64, 64, 8, [255, 0, 0, 255]);
+    await call('select', { kind: 'rect', x: 4, y: 4, w: 8, h: 8 }, 'new', false, 0, 'Rectangular Marquee');
+  };
+  await start();
+  assert.equal((await call('layerViaCut', 1, [0, 0, 255])).error, undefined);
+  assert.deepEqual([await at1(5, 5, 1), await at1(20, 20, 1)], [BLUE, RED]);
+  await start();
+  await res(call('movePixelsBegin', 1, 'Move Selection', false, [0, 0, 255]));
+  await res(call('movePixelsStep', 20, 0));
+  await res(call('movePixelsCommit'));
+  assert.deepEqual([await at1(5, 5, 1), await at1(25, 5, 1)], [BLUE, RED]);
+  await start();
+  await res(call('transformBegin', 1, 'pixels', 'Free Transform', 2048, false, [0, 0, 255]));
+  await res(call('transformCommit', [1, 0, 20, 0, 1, 0, 0, 0, 1]));
+  assert.deepEqual([await at1(5, 5, 1), await at1(25, 5, 1)], [BLUE, RED]);
+});
+
 test('Layer via Cut without a selection errors and adds no step', async () => {
   await call('init');
   const n = (await call('newDoc', 64, 64, 8, null)).result as { version: number; undoLabel: string | null };
@@ -4202,6 +4350,7 @@ test('navigatorThumb returns the flattened composite at the long side, keeping t
 test('a Filter Gallery smart filter keeps its stack and pixels through an autosave restore', async () => {
   await call('init');
   await call('newDoc', 24, 24, 8, [40, 160, 220, 255]);
+  await call('layerFromBackground', 1, { name: 'Background' });
   await call('convertForSmartFilters', 1);
   const stack = [
     { kind: 'gallery.texture.grain', enabled: true, params: { intensity: 60, contrast: 50, grainType: 'speckle' } },
@@ -4221,6 +4370,7 @@ test('a Filter Gallery smart filter keeps its stack and pixels through an autosa
 test('Liquify commits one step, then a smart filter that re-edits and survives an autosave restore', async () => {
   await call('init');
   await call('newDoc', 32, 32, 8, [255, 255, 255, 255]);
+  await call('layerFromBackground', 1, { name: 'Background' });
   await call('select', { kind: 'rect', x: 0, y: 0, w: 16, h: 32 }, 'new', false, 0, 'Rectangular Marquee');
   await call('fillEx', 1, 'pixels', solid([255, 0, 0, 255]), 'Fill');
   await call('selectCommand', 'deselect');
@@ -4277,6 +4427,31 @@ test('Face-Aware Liquify: the face field warps the preview, clears with null and
   assert.deepEqual(await pixelAt(18, 16), [255, 0, 0, 255]);
 });
 
+test('Face-Aware Liquify: a smart filter keeps its face state and re-editing takes the field back out of the mesh', async () => {
+  await call('init');
+  await call('newDoc', 32, 32, 8, [255, 255, 255, 255]);
+  await call('select', { kind: 'rect', x: 0, y: 0, w: 16, h: 32 }, 'new', false, 0, 'Rectangular Marquee');
+  await call('fillEx', 1, 'pixels', solid([255, 0, 0, 255]), 'Fill');
+  await call('selectCommand', 'deselect');
+  await call('convertForSmartFilters', 1);
+  const v = (await call('liquifyBegin', 1, 64, 4, null)).result as { cols: number; rows: number; spacing: number };
+  const shift = new Float32Array(v.cols * v.rows * 2).map((_, i) => (i % 2 ? 0 : -6));
+  await call('liquifyEdit', 1, [{ op: 'face', disp: shift }], false);
+  const state = { cols: v.cols, rows: v.rows, spacing: v.spacing, faces: [{ chin: [1.5, 2] }], settings: [{ smile: 40, eyeSize: [10, 0] }] };
+  const s = (await call('liquifyCommit', 1, null, state)).result as FilterDoc;
+  const [f] = filtersOf(s, 1);
+  assert.deepEqual((f.filter as { params?: { face?: unknown } }).params?.face, state, 'the filter keeps the face state');
+  const again = (await call('liquifyBegin', 1, 64, 4, f.id)).result as { face: unknown };
+  assert.deepEqual(again.face, state, 're-editing gets it back');
+  const red = (r: { data: ArrayBuffer }) => [...new Uint8Array(r.data, (16 * 32 + 18) * 4, 4)];
+  assert.deepEqual(red((await call('liquifyEdit', 1, [{ op: 'face', disp: shift, baked: true }], false)).result as { data: ArrayBuffer }), [255, 0, 0, 255], 'unchanged until a slider moves');
+  assert.deepEqual(red((await call('liquifyEdit', 1, [{ op: 'face', disp: null }], false)).result as { data: ArrayBuffer }), [255, 255, 255, 255], 'the field alone moved the red');
+  await call('liquifyEnd');
+  const plain = (await call('liquifyBegin', 1, 64, 4, null)).result as { face: unknown };
+  assert.equal(plain.face, null);
+  await call('liquifyEnd');
+});
+
 test('Puppet Warp and Perspective Warp preview over the whole document and commit one step; a smart object gets the smart filter', async () => {
   await call('init');
   await call('newDoc', 32, 32, 8, [255, 255, 255, 255]);
@@ -4316,6 +4491,7 @@ test('Puppet Warp and Perspective Warp preview over the whole document and commi
 test('Content-Aware Scale previews over the whole document and commits one step that halves the layer width', async () => {
   await call('init');
   await call('newDoc', 32, 32, 8, [255, 255, 255, 255]);
+  await call('layerFromBackground', 1, { name: 'Background' });
   const scale = { kind: 'content_aware_scale', params: { width: 50, height: 100, amount: 100, protectSkinTones: false } };
   await call('applyFilter', 1, 'pixels', scale, 'Content-Aware Scale', true, [], 0.5);
   await call('applyFilter', 1, 'pixels', scale, 'Content-Aware Scale', true, [], 1);
@@ -4389,6 +4565,72 @@ test('an action records steps with layer references and replays them on another 
   assert.match(bad.error!, /^Delete Old: There is no layer named "Nope"/);
 });
 
+test('recording: undo after a redo takes back nothing more from the action', async () => {
+  await call('init');
+  await call('newDoc', 32, 32, 8, [255, 255, 255, 255]);
+  events.length = 0;
+  await call('recordStart');
+  await call('addGuide', 'x', 5);
+  await call('addGuide', 'x', 10);
+  await call('undo');
+  await call('redo');
+  await call('undo');
+  await call('recordStop');
+  // The redone step was never re-recorded, so its second undo removes no action step.
+  assert.deepEqual(events.map(e => (e as { event: string }).event), ['actionStep', 'actionStep', 'actionUndo']);
+  // A step recorded after redos is taken back by the first undo; the redone ones below it are not.
+  events.length = 0;
+  await call('recordStart');
+  await call('addGuide', 'y', 3);
+  await call('addGuide', 'y', 4);
+  await call('undo');
+  await call('undo');
+  await call('redo');
+  await call('redo');
+  await call('addGuide', 'y', 5);
+  await call('undo');
+  const after = events.map(e => (e as { event: string }).event);
+  await call('undo');
+  await call('recordStop');
+  assert.deepEqual(after, ['actionStep', 'actionStep', 'actionUndo', 'actionUndo', 'actionStep', 'actionUndo']);
+  assert.equal(events.length, after.length);
+});
+
+test('recording: guide ids replay by place on another document; undo while recording takes the step back', async () => {
+  await call('init');
+  await call('newDoc', 32, 32, 8, [255, 255, 255, 255]);
+  await call('addGuide', 'x', 5);
+  const g = (r: { result?: unknown }) => (r.result as { guides: { id: number; pos: number }[] }).guides;
+  const second = g(await call('addGuide', 'x', 10)).at(-1)!.id;
+  events.length = 0;
+  await call('recordStart');
+  await call('moveGuide', second, 20);
+  await call('setProps', 1, { visible: false });
+  await call('undo');
+  await call('recordStop');
+  assert.deepEqual(events.map(e => (e as { event: string }).event), ['actionStep', 'actionStep', 'actionUndo']);
+  const step = (events[0] as { step: import('./actions.ts').ActionStep }).step;
+  // A live preview's calls stay buffered until it ends: undo drops them without taking back a sent step.
+  const lay = ((await call('addLayer', 1, 'L')).result as { created: number }).created;
+  await call('recordStart');
+  events.length = 0;
+  await call('fillEx', lay, 'pixels', solid([255, 0, 0, 255]), 'Fill', true);
+  await call('undo');
+  await call('recordStop');
+  assert.deepEqual(events, []);
+  assert.deepEqual(step.calls[0].args, [{ $O: { k: 'guide', i: 1 } }, 20]);
+
+  await call('newDoc', 32, 32, 8, [255, 255, 255, 255]);
+  await call('deleteGuide', g(await call('addGuide', 'y', 3))[0].id);
+  await call('addGuide', 'x', 1);
+  await call('addGuide', 'x', 2);
+  const r = await call('playAction', [step], null);
+  assert.equal(r.error, undefined);
+  assert.deepEqual(g(r).map(x => x.pos), [1, 20]);
+  await call('newDoc', 8, 8, 8, null);
+  assert.match((await call('playAction', [step], null)).error!, /no guide number 2/);
+});
+
 test('playAction refuses calls that are not edits', async () => {
   await call('init');
   await call('newDoc', 8, 8, 8, null);
@@ -4401,6 +4643,7 @@ test('playAction refuses calls that are not edits', async () => {
 test('recording: a cancelled preview leaves no calls behind, a committed preview is one step', async () => {
   await call('init');
   await call('newDoc', 16, 16, 8, [255, 255, 255, 255]);
+  await call('layerFromBackground', 1, { name: 'Background' });
   events.length = 0;
   await call('recordStart');
   await call('fillEx', 1, 'pixels', solid([255, 0, 0, 255]), 'Fill', true);
@@ -4412,6 +4655,7 @@ test('recording: a cancelled preview leaves no calls behind, a committed preview
   const steps = events.filter(e => (e as { event: string }).event === 'actionStep').map(e => (e as { step: import('./actions.ts').ActionStep }).step);
   assert.deepEqual(steps.map(s => [s.label, s.calls.map(c => c.op)]), [['Opacity', ['setProps']], ['Fill', ['fillEx', 'fillEx', 'previewEnd']]]);
   await call('newDoc', 16, 16, 8, [255, 255, 255, 255]);
+  await call('layerFromBackground', 1, { name: 'Background' });
   const r = await call('playAction', steps, null);
   assert.equal(r.error, undefined);
   assert.deepEqual((await call('sample', 2, 2, 1, 1)).result, [0, 255, 0, 255]);
@@ -4541,6 +4785,7 @@ test('Variables: Apply Data Set sets visibility and type text in one step, and D
   assert.equal(r.errors.length, 1);
   assert.equal(r.doc.layers.find(l => l.id === bg)!.visible, false);
   assert.equal(r.doc.layers.find(l => l.id === id)!.text!.text, 'Grüße 😀');
+  assert.equal((r.doc.layers.find(l => l.id === id) as unknown as { name: string }).name, 'Grüße 😀', 'the type layer is renamed to its text');
   assert.equal(((await call('variables')).result as { active: string }).active, 'One');
   const ex = await call('exportDataSets', 'psd', 1);
   assert.equal(ex.error, undefined);
@@ -4674,6 +4919,7 @@ test('Variables: Pixel Replacement refuses a scaled image over the transform lim
 test('M9 tools: annotations are one undoable step, Straighten Layer levels pixels, New Frame and artboard at a rect', async () => {
   await call('init');
   await call('newDoc', 100, 80, 8, [255, 255, 255, 255]);
+  await call('layerFromBackground', 1, { name: 'Background' });
   type Info = { undoLabel: string; width: number; history: { labels: string[] }; annotations: { notes: unknown[]; samplers: number[][] }; layers: { id: number; kind: string; name: string; children?: { id: number }[]; vector_mask?: { path: { subpaths: unknown[] } } | null; artboard?: { rect: number[] } | null }[] };
   const a = { notes: [{ id: 1, x: 5, y: 6, author: '', color: [255, 220, 80], text: 'hi' }], slices: [], counts: [], samplers: [[10, 10]] };
   const r = (await call('setAnnotations', a, 'New Note')).result as Info;
@@ -4904,6 +5150,7 @@ test('Select and Mask: working-size image and preview, one recorded step per out
   await call('init');
   // Blue with gold from column 40; the selection starts 4 px inside the gold.
   await call('newDoc', 96, 32, 8, [30, 40, 200, 255]);
+  await call('layerFromBackground', 1, { name: 'Background' });
   await call('select', { kind: 'rect', x: 40, y: 0, w: 56, h: 32 }, 'new', false, 0, 'Rectangular Marquee');
   await call('fillEx', 1, 'pixels', solid([220, 180, 40, 255]), 'Fill');
   const before = ((await call('select', { kind: 'rect', x: 44, y: 0, w: 52, h: 32 }, 'new', false, 0, 'Rectangular Marquee')).result as D).history.labels.length;
@@ -4915,6 +5162,13 @@ test('Select and Mask: working-size image and preview, one recorded step per out
   assert.ok(new Uint8Array(p.alpha)[16 * 96 + 41] > 240, 'the gold column next to the old edge is in');
   assert.deepEqual([new Uint8Array(p.band)[16 * 96 + 44], new Uint8Array(p.band)[16 * 96 + 5]], [255, 0]);
   assert.ok((await call('refinePreview', 1, false, { ...s, radius: 300 }, base, null)).error, 'Radius is 0..250');
+  assert.equal(new Uint8Array((im as unknown as { alpha: ArrayBuffer }).alpha)[5], 255, 'the layer alpha for On Layers');
+  const modes = await call('refinePreview', 1, false, { ...s, object_aware: true, hair: true }, base, null);
+  assert.ok(!modes.error, `Refine Mode and Refine Hair: ${modes.error}`);
+  // Select Subject in the workspace: a 2 x 1 mask whose right half is the subject replaces the selection.
+  const subj = (await call('refinePreview', 1, false, s, { ...base, subject: { data: Uint8Array.of(0, 255), w: 2, h: 1 } }, null)).result as { alpha: ArrayBuffer };
+  assert.deepEqual([new Uint8Array(subj.alpha)[16 * 96 + 10], new Uint8Array(subj.alpha)[16 * 96 + 90]], [0, 255]);
+  assert.equal((await call('refineSubject', 1)).error, undefined);
 
   events.length = 0;
   await call('recordStart');
@@ -4951,4 +5205,195 @@ test('Select and Mask: working-size image and preview, one recorded step per out
   const doc2 = (await call('focusToDocument', 1, false, 100)).result as D;
   assert.notEqual(doc2.docId, nd.docId, 'New Document with Decontaminate Colors');
   assert.equal(doc2.layers.length, 1);
+});
+
+test('Pixel Aspect Ratio is one undoable document step that marks the document dirty', async () => {
+  await call('init');
+  await call('newDoc', 16, 16, 8, [255, 255, 255, 255]);
+  const set = (await call('setPixelAspectRatio', 1.46)).result as { pixelAspect: number; undoLabel: string; dirty: boolean; history: { labels: string[] } };
+  assert.equal(set.pixelAspect, 1.46);
+  assert.equal(set.undoLabel, 'Pixel Aspect Ratio');
+  assert.equal(set.dirty, true);
+  const same = (await call('setPixelAspectRatio', 1.46)).result as { history: { labels: string[] } };
+  assert.equal(same.history.labels.length, set.history.labels.length, 'no step when nothing changed');
+  assert.ok((await call('setPixelAspectRatio', 20)).error, 'out of range');
+  assert.equal(((await call('undo')).result as { pixelAspect: number }).pixelAspect, 1);
+});
+
+type BgDoc = { layers: LayerNode[]; undoLabel: string; history: { labels: string[] } };
+const bgDoc = (r: { result?: unknown; error?: string }) => { assert.equal(r.error, undefined); return r.result as BgDoc; };
+
+test('a new document with opaque contents has a Background; Layer from Background converts it in one step', async () => {
+  await call('init');
+  const d = bgDoc(await call('newDoc', 16, 16, 8, [255, 255, 255, 255]));
+  assert.deepEqual([d.layers[0].name, d.layers[0].background, d.layers[0].locks], ['Background', true, { transparency: true, pixels: false, position: true }]);
+  assert.match((await call('setProps', 1, { opacity: 0.5 })).error!, /Background/);
+  const steps = d.history.labels.length;
+  const c = bgDoc(await call('layerFromBackground', 1, { name: 'Layer 0', color: 'red', blend: 'multiply', opacity: 0.5 }));
+  const l = c.layers[0];
+  assert.deepEqual([l.name, l.background, l.color, l.blend, l.opacity, l.locks.transparency, l.locks.position], ['Layer 0', undefined, 'red', 'multiply', 0.5, false, false]);
+  assert.deepEqual([c.undoLabel, c.history.labels.length], ['Layer From Background', steps + 1]);
+  const u = bgDoc(await call('undo'));
+  assert.deepEqual([u.layers[0].name, u.layers[0].background], ['Background', true]);
+});
+
+test('Background from Layer moves the layer down, fills transparency with the color, and is refused twice', async () => {
+  await call('init');
+  await call('newDoc', 16, 16, 8, null);
+  const id = (bgDoc(await call('addLayer', 1)) as BgDoc & { created: number }).created;
+  await call('select', { kind: 'rect', x: 0, y: 0, w: 4, h: 4 }, 'new', false, 0, 'Rectangular Marquee');
+  await call('command', 'fill', id, 'pixels', RED);
+  await call('selectCommand', 'deselect');
+  const d = bgDoc(await call('backgroundFromLayer', id, [0, 0, 255]));
+  assert.deepEqual([d.layers[0].id, d.layers[0].name, d.layers[0].background, d.undoLabel], [id, 'Background', true, 'Background From Layer']);
+  assert.deepEqual(await at1(1, 1, id), RED);
+  assert.deepEqual(await at1(10, 10, id), [0, 0, 255, 255]);
+  assert.match((await call('backgroundFromLayer', 1, [0, 0, 0])).error!, /already has a Background/);
+});
+
+test('with a Background: arrange and moves stay above it, Clear paints the background color, flatten and merge keep it', async () => {
+  await call('init');
+  await call('newDoc', 16, 16, 8, [255, 255, 255, 255]);
+  await call('addLayer', 1);
+  await call('addLayer', 2);
+  const a = bgDoc(await call('arrangeNodes', [3], 'back'));
+  assert.deepEqual(a.layers.map(n => n.id), [1, 3, 2], 'Send to Back stops above the Background');
+  assert.deepEqual(bgDoc(await call('arrangeNodes', [1, 2], 'front')).layers.map(n => n.id), [1, 3, 2], 'the Background stays put');
+  assert.match((await call('moveNode', 2, 0, 0)).error!, /below the Background/);
+  assert.match((await call('moveNode', 1, 0, 2)).error!, /Background/);
+  await call('select', { kind: 'rect', x: 0, y: 0, w: 4, h: 4 }, 'new', false, 0, 'Rectangular Marquee');
+  bgDoc(await call('clearSelected', 1, 'pixels', [0, 255, 0]));
+  assert.deepEqual(await at1(1, 1, 1), [0, 255, 0, 255]);
+  await call('selectCommand', 'deselect');
+  const m = bgDoc(await call('mergeNodes', [], 'visible'));
+  assert.deepEqual([m.layers.length, m.layers[0].name, m.layers[0].background], [1, 'Background', true]);
+  await call('addLayer', m.layers[0].id);
+  const f = bgDoc(await call('mergeNodes', [], 'flatten'));
+  assert.deepEqual([f.layers.length, f.layers[0].name, f.layers[0].background], [1, 'Background', true]);
+});
+
+test('Canvas Size leaves the new area transparent without a Background, and the Background survives an autosave restore', async () => {
+  await call('init');
+  await call('newDoc', 10, 10, 8, null);
+  await call('command', 'fill', 1, 'pixels', RED);
+  bgDoc(await call('canvasSize', 20, 10, -1, 0, null));
+  assert.deepEqual(await px(15, 5), CLEAR);
+  await call('newDoc', 10, 10, 8, [10, 20, 30, 255]);
+  const { manifest, e } = await restored();
+  assert.equal(manifest.layers[0].background, true);
+  assert.equal(e.background_id(), 1);
+});
+
+test('crop past the canvas, Rotate Canvas, Perspective Crop and an Offset filter fill the Background with the background color', async () => {
+  await call('init');
+  await call('newDoc', 16, 16, 8, [255, 255, 255, 255]);
+  const c = bgDoc(await call('cropTool', -4, -4, 24, 24, 0, true, [0, 0, 255]));
+  assert.equal(c.undoLabel, 'Crop');
+  assert.deepEqual([await at1(0, 0, 1), await at1(10, 10, 1)], [[0, 0, 255, 255], [255, 255, 255, 255]]);
+  bgDoc(await call('rotateCanvasArbitrary', 30, 'bicubic', [0, 255, 0]));
+  assert.deepEqual(await at1(0, 0, 1), [0, 255, 0, 255]);
+  bgDoc(await call('perspectiveCrop', [-8, -8, 40, -8, 40, 40, -8, 40], 20, 20, [255, 0, 0]));
+  assert.deepEqual(await at1(0, 0, 1), RED);
+  const offset = { kind: 'other.offset', params: { horizontal: 5, vertical: 0, undefinedAreas: 'setToBackground' } };
+  bgDoc(await call('applyFilter', 1, 'pixels', offset, 'Offset', false, [], 1, [0, 0, 255]));
+  assert.deepEqual(await at1(0, 10, 1), [0, 0, 255, 255]);
+});
+
+test('an opaque raster file opens as the Background, one with transparency as Layer 0', async () => {
+  await call('init');
+  const o = bgDoc(await call('openFile', png()));
+  assert.deepEqual([o.layers.length, o.layers[0].name, o.layers[0].background], [1, 'Background', true]);
+  PLACED[3] = 128;
+  try {
+    const t = bgDoc(await call('openFile', png()));
+    assert.deepEqual([t.layers[0].name, t.layers[0].background, t.layers[0].locks.transparency], ['Layer 0', undefined, false]);
+  } finally {
+    PLACED[3] = 255;
+  }
+});
+
+test('Image > Duplicate with merged layers only keeps the source Background as a Background', async () => {
+  await call('init');
+  await call('newDoc', 8, 8, 8, [255, 255, 255, 255]);
+  const a = (bgDoc(await call('addLayer', 1)) as BgDoc & { created: number }).created;
+  await call('command', 'fill', a, 'pixels', RED);
+  const d = bgDoc(await call('duplicateDoc', 'copy', true));
+  assert.deepEqual([d.layers.length, d.layers[0].name, d.layers[0].background], [1, 'Background', true]);
+});
+
+test('Delete All Empty Layers keeps locked layers, clipping bases and the last layer', async () => {
+  await styledDoc();
+  const add = async (above: number) => ((await call('addLayer', above)).result as { created: number }).created;
+  const locked = await add(2), base = await add(locked), clipped = await add(base), plain = await add(clipped);
+  await call('setProps', locked, { locks: { position: true } });
+  await call('setProps', clipped, { clipping: true });
+  const r = (await call('deleteEmptyLayers')).result as Pasted;
+  assert.deepEqual(ids(r.layers), [1, 2, locked, base]);
+  assert.ok(!ids(r.layers).includes(plain));
+  // Only empty layers: the bottom one stays.
+  await call('init');
+  await call('newDoc', 16, 16, 8, null);
+  const second = ((await call('addLayer', 1)).result as { created: number }).created;
+  const one = (await call('deleteEmptyLayers')).result as Pasted;
+  assert.deepEqual(ids(one.layers), [1]);
+  assert.ok(!ids(one.layers).includes(second));
+});
+
+test('Flatten All Layer Effects keeps the layer mask, color label and link group', async () => {
+  await styledDoc();
+  await call('addMask', 2, false);
+  await call('select', { kind: 'rect', x: 20, y: 20, w: 15, h: 30 }, 'new', false, 0, 'Rectangular Marquee');
+  await call('command', 'fill', 2, 'mask', [255, 255, 255, 255]);
+  await call('selectCommand', 'deselect');
+  await call('setLayerStyle', 2, { ...emptyStyle(), strokes: [blueStroke(3)] }, defaultBlending(), 1, null);
+  await call('setProps', 2, { color: 'red', link: 7 });
+  const before = await samples([[21, 21], [30, 30], [10, 10]]);
+  const r = (await call('flattenAllLayerEffects')).result as { layers: LayerNode[] };
+  const n = r.layers[1]!;
+  assert.deepEqual([n.kind, n.style, n.color, n.link], ['pixel', null, 'red', 7]);
+  assert.deepEqual([n.mask?.enabled, n.mask?.default], [true, 0]);
+  assert.deepEqual(await samples([[21, 21], [30, 30], [10, 10]]), before);
+  assert.equal((await pixelAt(40, 40, n.id))[3], 0, 'outside the mask is still hidden');
+});
+
+test('Flatten All Layer Effects keeps a disabled vector mask', async () => {
+  await styledDoc();
+  const vm = { path: { subpaths: [], fill_rule: 'nonzero' }, enabled: false, linked: true, inverted: false, density: 1, feather: 0 };
+  assert.equal((await call('setVectorMask', 2, vm)).error, undefined);
+  await call('setLayerStyle', 2, { ...emptyStyle(), strokes: [blueStroke(3)] }, defaultBlending(), 1, null);
+  const r = (await call('flattenAllLayerEffects')).result as { layers: LayerNode[] };
+  assert.equal(r.layers[1]!.vector_mask?.enabled, false);
+});
+
+test('Load Files into Stack centers each file and Statistics reduces the stack to one pixel layer', () => withSizedDecoder(async () => {
+  await call('init');
+  const file = (n: string, b: number[]) => new File([new Uint8Array(b)], n);
+  const big = file('big.png', [8, 8, 200, 0, 0]), small = file('small.png', [4, 2, 0, 0, 100]);
+  const r = (await call('loadStack', [big, small], false, false)).result as SmartDoc & { width: number; height: number };
+  assert.deepEqual([r.width, r.height], [8, 8]);
+  const top = r.layers[1]!.id;
+  assert.deepEqual(await pixelAt(0, 0, top), [0, 0, 0, 0]);
+  assert.deepEqual(await pixelAt(2, 3, top), [0, 0, 100, 255]);
+  const s = (await call('statisticsStack', [big, small], 'mean')).result as SmartDoc & { width: number };
+  assert.deepEqual(s.layers.map(l => [l.name, l.kind]), [['Mean', 'pixel']]);
+  assert.deepEqual(await pixelAt(0, 0), [200, 0, 0, 255]);
+  assert.deepEqual(await pixelAt(2, 3), [100, 0, 50, 255]);
+  assert.equal((await call('statisticsStack', [big], 'average')).error, 'Unknown stack mode average.');
+}));
+
+test('revertSteps undoes the steps and leaves no redo entries', async () => {
+  await call('init');
+  await call('newDoc', 16, 16, 8, [255, 255, 255, 255]);
+  await call('imageSize', 8, 8, 'bicubic', true, null);
+  const r = (await call('revertSteps', 1)).result as { width: number; history: { labels: string[] } };
+  assert.equal(r.width, 16);
+  assert.deepEqual(r.history.labels, []);
+});
+
+test('Flatten All Masks leaves the mask of a smart object layer', async () => {
+  await styledDoc();
+  const smart = ((await call('convertToSmart', [2])).result as { created: number }).created;
+  await call('addMask', smart, false);
+  assert.equal((await call('flattenAllMasks')).error, 'No layer has a mask to apply.');
+  assert.notEqual(((await call('addLayer', smart)).result as { layers: LayerNode[] }).layers.find(l => l.id === smart)?.mask, null);
 });

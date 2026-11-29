@@ -45,6 +45,10 @@ const LAYER_ROW: string[][] = [
   ['Layer/Link Layers|Unlink Layers', 'Layer/Select Linked Layers'],
 ];
 
+/** Panel menus listed under Edit > Menus > Panel Menus (key: menu id stored in the menu customization). */
+export const LAYERS_PANEL_MENU = 'Panel:Layers';
+export const panelMenus = (menus: Menus): Menus => ({ [LAYERS_PANEL_MENU]: pickItems(menus, LAYER_ROW) });
+
 /** The layer row menu: the Layer menu picks, then the row-specific items (Copy CSS/SVG, shape attributes). */
 export function layerRowItems(menus: Menus, extra: Item[]): Item[] {
   const picked = pickItems(menus, LAYER_ROW);

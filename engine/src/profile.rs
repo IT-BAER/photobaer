@@ -96,6 +96,67 @@ fn display_lut(p: &DocProfile, gray: bool) -> Option<Rc<Lut>> {
     lut
 }
 
+// Edit > Color Settings > Blend RGB Colors Using Gamma, app-wide (0 = off), and its tables by
+// (document profile, gamma).
+thread_local! {
+    static BLEND_GAMMA: Cell<f32> = const { Cell::new(0.0) };
+    static BLEND_TABLES: RefCell<HashMap<(Option<DocProfile>, u32), Option<Arc<BlendGamma>>>> = RefCell::new(HashMap::new());
+}
+
+/// Blend RGB Colors Using Gamma for every document: `gamma` in 1..=2.2 (1 = linear light), 0 = off.
+pub fn set_blend_gamma(gamma: f32) {
+    BLEND_GAMMA.with(|g| g.set(gamma));
+}
+
+const BLEND_STEPS: usize = 16384;
+
+/// Tables between an RGB document's numbers and the same colors encoded with the blend gamma;
+/// `key` names the pair for cache keys.
+pub(super) struct BlendGamma {
+    to: [Vec<f32>; 3],
+    from: [Vec<f32>; 3],
+    pub(super) key: u64,
+}
+
+fn blend_lerp(t: &[f32], v: f32) -> f32 {
+    let x = v.clamp(0.0, 1.0) * BLEND_STEPS as f32;
+    let i = (x as usize).min(BLEND_STEPS - 1);
+    t[i] + (t[i + 1] - t[i]) * (x - i as f32)
+}
+
+impl BlendGamma {
+    fn new(trc: &[Curve; 3], gamma: f64, key: u64) -> BlendGamma {
+        let n = BLEND_STEPS as f64;
+        let tables = |c: &Curve| {
+            let to = (0..=BLEND_STEPS).map(|k| c.eval(k as f64 / n).max(0.0).powf(1.0 / gamma) as f32).collect::<Vec<_>>();
+            // The tone curve is increasing, so its inverse is found by bisection.
+            let from = (0..=BLEND_STEPS)
+                .map(|k| {
+                    let y = (k as f64 / n).powf(gamma);
+                    let (mut lo, mut hi) = (0.0f64, 1.0f64);
+                    for _ in 0..32 {
+                        let m = (lo + hi) / 2.0;
+                        if c.eval(m) < y { lo = m } else { hi = m }
+                    }
+                    ((lo + hi) / 2.0) as f32
+                })
+                .collect::<Vec<_>>();
+            (to, from)
+        };
+        let first = tables(&trc[0]);
+        let [a, b, c] = [0, 1, 2].map(|i| if trc[i] == trc[0] { first.clone() } else { tables(&trc[i]) });
+        BlendGamma { to: [a.0, b.0, c.0], from: [a.1, b.1, c.1], key }
+    }
+
+    pub(super) fn to_blend(&self, c: [f32; 3]) -> [f32; 3] {
+        std::array::from_fn(|i| blend_lerp(&self.to[i], c[i]))
+    }
+
+    pub(super) fn from_blend(&self, c: [f32; 3]) -> [f32; 3] {
+        std::array::from_fn(|i| blend_lerp(&self.from[i], c[i]))
+    }
+}
+
 /// Options of Edit > Convert to Profile.
 #[derive(Deserialize, Clone, Copy, Debug, Default)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
@@ -323,6 +384,16 @@ impl Document {
         self.source_profile().ok().and_then(|p| p.icc()).unwrap_or_default()
     }
 
+    /// A Grayscale document's Gray profile as an RGB matrix/TRC profile with the same tone curve and a
+    /// D50 white, so R = G = B means the same neutral (formats without gray pixels); empty otherwise.
+    pub fn gray_rgb_icc(&self) -> Vec<u8> {
+        let Ok(p) = self.source_profile() else { return vec![] };
+        match (p.space, &p.gray_trc) {
+            (Space::Gray, Some(c)) => Profile::rgb(&p.name, [[0.64, 0.33], [0.3, 0.6], [0.15, 0.06]], crate::icc::D50, c.clone()).icc().unwrap_or_default(),
+            _ => vec![],
+        }
+    }
+
     /// 32-bit PSD files hold linear values under a gamma 1.0 twin of their profile (Photoshop's
     /// "Linear RGB Profile"): the twin of the stored numbers' matrix/TRC or gray profile, or None
     /// when that profile is linear already or LUT-based.
@@ -417,6 +488,37 @@ impl Document {
             return vec![];
         }
         srgb_grid::<3>(&Profile::builtin(crate::icc::LAB).expect("built in"), grid).unwrap_or_default()
+    }
+
+    /// The Blend RGB Colors Using Gamma tables for this document's compositing; RGB documents
+    /// below 32 bits only (32-bit documents blend linear values already).
+    pub(super) fn blend_gamma(&self) -> Option<Arc<BlendGamma>> {
+        let g = BLEND_GAMMA.with(Cell::get);
+        if g <= 0.0 || self.depth == 32 || self.vector.mode.is_some() || self.vector.gray {
+            return None;
+        }
+        let key = (self.vector.profile.clone(), g.to_bits());
+        if let Some(t) = BLEND_TABLES.with(|c| c.borrow().get(&key).cloned()) {
+            return t;
+        }
+        let t = self.source_profile().ok().map(|p| {
+            // LUT-based profiles have no tone curve to undo; they are taken as sRGB-encoded.
+            let trc = match (p.space, p.trc) {
+                (Space::Rgb, Some(trc)) => trc,
+                _ => [Curve::Srgb, Curve::Srgb, Curve::Srgb],
+            };
+            let mut h = std::hash::DefaultHasher::new();
+            std::hash::Hash::hash(&key, &mut h);
+            Arc::new(BlendGamma::new(&trc, g as f64, std::hash::Hasher::finish(&h)))
+        });
+        BLEND_TABLES.with(|c| {
+            let mut c = c.borrow_mut();
+            if c.len() > 8 {
+                c.clear();
+            }
+            c.insert(key, t.clone());
+        });
+        t
     }
 
     /// The display table for this document, when its profile displays differently from sRGB.
@@ -593,7 +695,7 @@ mod tests {
         use crate::path::ShapeData;
         use serde_json::json;
         let red = [255u8, 0, 0];
-        let solid = |color| FillContent::Solid(SolidFill { color });
+        let solid = |color| FillContent::Solid(SolidFill { color, intensity: 0.0 });
         let mut d = Document::new(64, 64, 8).unwrap();
         let fill = d.add_fill_layer(1, &json!({ "name": "f", "content": { "type": "solid", "color": red } }).to_string()).unwrap();
         let style = json!({
@@ -617,10 +719,10 @@ mod tests {
         assert!(d.convert_to_profile(&Profile::builtin("Adobe RGB (1998)").unwrap(), ConvertOpts::default()).unwrap());
         let conv = [219u8, 0, 0];
         let kind = |d: &Document, id: u32| d.node(id).unwrap().kind.clone();
-        assert!(matches!(kind(&d, fill), Kind::Fill(FillContent::Solid(SolidFill { color })) if color == conv));
+        assert!(matches!(kind(&d, fill), Kind::Fill(FillContent::Solid(SolidFill { color, .. })) if color == conv));
         assert_eq!(d.node(fill).unwrap().style.as_ref().unwrap().color_overlays[0].color, conv);
         let Kind::Shape(s) = kind(&d, shape) else { unreachable!() };
-        assert!(matches!(s.fill, Some(FillContent::Solid(SolidFill { color })) if color == conv));
+        assert!(matches!(s.fill, Some(FillContent::Solid(SolidFill { color, .. })) if color == conv));
         let Kind::Text(t) = kind(&d, text) else { unreachable!() };
         assert_eq!(t.data.runs[0].color, conv);
         let cached = t.cache.as_ref().unwrap().get(0, 0).unwrap().px.rgba_f32(0);
@@ -690,5 +792,55 @@ mod tests {
         g.to_linear_f32(&mut px);
         let want = Profile::builtin("Dot Gain 20%").unwrap().gray_trc.unwrap().eval(0.5) as f32;
         assert!((px[0] - want).abs() < 1e-6 && px[1] == px[0] && px[2] == px[0], "{px:?}");
+    }
+
+    #[test]
+    fn gray_rgb_icc_is_an_rgb_profile_with_the_gray_tone_curve_and_a_neutral_axis() {
+        let mut g = Document::new(4, 4, 8).unwrap();
+        assert!(g.gray_rgb_icc().is_empty(), "RGB documents have none");
+        g.convert_mode(true).unwrap();
+        g.assign_profile(Some(&Profile::builtin("Dot Gain 20%").unwrap())).unwrap();
+        let p = Profile::parse(&g.gray_rgb_icc()).unwrap();
+        assert_eq!((p.space, p.name.as_str()), (Space::Rgb, "Dot Gain 20%"));
+        let want = Profile::builtin("Dot Gain 20%").unwrap().gray_trc.unwrap().eval(0.5);
+        assert!(p.trc.as_ref().unwrap().iter().all(|c| (c.eval(0.5) - want).abs() < 2e-3), "{want}");
+        let m = p.colorants.unwrap();
+        let white = [0, 1, 2].map(|r| m[r][0] + m[r][1] + m[r][2]);
+        assert!((0..3).all(|i| (white[i] - crate::icc::D50[i]).abs() < 1e-3), "{white:?}");
+    }
+
+    #[test]
+    fn blend_rgb_colors_using_gamma_blends_in_the_chosen_gamma() {
+        // Black at 50 % opacity over white, with an Invert adjustment at 0 % above it.
+        let build = |depth: u8| {
+            let mut d = Document::new(64, 64, depth).unwrap();
+            d.fill(1, Target::Pixels, 255, 255, 255, 255).unwrap();
+            let top = d.add_layer("top", 1).unwrap();
+            d.fill(top, Target::Pixels, 0, 0, 0, 255).unwrap();
+            d.set_props(top, r#"{"opacity":0.5}"#).unwrap();
+            let a = d.add_special(top, r#"{"name":"Invert","adjustment":{"kind":"invert","params":{}}}"#).unwrap();
+            d.set_props(a, r#"{"opacity":0.0}"#).unwrap();
+            d
+        };
+        let px = |d: &Document| d.flatten_tile_rgba8(0, 0).unwrap()[..4].to_vec();
+        let d = build(8);
+        let off = px(&d);
+        let prog = d.display_program(0, 0, 0, &[]).unwrap();
+        assert!(off[..3].iter().all(|&v| v.abs_diff(128) <= 1), "{off:?}");
+
+        set_blend_gamma(1.0);
+        // Linear 0.5 encoded as sRGB: 1.055 * 0.5^(1/2.4) - 0.055 = 0.7354.
+        for d in [build(8), build(16)] {
+            let lin = px(&d);
+            assert!(lin[..3].iter().all(|&v| v.abs_diff(188) <= 1) && lin[3] == 255, "{lin:?}");
+        }
+        assert!(d.display_program(0, 0, 0, &[]).is_err(), "the GPU path draws CPU tiles");
+        let mut gray = build(8);
+        gray.convert_mode(true).unwrap();
+        assert!(px(&gray)[0].abs_diff(128) <= 1, "Grayscale documents do not blend RGB colors");
+
+        set_blend_gamma(0.0);
+        assert_eq!(px(&d), off, "off is unchanged");
+        assert_eq!(d.display_program(0, 0, 0, &[]).unwrap(), prog);
     }
 }

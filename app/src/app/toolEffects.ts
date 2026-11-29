@@ -3,6 +3,7 @@ import { useEffect, type Dispatch, type RefObject, type SetStateAction } from 'r
 import { client } from '../client.ts';
 import type { Active } from '../LayersPanel.tsx';
 import { nodeById } from '../layers.ts';
+import { backgroundRgb } from '../filters/schema.ts';
 import { engineStops, type Method } from '../gradients/gradient.ts';
 import { BUILTIN_GRADIENTS, resolvePreset, type GradientLibrary } from '../gradients/presets.ts';
 import { dragResize, outlineScale, showCrosshair } from '../shell/brushKeys.ts';
@@ -342,7 +343,7 @@ export function useMoveTool(c: MoveToolCtx) {
       return { pixels, id, alt, mask: a?.id === id && a.target === 'mask' };
     }
     function begin(p: Plan) {
-      return p.pixels ? client.call('movePixelsBegin', p.id, p.alt ? 'Move Selection Copy' : 'Move Selection', p.alt) : client.call('moveLayerBegin', p.id, p.alt, p.alt ? 'Move Copy' : 'Move', p.mask);
+      return p.pixels ? client.call('movePixelsBegin', p.id, p.alt ? 'Move Selection Copy' : 'Move Selection', p.alt, backgroundRgb()) : client.call('moveLayerBegin', p.id, p.alt, p.alt ? 'Move Copy' : 'Move', p.mask);
     }
     const step = (p: Plan, dx: number, dy: number) => (p.pixels ? client.call('movePixelsStep', dx, dy) : client.call('moveLayerStep', dx, dy));
     const commit = (p: Plan) => (p.pixels ? client.call('movePixelsCommit') : client.call('moveLayerCommit'));
@@ -475,7 +476,7 @@ export function useMoveTool(c: MoveToolCtx) {
     }
     async function start(g: Drag, e: ToolPointerEvent) {
       const o = toolOptionsRef.current;
-      const p = await plan(g.origin, e.altKey, !!o.autoSelect !== (e.ctrlKey || e.metaKey));
+      const p = await plan(g.origin, e.altKey, !!o.autoSelect !== (e.ctrlKey || e.metaKey)).catch((err: unknown) => { setError((err as Error).message); return null; });
       if (!p) { g.free(); if (drag === g) release(g); return; }
       g.plan = p;
       try {

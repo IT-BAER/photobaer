@@ -165,7 +165,7 @@ export async function embedIcc(b: Uint8Array, mime: string, icc: Uint8Array): Pr
     parts.push(b.subarray(at));
     return concat(parts);
   }
-  if (mime === 'image/webp' && isWebp(b)) return webpWithIcc(b, icc);
+  if (mime === 'image/webp' && isWebp(b)) return webpWithChunk(b, 'ICCP', icc);
   return b;
 }
 
@@ -177,9 +177,12 @@ function riffChunk(type: string, data: Uint8Array) {
   return out;
 }
 
-// An extended WebP: VP8X with the ICC flag (made from the VP8 or VP8L header of a simple file),
-// then `icc` as the only ICCP chunk, then the other chunks.
-function webpWithIcc(b: Uint8Array, icc: Uint8Array): Uint8Array {
+// VP8X flag of each metadata chunk; ICCP comes right after VP8X, EXIF and XMP after the image data.
+const WEBP_FLAG: Record<string, number> = { ICCP: 0x20, EXIF: 0x08, 'XMP ': 0x04 };
+
+/** An extended WebP: VP8X with the chunk's flag (made from the VP8 or VP8L header of a simple file) and `data` as
+ * the only chunk of `type` (ICCP, EXIF or XMP), placed where the WebP container spec orders it. */
+export function webpWithChunk(b: Uint8Array, type: 'ICCP' | 'EXIF' | 'XMP ', data: Uint8Array): Uint8Array {
   const chunks: [string, Uint8Array][] = [];
   for (let o = 12; o + 8 <= b.length;) {
     const n = view(b).getUint32(o + 4, true);
@@ -188,10 +191,10 @@ function webpWithIcc(b: Uint8Array, icc: Uint8Array): Uint8Array {
   }
   let head = chunks.find(c => c[0] === 'VP8X')?.[1].slice();
   if (!head) {
-    const [type, d] = chunks.find(c => c[0] === 'VP8L' || c[0] === 'VP8 ') ?? [];
+    const [kind, d] = chunks.find(c => c[0] === 'VP8L' || c[0] === 'VP8 ') ?? [];
     if (!d) return b;
     let w: number, h: number, alpha = false;
-    if (type === 'VP8L') {
+    if (kind === 'VP8L') {
       const bits = view(d).getUint32(1, true);
       [w, h, alpha] = [(bits & 0x3fff) + 1, ((bits >> 14) & 0x3fff) + 1, !!(bits & (1 << 28))];
     } else [w, h] = [view(d).getUint16(6, true) & 0x3fff, view(d).getUint16(8, true) & 0x3fff];
@@ -199,9 +202,11 @@ function webpWithIcc(b: Uint8Array, icc: Uint8Array): Uint8Array {
     head[0] = alpha ? 0x10 : 0;
     head.set([(w - 1) & 255, ((w - 1) >> 8) & 255, (w - 1) >> 16, (h - 1) & 255, ((h - 1) >> 8) & 255, (h - 1) >> 16], 4);
   }
-  head[0] |= 0x20;
-  const rest = chunks.filter(c => c[0] !== 'VP8X' && c[0] !== 'ICCP').map(([t, d]) => riffChunk(t, d));
-  const body = concat([new TextEncoder().encode('WEBP'), riffChunk('VP8X', head), riffChunk('ICCP', icc), ...rest]);
+  head[0] |= WEBP_FLAG[type];
+  const rest = chunks.filter(c => c[0] !== 'VP8X' && c[0] !== type);
+  const at = type === 'ICCP' ? 0 : type === 'EXIF' ? rest.findIndex(c => c[0] === 'XMP ') : -1;
+  rest.splice(at < 0 ? rest.length : at, 0, [type, data]);
+  const body = concat([new TextEncoder().encode('WEBP'), riffChunk('VP8X', head), ...rest.map(([t, d]) => riffChunk(t, d))]);
   const riff = new Uint8Array(8);
   riff.set(new TextEncoder().encode('RIFF'));
   view(riff).setUint32(4, body.length, true);

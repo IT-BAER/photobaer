@@ -7,6 +7,7 @@ import { findMenuItem, itemId, PAINT_TOOLS, type Item } from './helpers.ts';
 import { COMPOSITE, type ChannelView } from './channels.ts';
 import { actionKeyOf } from '../actions.ts';
 import type { LayerStep } from './layerNav.ts';
+import { activeSet, chordOfEvent, commandItem, defaultBindings, hasToolKeys, keyboardState, overrideFor, toolForKey } from './keymap.ts';
 
 type SetState<T> = Dispatch<SetStateAction<T>>;
 // Alt + the physical key: the layer above / below, the top / bottom layer (Photoshop).
@@ -40,13 +41,14 @@ export interface ShortcutCtx {
   actionKeyRef: RefObject<(key: string) => boolean>;
   stepLayer: (step: LayerStep, add: boolean) => void;
   cycleScreenMode: (back: boolean) => void;
+  chooseTool: (id: string) => void;
 }
 
 export function useShortcuts(c: ShortcutCtx) {
   const {
     menusRef, capsLockRef, polygonActionsRef, transformKey, cropSession, setMenu, viewer, setFg, setBg, bgRef, fgRef, setQuickMask,
     toolRef, toolOptionsRef, patchToolOptions, flowDigitRef, opacityDigitRef, moveKeysRef, selectByKey, open, penKeysRef, typeKeysRef, setChannelView, actionKeyRef,
-    stepLayer, cycleScreenMode,
+    stepLayer, cycleScreenMode, chooseTool,
   } = c;
   useEffect(() => {
     const find = (pred: (id: string) => boolean) => findMenuItem(menusRef.current, pred);
@@ -78,6 +80,11 @@ export function useShortcuts(c: ShortcutCtx) {
       e.preventDefault();
       if (it && !sub!.off && !it.off) it.run();
     };
+    const editItem = (id: string, e: KeyboardEvent) => {
+      const it = menusRef.current.Edit.find(i => itemId(i) === id);
+      e.preventDefault();
+      if (it && !it.off) it.run();
+    };
     const down = (e: KeyboardEvent) => {
       // A closed <dialog> can keep focus on its OK button; only an open dialog or a live field swallows keys.
       const t = e.target instanceof Element ? e.target : null;
@@ -101,6 +108,15 @@ export function useShortcuts(c: ShortcutCtx) {
         if (k === 'enter') cropSession.current.commit(); else cropSession.current.cancel();
         return;
       }
+      // A custom key set: keys it moved run their new command, default keys it took away do nothing.
+      const keySet = keyboardState(), chord = activeSet(keySet) && chordOfEvent(e);
+      const bound = chord ? overrideFor(keySet, defaultBindings(menusRef.current), chord) : undefined;
+      if (bound !== undefined) {
+        e.preventDefault();
+        const it = bound === null ? undefined : commandItem(menusRef.current, bound);
+        if (it && !it.off) it.run();
+        return;
+      }
       const layerExport = exportShortcut(e);
       if (layerExport === 'quick') triggerLayer('Quick Export as ', e);
       else if (layerExport === 'as') triggerLayer('Export As…', e);
@@ -120,6 +136,8 @@ export function useShortcuts(c: ShortcutCtx) {
       else if (ctrl && e.shiftKey && !e.altKey && k === 's') triggerBy(l => l === 'Save As…', e);
       else if (ctrl && !e.altKey && k === 's') triggerBy(l => l === 'Save', e);
       else if (ctrl && e.shiftKey && !e.altKey && k === 'k') triggerBy(l => l === 'Color Settings…', e);
+      else if (ctrl && e.shiftKey && e.altKey && e.code === 'KeyK') editItem('Keyboard Shortcuts…', e);
+      else if (ctrl && e.shiftKey && e.altKey && e.code === 'KeyM') editItem('Menus…', e);
       else if (ctrl && !e.altKey && k === 'y') triggerBy(l => l.endsWith(e.shiftKey ? 'Gamut Warning' : 'Proof Colors'), e);
       else if (ctrl && e.altKey && !e.shiftKey && k === 'z') triggerBy(l => l === 'Toggle Last State', e);
       else if (ctrl && k === 'z' && e.shiftKey) trigger('Redo', e);
@@ -233,7 +251,10 @@ export function useShortcuts(c: ShortcutCtx) {
         const n = e.shiftKey ? 10 : 1;
         moveKeysRef.current.nudge(k === 'arrowleft' ? -n : k === 'arrowright' ? n : 0, k === 'arrowup' ? -n : k === 'arrowdown' ? n : 0, e.altKey);
       }
-      else if (!ctrl && !e.altKey && !e.metaKey) selectByKey(k, e.shiftKey);
+      else if (!ctrl && !e.altKey && !e.metaKey) {
+        if (!hasToolKeys(keySet)) selectByKey(k, e.shiftKey);
+        else { const id = /^[a-z]$/.test(k) && toolForKey(keySet, k, e.shiftKey, toolRef.current); if (id) chooseTool(id); }
+      }
     };
     const up = (e: KeyboardEvent) => {
       capsLockRef.current = e.getModifierState('CapsLock');

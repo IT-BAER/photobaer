@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import {
-  emptyVariables, exportCsv, imageKey, importDataSets, parseCsv, pixelPlacement, planDataSet, readVariablesResource, replaceText, setBinding,
+  dataSetFileName, decodeText, emptyVariables, exportCsv, imageKey, importDataSets, parseCsv, pixelPlacement, planDataSet, readVariablesResource, replaceText, setBinding,
   setPixelOptions, valueOf, variablesResource, type Variables,
 } from './variables.ts';
 
@@ -130,13 +130,15 @@ test('variables resource: bindings stored by layer position and name, read back 
   assert.equal(readVariablesResource(new Uint8Array([0xff, 0x00, 0x7b]), opened), null);
 });
 
-test('replaceText makes one run and one paragraph that cover the new text in UTF-16 units', () => {
+test('replaceText keeps each run and paragraph style over its character range, in UTF-16 units', () => {
   const t = { text: 'old', runs: [{ length: 1, size: 12 }, { length: 2, size: 20 }], paragraphs: [{ length: 3, alignment: 'left' }], shape: { type: 'point' } };
   const r = replaceText(t, 'a😀b');
   assert.equal(r.text, 'a😀b');
-  assert.deepEqual(r.runs, [{ length: 4, size: 12 }]);
+  assert.deepEqual(r.runs, [{ length: 1, size: 12 }, { length: 3, size: 20 }], 'the last run carries the longer text');
   assert.deepEqual(r.paragraphs, [{ length: 4, alignment: 'left' }]);
   assert.equal(r.shape, t.shape);
+  assert.deepEqual(replaceText(t, 'x').runs, [{ length: 1, size: 12 }], 'runs past a shorter text are dropped');
+  assert.deepEqual(replaceText(t, '').runs, [{ length: 0, size: 12 }], 'empty text keeps the first run');
 });
 
 test('variable names like constructor or toString read only the data set own values', () => {
@@ -146,4 +148,20 @@ test('variable names like constructor or toString read only the data set own val
   assert.equal(exportCsv(m), 'Data Set,constructor,toString\nA,,\n');
   assert.equal(valueOf(m.data_sets[0], 'constructor'), undefined);
   assert.deepEqual(setBinding(m, 3, 'text', 'title').data_sets[0].values, {}, 'a rename moves no inherited value');
+});
+
+test('decodeText reads the Import Data Sets encodings', () => {
+  const le = new Uint8Array([0xff, 0xfe, 0x47, 0, 0xfc, 0, 0x2c, 0, 0x78, 0]);
+  assert.equal(decodeText(le, 'utf-16le'), 'Gü,x', 'a byte order mark is dropped');
+  assert.equal(decodeText(new Uint8Array([0, 0x47, 0, 0xfc]), 'utf-16be'), 'Gü');
+  assert.equal(decodeText(new Uint8Array([0x47, 0xfc, 0x80]), 'windows-1252'), 'Gü€');
+  assert.equal(decodeText(new Uint8Array([0xef, 0xbb, 0xbf, 0x47, 0xc3, 0xbc]), 'utf-8'), 'Gü');
+});
+
+test('Data Sets as Files: file names from naming parts, serials and dates', () => {
+  const at = new Date(2026, 10, 28);
+  assert.equal(dataSetFileName(['doc', '_', 'set'], 'Card', 'Anna', 0, at), 'Card_Anna');
+  assert.equal(dataSetFileName(['set', '-', 'num3', ' ', 'yyyymmdd'], 'Card', 'Anna', 11, at), 'Anna-012 20261128');
+  assert.equal(dataSetFileName(['DOC', 'letter', 'mmddyy', 'ddmmyy', 'num1', 'LETTER', 'set_lower'], 'Card', 'Anna', 27, at), 'CARDab112826281126' + '28' + 'AB' + 'anna');
+  assert.equal(dataSetFileName(['', ''], 'Card', 'Anna', 2, at), 'Card_Anna', 'no parts falls back to document_data set');
 });

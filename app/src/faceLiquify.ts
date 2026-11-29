@@ -214,3 +214,117 @@ export function faceField(faces: Face[], settings: FaceSettings[], cols: number,
   }
   return field;
 }
+
+// The field's (dx, dy) at document point (x, y), bilinear between nodes and held at the mesh border.
+function fieldAt(f: Float32Array, cols: number, rows: number, spacing: number, x: number, y: number): Pt {
+  const gx = Math.min(cols - 1, Math.max(0, x / spacing)), gy = Math.min(rows - 1, Math.max(0, y / spacing));
+  const c0 = Math.max(0, Math.min(cols - 2, Math.floor(gx))), r0 = Math.max(0, Math.min(rows - 2, Math.floor(gy)));
+  const tx = Math.min(1, gx - c0), ty = Math.min(1, gy - r0);
+  const n = (c: number, r: number, k: number) => f[(Math.min(r, rows - 1) * cols + Math.min(c, cols - 1)) * 2 + k];
+  const lerp = (k: number) => (n(c0, r0, k) * (1 - tx) + n(c0 + 1, r0, k) * tx) * (1 - ty) + (n(c0, r0 + 1, k) * (1 - tx) + n(c0 + 1, r0 + 1, k) * tx) * ty;
+  return [lerp(0), lerp(1)];
+}
+
+// Where source points show after the warp: the output q with q + field(q) = p, by fixed-point steps (the field's
+// Jacobian stays below 1, so they converge).
+export function warpPoints(ps: Pt[], field: Float32Array | null, cols: number, rows: number, spacing: number): Pt[] {
+  if (!field) return ps.map(p => [p[0], p[1]]);
+  return ps.map(p => {
+    let q: Pt = [p[0], p[1]];
+    for (let k = 0; k < 12; k++) { const d = fieldAt(field, cols, rows, spacing, q[0], q[1]); q = [p[0] - d[0], p[1] - d[1]]; }
+    return q;
+  });
+}
+
+// The face with every landmark moved by the warp (the outlines the Face Tool draws).
+export function warpFace(f: Face, field: Float32Array | null, cols: number, rows: number, spacing: number): Face {
+  const w = (p: Pt) => warpPoints([p], field, cols, rows, spacing)[0];
+  const eye = (e: Eye): Eye => ({ outer: w(e.outer), inner: w(e.inner), top: w(e.top), bottom: w(e.bottom) });
+  return {
+    eyes: [eye(f.eyes[0]), eye(f.eyes[1])],
+    nose: { tip: w(f.nose.tip), base: w(f.nose.base), bridge: w(f.nose.bridge), alae: [w(f.nose.alae[0]), w(f.nose.alae[1])] },
+    mouth: { corners: [w(f.mouth.corners[0]), w(f.mouth.corners[1])], top: w(f.mouth.top), innerTop: w(f.mouth.innerTop), innerBottom: w(f.mouth.innerBottom), bottom: w(f.mouth.bottom) },
+    brows: [w(f.brows[0]), w(f.brows[1])], forehead: w(f.forehead), chin: w(f.chin), oval: f.oval.map(w),
+  };
+}
+
+// An on-canvas handle: dragging `span` px along `dir` moves its slider by 100 (`eye` picks the eye of a pair).
+export interface Handle { key: EyeKey | SingleKey; eye?: 0 | 1; at: Pt; dir: Pt; span: number }
+
+// The Face Tool's handles at the unwarped landmarks, in the face's frame (u from the first eye to the second, v
+// toward the chin).
+export function faceHandles(f: Face): Handle[] {
+  const a = f.eyes.map(e => mid(e.outer, e.inner)), D = dist(a[0], a[1]) || 1, span = D * 0.25;
+  const u: Pt = [(a[1][0] - a[0][0]) / D, (a[1][1] - a[0][1]) / D], v: Pt = [-u[1], u[0]], up: Pt = [-v[0], -v[1]];
+  const side = (o: number): Pt => [o * u[0], o * u[1]];
+  const add = (p: Pt, d: Pt, k: number): Pt => [p[0] + d[0] * k, p[1] + d[1] * k];
+  const lv = (p: Pt) => p[0] * v[0] + p[1] * v[1], lu = (p: Pt) => p[0] * u[0] + p[1] * u[1];
+  const out: Handle[] = [];
+  f.eyes.forEach((e, i) => {
+    const o = side(i === 0 ? -1 : 1), ew = Math.max(dist(e.outer, e.inner), D * 0.3), eye = i as 0 | 1;
+    const diag: Pt = [(o[0] + v[0]) / Math.SQRT2, (o[1] + v[1]) / Math.SQRT2];
+    out.push({ key: 'eyeWidth', eye, at: e.outer, dir: o, span }, { key: 'eyeHeight', eye, at: e.top, dir: up, span },
+      { key: 'eyeSize', eye, at: add(e.bottom, diag, ew * 0.35), dir: diag, span }, { key: 'eyeTilt', eye, at: add(e.outer, o, ew * 0.35), dir: up, span });
+  });
+  const m = f.mouth, mw = Math.max(dist(m.corners[0], m.corners[1]), D * 0.3);
+  out.push({ key: 'noseHeight', at: f.nose.tip, dir: up, span });
+  f.nose.alae.forEach((p, i) => out.push({ key: 'noseWidth', at: p, dir: side(i ? 1 : -1), span }));
+  m.corners.forEach((p, i) => out.push({ key: 'smile', at: p, dir: up, span }, { key: 'mouthWidth', at: add(p, side(i ? 1 : -1), mw * 0.15), dir: side(i ? 1 : -1), span }));
+  out.push({ key: 'upperLip', at: m.top, dir: up, span }, { key: 'lowerLip', at: m.bottom, dir: v, span });
+  out.push({ key: 'forehead', at: f.forehead, dir: up, span }, { key: 'chinHeight', at: f.chin, dir: v, span });
+  // Face Width at the oval's widest points, Jawline at its widest points halfway between nose and chin and below.
+  const jawY = (lv(f.nose.base) + lv(f.chin)) / 2, jaw = f.oval.filter(p => lv(p) > jawY);
+  for (const [key, ps] of [['faceWidth', f.oval], ['jawline', jaw]] as const) {
+    if (!ps.length) continue;
+    const lo = ps.reduce((b, p) => (lu(p) < lu(b) ? p : b)), hi = ps.reduce((b, p) => (lu(p) > lu(b) ? p : b));
+    out.push({ key, at: lo, dir: side(-1), span }, { key, at: hi, dir: side(1), span });
+  }
+  return out;
+}
+
+// The settings after dragging handle `h` by (dx, dy) document px from `start`; `linked` moves both eyes.
+export function dragHandle(start: FaceSettings, h: Handle, dx: number, dy: number, linked: boolean): FaceSettings {
+  const delta = ((dx * h.dir[0] + dy * h.dir[1]) / h.span) * 100;
+  if (h.eye !== undefined) { const k = h.key as EyeKey; return setEye(start, k, h.eye, start[k][h.eye] + delta, linked); }
+  const k = h.key as SingleKey;
+  return setSingle(start, k, start[k] + delta);
+}
+
+// The Liquify smart filter's `face` parameter: the faces (document px) and their sliders on one mesh layout, so the
+// dialog can take the face field back out of the stored mesh. Null when every slider is 0.
+export type MeshLayout = { cols: number; rows: number; spacing: number };
+export interface FaceState extends MeshLayout { faces: Face[]; settings: FaceSettings[] }
+
+export function faceState(faces: Face[], settings: FaceSettings[], l: MeshLayout): FaceState | null {
+  if (!faces.length || settings.every(isZero)) return null;
+  return { cols: l.cols, rows: l.rows, spacing: l.spacing, faces, settings };
+}
+
+const isPt = (p: unknown): p is Pt => Array.isArray(p) && p.length === 2 && p.every(Number.isFinite);
+const pts = (o: unknown, keys: string[]) => !!o && typeof o === 'object' && keys.every(k => isPt((o as Record<string, unknown>)[k]));
+const pair = (v: unknown) => Array.isArray(v) && v.length === 2 && v.every(isPt);
+
+function isFace(f: unknown): f is Face {
+  if (!f || typeof f !== 'object') return false;
+  const o = f as Record<string, unknown>, n = o.nose as Record<string, unknown> | undefined, m = o.mouth as Record<string, unknown> | undefined;
+  return Array.isArray(o.eyes) && o.eyes.length === 2 && o.eyes.every(e => pts(e, ['outer', 'inner', 'top', 'bottom']))
+    && pts(n, ['tip', 'base', 'bridge']) && pair(n?.alae) && pts(m, ['top', 'innerTop', 'innerBottom', 'bottom']) && pair(m?.corners)
+    && pair(o.brows) && isPt(o.forehead) && isPt(o.chin) && Array.isArray(o.oval) && o.oval.length >= 3 && o.oval.every(isPt);
+}
+
+const inRange = (v: unknown) => Number.isInteger(v) && (v as number) >= -100 && (v as number) <= 100;
+function isSettings(s: unknown): s is FaceSettings {
+  if (!s || typeof s !== 'object') return false;
+  const o = s as Record<string, unknown>;
+  return EYE_KEYS.every(k => Array.isArray(o[k]) && (o[k] as unknown[]).length === 2 && (o[k] as unknown[]).every(inRange)) && SINGLE_KEYS.every(k => inRange(o[k]));
+}
+
+// A stored `face` parameter for the session's mesh layout; null when absent, invalid or for another layout.
+export function parseFaceState(v: unknown, l: MeshLayout): { faces: Face[]; settings: FaceSettings[] } | null {
+  if (!v || typeof v !== 'object') return null;
+  const o = v as Record<string, unknown>;
+  if (o.cols !== l.cols || o.rows !== l.rows || o.spacing !== l.spacing) return null;
+  if (!Array.isArray(o.faces) || !Array.isArray(o.settings) || o.faces.length !== o.settings.length) return null;
+  if (!o.faces.every(isFace) || !o.settings.every(isSettings)) return null;
+  return { faces: o.faces, settings: o.settings };
+}

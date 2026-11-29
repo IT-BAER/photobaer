@@ -1,17 +1,18 @@
 // File > File Info: the description fields as XMP (Dublin Core and xmpRights), read on open and
-// embedded on save (PSD resource 1060, PNG iTXt, JPEG APP1).
-import { ascii, concat, isJpeg, isPng, isPsd, isWebp, jpegSegments, pngChunk, pngChunks, psdResources, psdWithResource, view } from './iccFiles.ts';
+// embedded on save (PSD resource 1060, PNG iTXt, JPEG APP1, WebP XMP chunk).
+import { ascii, concat, isJpeg, isPng, isPsd, isWebp, jpegSegments, pngChunk, pngChunks, psdResources, psdWithResource, view, webpWithChunk } from './iccFiles.ts';
 
-/** `extra`: further XMP properties ("prefix:Name", see XMP_FIELDS); `camera`: Camera Data by EXIF tag name. */
+/** `extra`: further XMP properties ("prefix:Name", see XMP_FIELDS); `camera`: Camera Data by EXIF tag name;
+ * `rest`: every other XMP property as RDF/XML elements that declare their own namespaces. */
 export interface FileInfo {
   title: string; author: string; description: string; keywords: string[]; copyright: string; copyright_url: string;
-  extra?: Record<string, string>; camera?: Record<string, string>;
+  extra?: Record<string, string>; camera?: Record<string, string>; rest?: string;
 }
 
 export const emptyInfo = (): FileInfo => ({ title: '', author: '', description: '', keywords: [], copyright: '', copyright_url: '' });
 const filled = (m: Record<string, string> | undefined) => !!m && Object.values(m).some(Boolean);
 export const hasInfo = (i: FileInfo | null | undefined): i is FileInfo =>
-  !!i && (!!(i.title || i.author || i.description || i.copyright || i.copyright_url) || i.keywords.length > 0 || filled(i.extra) || filled(i.camera));
+  !!i && (!!(i.title || i.author || i.description || i.copyright || i.copyright_url || i.rest) || i.keywords.length > 0 || filled(i.extra) || filled(i.camera));
 
 // Empty values dropped, keys sorted (the engine stores sorted maps), empty maps left out.
 const tidy = (m: Record<string, string> | undefined) => {
@@ -23,7 +24,7 @@ export function normInfo(i: FileInfo): FileInfo {
   const x = tidy(i.extra), c = tidy(i.camera);
   return {
     title: i.title, author: i.author, description: i.description, keywords: i.keywords, copyright: i.copyright, copyright_url: i.copyright_url,
-    ...(x && { extra: x }), ...(c && { camera: c }),
+    ...(x && { extra: x }), ...(c && { camera: c }), ...(i.rest && { rest: i.rest }),
   };
 }
 
@@ -94,7 +95,7 @@ export function xmpPacket(i: FileInfo): string {
     + alt('dc:title', i.title) + list('dc:creator', 'Seq', i.author ? [i.author] : []) + alt('dc:description', i.description)
     + list('dc:subject', 'Bag', i.keywords) + alt('dc:rights', i.copyright)
     + (i.copyright_url ? `   <xmpRights:WebStatement>${esc(i.copyright_url)}</xmpRights:WebStatement>\n` : '')
-    + more
+    + more + (i.rest ? `   ${i.rest}\n` : '')
     + '  </rdf:Description>\n </rdf:RDF>\n</x:xmpmeta>\n<?xpacket end="w"?>';
 }
 
@@ -140,8 +141,53 @@ export function parseXmp(x: string, onCut?: () => void): FileInfo | null {
     const v = cutBytes(k === 'ISOSpeedRatings' ? prop(x, tag).join(' ') : one(tag), 4096);
     if (v) camera[k] = k === 'DateTimeOriginal' ? fromXmpDate(v) : v;
   }
-  const r = normInfo({ ...i, extra, camera });
+  let rest = unknownProps(x);
+  if (rest.length > REST_MAX) { rest = ''; onCut?.(); }
+  const r = normInfo({ ...i, extra, camera, rest });
   return hasInfo(r) ? r : null;
+}
+
+const REST_MAX = 1 << 20;
+const KNOWN = new Set(['dc:title', 'dc:creator', 'dc:description', 'dc:subject', 'dc:rights', 'xmpRights:WebStatement',
+  'Iptc4xmpCore:CreatorContactInfo', ...Object.keys(XMP_FIELDS), ...Object.values(CAMERA_XMP)]);
+const RESERVED = new Set(['xml', 'xmlns', 'rdf']);
+
+// The properties of the top-level rdf:Description elements that File Info has no field for, one element per line,
+// each declaring the namespaces it uses (attribute-form properties become elements).
+function unknownProps(src: string): string {
+  const x = src.replace(/<!--[\s\S]*?-->|<\?[\s\S]*?\?>/g, '');
+  const ns = new Map<string, string>();
+  for (const m of x.matchAll(/\sxmlns:([\w.-]+)\s*=\s*(?:"([^"]*)"|'([^']*)')/g)) if (!ns.has(m[1])) ns.set(m[1], m[2] ?? m[3]);
+  const out: string[] = [];
+  const keep = (frag: string) => {
+    const own = new Set([...frag.matchAll(/\sxmlns:([\w.-]+)\s*=/g)].map(m => m[1]));
+    const used = new Set([...frag.matchAll(/<\/?([\w.-]+):|\s([\w.-]+):[\w.-]+\s*=/g)].map(m => m[1] ?? m[2]));
+    const decl = [...used].filter(p => !RESERVED.has(p) && !own.has(p) && ns.has(p)).map(p => ` xmlns:${p}="${esc(unesc(ns.get(p)!))}"`).join('');
+    out.push(frag.replace(/^<[^\s/>]+/, t => t + decl));
+  };
+  const stack: string[] = [];
+  let desc = -1, start = 0;
+  for (const m of x.matchAll(/<(\/?)([^\s/>!]+)((?:[^>"']|"[^"]*"|'[^']*')*?)(\/?)>/g)) {
+    const [tag, close, name, attrs, empty] = m;
+    if (close) {
+      stack.pop();
+      if (stack.length === desc) desc = -1;
+      else if (desc >= 0 && stack.length === desc + 1 && !KNOWN.has(name)) keep(x.slice(start, m.index + tag.length));
+      continue;
+    }
+    if (desc < 0 && name === 'rdf:Description' && stack[stack.length - 1] === 'rdf:RDF') {
+      for (const a of attrs.matchAll(/([\w.-]+):([\w.-]+)\s*=\s*(?:"([^"]*)"|'([^']*)')/g)) {
+        if (!RESERVED.has(a[1]) && !KNOWN.has(`${a[1]}:${a[2]}`)) keep(`<${a[1]}:${a[2]}>${esc(unesc(a[3] ?? a[4]))}</${a[1]}:${a[2]}>`);
+      }
+      if (empty) continue;
+      desc = stack.length;
+    } else if (desc >= 0 && stack.length === desc + 1) {
+      if (empty) { if (!KNOWN.has(name)) keep(tag); continue; }
+      start = m.index;
+    }
+    if (!empty) stack.push(name);
+  }
+  return out.join('\n   ');
 }
 
 /** How a File Info template applies: replace everything, replace the properties it fills, or fill only the empty
@@ -154,6 +200,7 @@ const union = (a: string[], b: string[]) => [...a, ...b.filter(x => !a.includes(
 export function applyTemplate(cur: FileInfo, tpl: FileInfo, mode: TemplateMode): FileInfo {
   const camera = cur.camera;
   if (mode === 'clear') return normInfo({ ...tpl, camera });
+  const rest = mode === 'replace' ? tpl.rest || cur.rest : cur.rest || tpl.rest;
   const pick = (a: string, b: string) => (mode === 'replace' ? b || a : a || b);
   const extra: Record<string, string> = { ...cur.extra };
   for (const [k, v] of Object.entries(tpl.extra ?? {})) {
@@ -162,7 +209,7 @@ export function applyTemplate(cur: FileInfo, tpl: FileInfo, mode: TemplateMode):
   return normInfo({
     title: pick(cur.title, tpl.title), author: pick(cur.author, tpl.author), description: pick(cur.description, tpl.description),
     keywords: mode === 'append' ? union(cur.keywords, tpl.keywords) : tpl.keywords.length ? tpl.keywords : cur.keywords,
-    copyright: pick(cur.copyright, tpl.copyright), copyright_url: pick(cur.copyright_url, tpl.copyright_url), extra, camera,
+    copyright: pick(cur.copyright, tpl.copyright), copyright_url: pick(cur.copyright_url, tpl.copyright_url), extra, camera, rest,
   });
 }
 
@@ -195,14 +242,17 @@ const XMP_PNG = 'XML:com.adobe.xmp';
 const XMP_JPEG = 'http://ns.adobe.com/xap/1.0/\0';
 
 // The XMP packet of an image file, or null.
-function readXmp(b: Uint8Array): string | null {
+async function readXmp(b: Uint8Array): Promise<string | null> {
   if (isPng(b)) {
     for (const [t, o, n] of pngChunks(b)) {
-      // keyword\0, compression flag 0 (compressed iTXt is not read), method, language\0, translated\0, text
-      if (t !== 'iTXt' || ascii(b, o, XMP_PNG.length + 2) !== `${XMP_PNG}\0\0`) continue;
+      // keyword\0, compression flag (1: zlib), method 0, language\0, translated\0, text
+      if (t !== 'iTXt' || ascii(b, o, XMP_PNG.length + 1) !== `${XMP_PNG}\0` || b[o + XMP_PNG.length + 1] > 1) continue;
+      const z = b[o + XMP_PNG.length + 1] === 1;
       let p = o + XMP_PNG.length + 3;
       for (let k = 0; k < 2; k++) p = b.indexOf(0, p) + 1;
-      return p > 0 && p <= o + n ? utf8.decode(b.subarray(p, o + n)) : null;
+      if (!(p > 0 && p <= o + n)) return null;
+      const d = b.slice(p, o + n);
+      return z ? new Response(new Blob([d]).stream().pipeThrough(new DecompressionStream('deflate'))).text() : utf8.decode(d);
     }
   } else if (isJpeg(b)) {
     for (const [m, o, n] of jpegSegments(b)) if (m === 0xe1 && ascii(b, o + 4, XMP_JPEG.length) === XMP_JPEG) return utf8.decode(b.subarray(o + 4 + XMP_JPEG.length, o + n));
@@ -220,16 +270,16 @@ function readXmp(b: Uint8Array): string | null {
 
 /** The File Info of an image file (PNG, JPEG, WebP, PSD), or null when it has none or cannot be read;
  * `onCut` as in parseXmp. */
-export function readInfo(b: Uint8Array, onCut?: () => void): FileInfo | null {
+export async function readInfo(b: Uint8Array, onCut?: () => void): Promise<FileInfo | null> {
   try {
-    const x = readXmp(b);
+    const x = await readXmp(b);
     return x ? parseXmp(x, onCut) : null;
   } catch {
     return null;
   }
 }
 
-/** `b` (PNG, JPEG or PSD by `mime`) with `i` as its only XMP packet; other files are returned as they are. */
+/** `b` (PNG, JPEG, WebP or PSD by `mime`) with `i` as its only XMP packet; other files are returned as they are. */
 export function embedInfo(b: Uint8Array, mime: string, i: FileInfo): Uint8Array {
   const x = new TextEncoder().encode(xmpPacket(i));
   if (mime === 'image/png' && isPng(b)) {
@@ -262,6 +312,7 @@ export function embedInfo(b: Uint8Array, mime: string, i: FileInfo): Uint8Array 
     return concat(parts);
   }
   if (mime === 'image/vnd.adobe.photoshop' && isPsd(b)) return psdWithResource(b, 1060, x);
+  if (mime === 'image/webp' && isWebp(b)) return webpWithChunk(b, 'XMP ', x);
   return b;
 }
 

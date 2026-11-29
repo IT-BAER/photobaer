@@ -4,6 +4,7 @@
 use std::collections::VecDeque;
 
 use super::blur::{gaussian_all, premultiplied};
+use super::lens::{self, Profile, Warp};
 use super::{Ctx, Filter, Plane};
 
 pub fn two(_: &Filter) -> i32 {
@@ -317,26 +318,33 @@ pub fn lens_correction(p: &mut Plane, f: &Filter, _: &Ctx) -> Result<(), String>
     let k = [n("removeDistortion") / 100.0, n("k2") / 400.0, n("k3") / 1600.0];
     let (rc, gm, by) = (n("chromaticRedCyan"), n("chromaticGreenMagenta"), n("chromaticBlueYellow"));
     let (vp, hp, angle, vig) = (n("verticalPerspective") / 200.0, n("horizontalPerspective") / 200.0, n("angle").to_radians(), n("vignetteAmount") / 100.0);
-    if k == [0.0; 3] && rc == 0.0 && gm == 0.0 && by == 0.0 && vig == 0.0 && vp == 0.0 && hp == 0.0 && angle == 0.0 && n("scale") == 100.0 {
+    let prof = Profile::read(f.params.get("profile"));
+    if k == [0.0; 3] && rc == 0.0 && gm == 0.0 && by == 0.0 && vig == 0.0 && vp == 0.0 && hp == 0.0 && angle == 0.0 && n("scale") == 100.0 && !prof.active() {
         return Ok(());
     }
     let fringe = [1.0 + rc / 2000.0 + gm / 4000.0, 1.0 - gm / 2000.0, 1.0 + by / 2000.0 - gm / 4000.0];
+    let (w, h) = (p.w, p.h);
+    let (cx, cy) = ((w as f64 - 1.0) / 2.0, (h as f64 - 1.0) / 2.0);
+    let diag = cx.hypot(cy).max(1.0);
+    // Profile distortion and TCA radii are in half short sides; vignetting radii in half diagonals.
+    let short = diag / ((w.min(h) as f64 / 2.0).max(1.0));
+    let through = |r: f64| {
+        let m = lens_r(k, r);
+        m * prof.distort(m * short)
+    };
     let mut scale = (n("scale") / 100.0).max(0.01);
-    if f.flag("autoScale") && lens_r(k, 1.0) > 1.0 {
+    if f.flag("autoScale") && through(1.0) > 1.0 {
         // The smallest zoom whose corner maps inside the source.
         let (mut lo, mut hi) = (1.0, 4.0);
         for _ in 0..40 {
             let mid = (lo + hi) / 2.0;
-            if lens_r(k, 1.0 / mid) <= 1.0 { hi = mid } else { lo = mid }
+            if through(1.0 / mid) <= 1.0 { hi = mid } else { lo = mid }
         }
         scale *= hi;
     }
     let mid = (n("vignetteMidpoint").clamp(0.0, 100.0)) / 100.0;
     let mode = f.text("edgeMode");
     let fill = if mode == "white" { 1.0 } else { 0.0 };
-    let (w, h) = (p.w, p.h);
-    let (cx, cy) = ((w as f64 - 1.0) / 2.0, (h as f64 - 1.0) / 2.0);
-    let diag = cx.hypot(cy).max(1.0);
     let (cos, sin) = (angle.cos(), angle.sin());
     let src = p.data.clone();
     let sample = |x: f64, y: f64, c: usize| -> Option<f32> {
@@ -360,11 +368,20 @@ pub fn lens_correction(p: &mut Plane, f: &Filter, _: &Ctx) -> Result<(), String>
             let (u, v) = (rx * inv, ry * inv);
             let r = u.hypot(v);
             let z = if r == 0.0 { 1.0 } else { lens_r(k, r) / r };
+            let z = z * prof.distort(r * z * short);
+            let rd = r * z;
             let o = (py * w + px) * 4;
             for c in 0..3 {
-                p.data[o + c] = sample(cx + u * z * fringe[c] * diag, cy + v * z * fringe[c] * diag, c).unwrap_or(fill);
+                let zc = z * fringe[c] * prof.tca(c, rd * short);
+                p.data[o + c] = sample(cx + u * zc * diag, cy + v * zc * diag, c).unwrap_or(fill);
             }
             p.data[o + 3] = sample(cx + u * z * diag, cy + v * z * diag, 3).unwrap_or(if mode == "transparency" { 0.0 } else { 1.0 });
+            let g = prof.vignette_gain(rd) as f32;
+            if g != 1.0 {
+                for c in &mut p.data[o..o + 3] {
+                    *c = (*c * g).clamp(0.0, 1.0);
+                }
+            }
             if vig != 0.0 {
                 let t = ((r - mid) / (1.0 - mid).max(0.001)).max(0.0);
                 let g = (1.0 + vig * t * t) as f32;
@@ -391,22 +408,64 @@ fn wide_angle_k(model: &str, r: f64, fov: f64) -> f64 {
     }
 }
 
+/// The output radius whose source radius is `rho` (both in half diagonals at 100%): `r * k(r)` inverted.
+fn wide_angle_out(model: &str, rho: f64, fov: f64) -> f64 {
+    let src = |r: f64| r * wide_angle_k(model, r, fov);
+    let mut hi = 1.0;
+    while src(hi) < rho && hi < 1e4 {
+        hi *= 2.0;
+    }
+    let mut lo = 0.0;
+    for _ in 0..60 {
+        let mid = (lo + hi) / 2.0;
+        if src(mid) < rho { lo = mid } else { hi = mid }
+    }
+    (lo + hi) / 2.0
+}
+
 /// Adaptive Wide Angle: remaps the plane through a fisheye, spherical or perspective model from the
-/// focal length and crop factor; outside the source is transparent.
-pub fn adaptive_wide_angle(p: &mut Plane, f: &Filter, _: &Ctx) -> Result<(), String> {
+/// focal length and crop factor; outside the source is transparent. Horizontal and vertical constraints
+/// warp their projected line level (`lens::Warp`); free ones are straightened by the projection alone.
+pub fn adaptive_wide_angle(p: &mut Plane, f: &Filter, ctx: &Ctx) -> Result<(), String> {
     let model = f.text("correction");
     let scale = (f.num("scale") / 100.0).max(0.01);
-    if model == "perspective" && scale == 1.0 {
+    let ruled: Vec<_> = lens::constraints(f.params.get("constraints")).into_iter().filter(|c| c.dir != 0).collect();
+    if model == "perspective" && scale == 1.0 && ruled.is_empty() {
         return Ok(());
     }
     let fov = (21.63 / (f.num("focalLength") * f.num("cropFactor").max(0.01)).max(1.0)).atan();
     let (w, h) = (p.w, p.h);
     let (cx, cy) = ((w as f64 - 1.0) / 2.0, (h as f64 - 1.0) / 2.0);
     let diag = cx.hypot(cy).max(1.0);
+    // Constraint ends go from layer fractions to plane px, then to the projected (unwarped) output.
+    let b = ctx.bounds;
+    let plane = |q: (f64, f64)| ((b[0] as f64 + q.0 * b[2] as f64) * ctx.scale - p.x as f64, (b[1] as f64 + q.1 * b[3] as f64) * ctx.scale - p.y as f64);
+    let out = |s: (f64, f64)| {
+        let (dx, dy) = (s.0 - cx, s.1 - cy);
+        let rho = dx.hypot(dy) / diag;
+        let z = if rho == 0.0 { scale } else { wide_angle_out(model, rho, fov) / rho * scale };
+        (cx + dx * z, cy + dy * z)
+    };
+    let chords: Vec<_> = ruled.iter().map(|c| (out(plane(c.a)), out(plane(c.b)), c.dir)).collect();
+    let warp = Warp::fit(&lens::ruled_pairs(&chords), diag * scale);
+    // The warp is smooth: evaluated on a coarse grid and interpolated.
+    const STEP: usize = 8;
+    let (gw, gh) = (w / STEP + 2, h / STEP + 2);
+    let grid: Vec<(f64, f64)> = if warp.is_empty() { Vec::new() } else { (0..gw * gh).map(|i| warp.at(((i % gw) * STEP) as f64, ((i / gw) * STEP) as f64)).collect() };
+    let shift = |x: usize, y: usize| {
+        if grid.is_empty() {
+            return (0.0, 0.0);
+        }
+        let (gx, gy, fx, fy) = (x / STEP, y / STEP, (x % STEP) as f64 / STEP as f64, (y % STEP) as f64 / STEP as f64);
+        let g = |i: usize, j: usize| grid[j * gw + i];
+        let lerp = |a: (f64, f64), b: (f64, f64), t: f64| (a.0 + (b.0 - a.0) * t, a.1 + (b.1 - a.1) * t);
+        lerp(lerp(g(gx, gy), g(gx + 1, gy), fx), lerp(g(gx, gy + 1), g(gx + 1, gy + 1), fx), fy)
+    };
     let src = p.data.clone();
     for py in 0..h {
         for px in 0..w {
-            let (u, v) = ((px as f64 - cx) / (diag * scale), (py as f64 - cy) / (diag * scale));
+            let d = shift(px, py);
+            let (u, v) = ((px as f64 + d.0 - cx) / (diag * scale), (py as f64 + d.1 - cy) / (diag * scale));
             let k = wide_angle_k(model, u.hypot(v), fov);
             let (x, y) = (cx + u * k * diag, cy + v * k * diag);
             let o = (py * w + px) * 4;
@@ -496,6 +555,53 @@ mod tests {
         assert!((p.data[row + 5 * 4] - 0.5).abs() < 1e-5, "center stays");
         assert!(p.data[row + 7 * 4] > 0.8, "samples farther out: {}", p.data[row + 7 * 4]);
         assert_eq!(p.data[row + 9 * 4 + 3], 0.0, "past the source rim is transparent");
+    }
+
+    #[test]
+    fn lens_correction_applies_the_profile() {
+        let gray = || Plane { x: 0, y: 0, w: 9, h: 9, data: [0.4, 0.4, 0.4, 1.0].repeat(81) };
+        let prof = |model: &str, k: [f64; 3], vig: [f64; 3]| json!({ "profile": { "name": "t", "model": model, "k": k, "tca": [1, 0, 0, 1, 0, 0], "vig": vig, "geometric": true, "chromatic": true, "vignette": true } });
+        let mut p = gray();
+        run_kind("tool.lens_correction", prof("none", [0.0; 3], [-0.5, 0.0, 0.0]), &mut p);
+        assert!(p.data[0] > 0.7 && (p.data[40 * 4] - 0.4).abs() < 1e-5, "corner brightened {} center kept {}", p.data[0], p.data[160]);
+        let mut off = prof("none", [0.0; 3], [-0.5, 0.0, 0.0]);
+        off["profile"]["vignette"] = json!(false);
+        let mut p = gray();
+        run_kind("tool.lens_correction", off, &mut p);
+        assert_eq!(p.data, gray().data, "unticked parts do nothing");
+        // Strong pincushion correction pulls source from beyond the corners: transparent there.
+        let mut p = gray();
+        run_kind("tool.lens_correction", prof("poly3", [0.5, 0.0, 0.0], [0.0; 3]), &mut p);
+        assert_eq!(p.data[3], 0.0, "corner samples outside");
+        let mut p = gray();
+        run_kind("tool.lens_correction", { let mut v = prof("poly3", [0.5, 0.0, 0.0], [0.0; 3]); v["autoScale"] = json!(true); v }, &mut p);
+        assert!(p.data[3] > 0.99, "auto scale keeps the corner inside");
+    }
+
+    #[test]
+    fn lens_correction_angle_levels_the_straighten_line() {
+        // An edge falling to the right at 0.1 px per px; the straighten tool sets angle -5.71 for it.
+        let data: Vec<f32> = (0..64 * 64).flat_map(|i| { let (x, y) = ((i % 64) as f64, (i / 64) as f64); [((y - 32.0 - 0.1 * (x - 32.0)) / 6.0 + 0.5).clamp(0.0, 1.0) as f32, 0.5, 0.5, 1.0] }).collect();
+        let mut p = Plane { x: 0, y: 0, w: 64, h: 64, data };
+        run_kind("tool.lens_correction", json!({ "angle": -5.71 }), &mut p);
+        let edge = |x: usize| (1..64).find_map(|y| { let (a, b) = (p.data[((y - 1) * 64 + x) * 4], p.data[(y * 64 + x) * 4]); (a < 0.5 && b >= 0.5).then(|| y as f32 - 1.0 + (0.5 - a) / (b - a)) }).unwrap();
+        assert!((edge(12) - edge(52)).abs() < 0.3, "level: {} vs {}", edge(12), edge(52));
+    }
+
+    #[test]
+    fn adaptive_wide_angle_levels_a_horizontal_constraint() {
+        // A dark-to-light edge along y = 32 + 0.2 (x - 32) on a 64 x 64 layer.
+        let line = |x: f64| 32.0 + 0.2 * (x - 32.0);
+        let data: Vec<f32> = (0..64 * 64).flat_map(|i| { let (x, y) = ((i % 64) as f64, (i / 64) as f64); [((y - line(x)) / 6.0 + 0.5).clamp(0.0, 1.0) as f32, 0.5, 0.5, 1.0] }).collect();
+        let pt = |x: f64| json!({ "x": x / 64.0, "y": line(x) / 64.0 });
+        let mut p = Plane { x: 0, y: 0, w: 64, h: 64, data };
+        run_kind("tool.adaptive_wide_angle", json!({ "correction": "perspective", "constraints": [{ "a": pt(8.0), "m": pt(32.0), "b": pt(56.0), "dir": "horizontal" }] }), &mut p);
+        let edge = |x: usize| (1..64).find_map(|y| {
+            let (a, b) = (p.data[((y - 1) * 64 + x) * 4], p.data[(y * 64 + x) * 4]);
+            (a < 0.5 && b >= 0.5).then(|| y as f32 - 1.0 + (0.5 - a) / (b - a))
+        }).unwrap();
+        let (l, r) = (edge(16), edge(48));
+        assert!((l - r).abs() < 0.75, "the edge is level: {l} vs {r} (was {} px apart)", line(48.0) - line(16.0));
     }
 
     #[test]

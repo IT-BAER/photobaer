@@ -1,5 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import { withIntensity } from './color.ts';
 import { dashFor, dragEnd, dragLive, radiusMax, setRadius, shapeStyle, strokeStyleOf, type ShapeToolOpts } from './shapetools.ts';
 
 const OPTS: ShapeToolOpts = { kind: 'rectangle', constrain: false, fromCenter: false, cornerRadius: 0, sides: 5, starInset: 0, width: 0, height: 0 };
@@ -68,4 +69,10 @@ test('dragEnd is the corner dragLive keeps: Shift moves it onto the square, a li
   assert.deepEqual(dragEnd([110, 70], [10, 60], { ...OPTS, constrain: true }), [10, -30], 'up and left');
   const l = dragEnd([0, 0], [10, 9], { ...OPTS, kind: 'line', constrain: true });
   assert.ok(Math.abs(l[0] - l[1]) < 1e-9);
+});
+
+test('shapeStyle carries the 32-bit Color Picker Intensity of the fill and stroke colors', () => {
+  const s = shapeStyle('both', withIntensity([10, 20, 30], 1.5), [1, 2, 3], 2);
+  assert.deepEqual(s.fill, { type: 'solid', color: [10, 20, 30], intensity: 1.5 });
+  assert.deepEqual(s.stroke?.content, { type: 'solid', color: [1, 2, 3] });
 });

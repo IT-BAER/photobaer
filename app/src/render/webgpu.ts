@@ -3,7 +3,7 @@ import { GpuCompositor } from './composite.ts';
 import type { Program } from './program.ts';
 
 const WGSL = /* wgsl */ `
-struct U { r0: vec4f, r1: vec4f, px: vec4f };
+struct U { r0: vec4f, r1: vec4f, px: vec4f, c0: vec4f, c1: vec4f };
 @group(0) @binding(0) var<uniform> u: U;
 @group(0) @binding(1) var tex: texture_2d_array<f32>;
 @group(0) @binding(2) var smp: sampler;
@@ -26,7 +26,7 @@ struct VO {
 
 @fragment fn fs(i: VO) -> @location(0) vec4f {
   let cell = floor(i.pos.xy / u.px.x);
-  let chk = select(1.0, 0.8, (i32(cell.x + cell.y) & 1) == 1);
+  let chk = select(u.c0.rgb, u.c1.rgb, (i32(cell.x + cell.y) & 1) == 1);
   var col = vec4f(0.0);
   if (i.slot >= 0) {
     let t = clamp(i.uv, vec2f(0.5 / 256.0), vec2f(1.0 - 0.5 / 256.0));
@@ -101,7 +101,7 @@ export class WebGpuRenderer implements Renderer {
     const layers = Math.min(MAX_ARRAY_LAYERS, device.limits.maxTextureArrayLayers);
     this.slots = layers * 4;
     this.#tex = device.createTexture({ size: [512, 512, layers], format: 'rgba8unorm', usage: GPUTextureUsage.TEXTURE_BINDING | GPUTextureUsage.COPY_DST });
-    this.#uniform = device.createBuffer({ size: 48, usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST });
+    this.#uniform = device.createBuffer({ size: 80, usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST });
     const module = device.createShaderModule({ code: WGSL });
     this.#pipeline = device.createRenderPipeline({
       layout: 'auto',
@@ -143,7 +143,7 @@ export class WebGpuRenderer implements Renderer {
       this.#inst = d.createBuffer({ size: Math.max(bytes, 64 * 1024), usage: GPUBufferUsage.VERTEX | GPUBufferUsage.COPY_DST });
     }
     const m = f.matrix;
-    d.queue.writeBuffer(this.#uniform, 0, new Float32Array([m[0], m[1], m[2], 0, m[3], m[4], m[5], 0, f.checker, 0, 0, 0]));
+    d.queue.writeBuffer(this.#uniform, 0, new Float32Array([m[0], m[1], m[2], 0, m[3], m[4], m[5], 0, f.checker, 0, 0, 0, ...f.checkerColors.slice(0, 3), 0, ...f.checkerColors.slice(3, 6), 0]));
     if (bytes > 0) d.queue.writeBuffer(this.#inst!, 0, f.instances as Float32Array<ArrayBuffer>, 0, f.count * FLOATS_PER_INSTANCE);
     const enc = d.createCommandEncoder();
     const pass = enc.beginRenderPass({

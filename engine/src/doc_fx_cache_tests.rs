@@ -242,6 +242,8 @@ fn masks_and_layer_options_match_the_per_tile_path() {
             });
             d.set_vector_mask(id, &vm.to_string()).unwrap();
         })),
+        ("vector mask feathered past the cap, inverted", Box::new(|d, id| d.set_vector_mask(id, &vector_mask(80.0, true)).unwrap())),
+        ("vector mask, no feather", Box::new(|d, id| d.set_vector_mask(id, &vector_mask(0.0, false)).unwrap())),
         ("fill 0.5 in multiply", Box::new(|d, id| d.set_props(id, r#"{"fill":0.5,"blend":"multiply"}"#).unwrap())),
     ];
     for (name, setup) in cases {
@@ -255,6 +257,181 @@ fn masks_and_layer_options_match_the_per_tile_path() {
     }
 }
 
+/// A linked vector mask over a quad around `doc_with`'s ellipse, at fractional points.
+fn vector_mask(feather: f64, inverted: bool) -> String {
+    let p = |x: f64, y: f64| json!([x, y, x, y, x, y]);
+    json!({
+        "path": { "fill_rule": "nonzero", "subpaths": [
+            { "closed": true, "op": "combine", "points": [p(70.25, 55.5), p(180.75, 60.0), p(150.5, 150.25), p(65.0, 140.75)] }
+        ] },
+        "enabled": true, "linked": true, "inverted": inverted, "density": 0.9, "feather": feather
+    })
+    .to_string()
+}
+
+/// `doc_with`'s ellipse and a second, partly transparent pixel layer in a group that carries `s`.
+fn group_doc(s: &str) -> (Document, u32) {
+    let (mut d, a) = doc_with(&style(|_| {}));
+    let b = d.add_layer("b", a).unwrap();
+    let px: Vec<u8> = (0..60 * 40).flat_map(|i| [20, (i % 60 * 4) as u8, 200, if i % 7 == 0 { 0 } else { 255 }]).collect();
+    d.put_rgba8(b, 150, 120, 60, 40, &px).unwrap();
+    let g = d.add_group("g", b).unwrap();
+    d.move_node(a, g, 0).unwrap();
+    d.move_node(b, g, 1).unwrap();
+    d.set_style(g, s).unwrap();
+    (d, g)
+}
+
+/// Moves a group as the Move tool does: every pixel, smart, shape and text layer in it.
+fn offset_group(d: &mut Document, g: u32, dx: i32, dy: i32) {
+    fn leaves(n: &Node, out: &mut Vec<u32>) {
+        match &n.kind {
+            Kind::Group(c) => c.iter().for_each(|c| leaves(c, out)),
+            Kind::Pixel(_) | Kind::Smart(_) | Kind::Shape(_) | Kind::Text(_) => out.push(n.id),
+            _ => {}
+        }
+    }
+    let mut ids = Vec::new();
+    leaves(d.node(g).unwrap(), &mut ids);
+    ids.into_iter().for_each(|id| d.offset_layer(id, dx, dy).unwrap());
+}
+
+fn level0_renders(d: &Document) -> usize {
+    FX_RENDERS.with(|c| c.set(0));
+    let (nx, ny) = d.level_tiles(0);
+    (0..ny).for_each(|ty| (0..nx).for_each(|tx| drop(Document::run_program(&d.program(0, tx, ty).unwrap()))));
+    fx_renders()
+}
+
+#[test]
+fn group_effects_match_the_per_tile_path_after_moves() {
+    for (name, s) in styles() {
+        let (mut d, g) = group_doc(&s);
+        assert_same(&render(&d, false), &render(&d, true), &format!("group {name}"));
+        for (dx, dy) in MOVES {
+            offset_group(&mut d, g, dx, dy);
+            assert_same(&render(&d, false), &render(&d, true), &format!("group {name} after ({dx}, {dy})"));
+        }
+    }
+    // A group mask and a vector mask stay put while the content moves; a masked fill inside covers the canvas.
+    let base = styles().into_iter().find(|s| s.0 == "shadow, gradient, stroke").unwrap().1;
+    let cases: Vec<(&str, Box<dyn Fn(&mut Document, u32)>)> = vec![
+        ("group mask", Box::new(|d, g| {
+            d.add_mask(g, true).unwrap();
+            let m: Vec<u8> = (0..TILE * TILE).map(|i| (255 - (i % TILE) * 255 / TILE) as u8).collect();
+            d.set_mask_tile8(g, 0, 0, &m).unwrap();
+        })),
+        ("group vector mask", Box::new(|d, g| d.set_vector_mask(g, &vector_mask(2.0, false)).unwrap())),
+        ("fill layer in the group", Box::new(|d, g| {
+            let Kind::Group(c) = &d.node(g).unwrap().kind else { unreachable!() };
+            let top = c[c.len() - 1].id;
+            let solid = json!({ "name": "Fill", "content": { "type": "solid", "color": [0, 90, 0] } }).to_string();
+            let f = d.add_fill_layer(top, &solid).unwrap();
+            d.set_props(f, r#"{"opacity":0.4}"#).unwrap();
+        })),
+        ("knockout group", Box::new(|d, g| {
+            let mut b = serde_json::to_value(Blending::default()).unwrap();
+            b["knockout"] = "shallow".into();
+            d.set_blending(g, &b.to_string()).unwrap();
+        })),
+    ];
+    for (name, setup) in cases {
+        let (mut d, g) = group_doc(&base);
+        setup(&mut d, g);
+        assert_same(&render(&d, false), &render(&d, true), name);
+        for (dx, dy) in MOVES {
+            offset_group(&mut d, g, dx, dy);
+            assert_same(&render(&d, false), &render(&d, true), &format!("{name} after ({dx}, {dy})"));
+        }
+    }
+}
+
+#[test]
+fn a_moved_group_reuses_its_effect_planes() {
+    for name in ["drop shadow", "stroke outside", "outer glow softer"] {
+        let (mut d, g) = group_doc(&styles().into_iter().find(|s| s.0 == name).unwrap().1);
+        render(&d, false);
+        for (dx, dy) in [(37, 13), (256, 0), (-5, 3)] {
+            offset_group(&mut d, g, dx, dy);
+            assert_eq!(level0_renders(&d), 0, "group {name} moved by ({dx}, {dy}): no effect plane renders again");
+        }
+    }
+}
+
+/// A solid fill layer whose mask (hiding the rest of the canvas) shows a soft ellipse in tile (0, 0).
+fn fill_doc(s: &str) -> (Document, u32) {
+    let mut d = Document::new(W, H, 8).unwrap();
+    d.fill(1, Target::Pixels, 255, 255, 255, 255).unwrap();
+    d.select_rect(60.0, 50.0, 140.0, 110.0, Mode::New).unwrap();
+    let solid = json!({ "name": "Fill", "content": { "type": "solid", "color": [30, 140, 200] } }).to_string();
+    let f = d.add_fill_layer(1, &solid).unwrap();
+    let pat: Vec<u8> = (0..16 * 16).flat_map(|i| [(i * 13 % 256) as u8, (i * 7 % 256) as u8, 40, 255]).collect();
+    let blob = d.blob_add(&pat).unwrap();
+    d.set_document_m3(&json!({ "patterns": [{ "id": "p", "name": "P", "width": 16, "height": 16, "blob": blob }] }).to_string())
+        .unwrap();
+    let m: Vec<u8> = (0..TILE * TILE)
+        .map(|i| {
+            let (u, v) = (((i % TILE) as f64 - 130.0) / 70.0, ((i / TILE) as f64 - 105.0) / 55.0);
+            (((1.0 - u.hypot(v)) * 12.0).clamp(0.0, 1.0) * 255.0).round() as u8
+        })
+        .collect();
+    d.set_mask_tile8(f, 0, 0, &m).unwrap();
+    d.set_style(f, s).unwrap();
+    (d, f)
+}
+
+#[test]
+fn masked_fill_layer_effects_match_the_per_tile_path_after_mask_moves() {
+    for (name, s) in styles() {
+        let (mut d, f) = fill_doc(&s);
+        assert_same(&render(&d, false), &render(&d, true), &format!("fill {name}"));
+        for (dx, dy) in MOVES {
+            d.offset_mask(f, dx, dy).unwrap();
+            assert_same(&render(&d, false), &render(&d, true), &format!("fill {name} after ({dx}, {dy})"));
+        }
+    }
+}
+
+#[test]
+fn a_masked_fill_layer_reuses_its_effect_planes_after_a_mask_move() {
+    for name in ["drop shadow", "stroke outside", "outer glow softer"] {
+        let (mut d, f) = fill_doc(&styles().into_iter().find(|s| s.0 == name).unwrap().1);
+        render(&d, false);
+        for (dx, dy) in [(37, 13), (256, 0), (-5, 3)] {
+            d.offset_mask(f, dx, dy).unwrap();
+            assert_eq!(level0_renders(&d), 0, "fill {name} mask moved by ({dx}, {dy}): no effect plane renders again");
+        }
+    }
+}
+
+// Level 0 tiles after a 1 px move of a group with a drop shadow: per document tile (the path groups
+// took before) and from layer-space windows.
+// cargo test --release --manifest-path engine/Cargo.toml bench_group_move -- --ignored --nocapture
+#[test]
+#[ignore = "timing guide, not a gate"]
+fn bench_group_move() {
+    use std::time::Instant;
+    for legacy in [true, false] {
+        let (mut d, id) = inner_doc();
+        d.set_style(id, &style(|_| {})).unwrap();
+        d.set_blending(id, &serde_json::to_string(&Blending::default()).unwrap()).unwrap();
+        let g = d.add_group("g", id).unwrap();
+        d.move_node(id, g, 0).unwrap();
+        d.set_style(g, &styles().into_iter().find(|s| s.0 == "drop shadow").unwrap().1).unwrap();
+        level0(&d, legacy);
+        let mut ms: Vec<f64> = (0..8)
+            .map(|i| {
+                offset_group(&mut d, g, if i % 2 == 0 { 1 } else { -1 }, 0);
+                let t = Instant::now();
+                level0(&d, legacy);
+                t.elapsed().as_secs_f64() * 1000.0
+            })
+            .collect();
+        ms.sort_by(f64::total_cmp);
+        let (nx, ny) = d.level_tiles(0);
+        println!("bench_group_move: {}: {:.1} ms for {} tiles after a 1 px move", if legacy { "per tile" } else { "layer space" }, ms[ms.len() / 2], nx * ny);
+    }
+}
 
 /// A 900 x 700 px pixel layer at (150, 120) on a 1400 x 1100 canvas.
 fn big_doc(style: &str) -> (Document, u32) {
@@ -638,4 +815,5 @@ fn shape_effect_windows_rendered_ahead_draw_the_drop_with_no_plane_render() {
         assert_eq!(drop_renders(&mut d, id, 0, [0.0, 0.0, 600.0, 500.0], (-500, -400), true), 0, "{name}");
     }
 }
+
 

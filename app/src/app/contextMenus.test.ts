@@ -34,3 +34,19 @@ test('canvasItems switches on the selection', () => {
   assert.deepEqual(canvasItems(menus, true).map(i => i.label), ['Deselect', 'Select Inverse', 'Feather…', 'Layer via Copy', 'Free Transform', 'Fill…', 'Stroke…']);
   assert.deepEqual(canvasItems(menus, false).map(i => i.label), ['Select All', 'Reselect', 'Free Transform']);
 });
+
+test('Panel Menus: the Layers panel menu lists its items and hides or colors them like an application menu', async () => {
+  const { LAYERS_PANEL_MENU, panelMenus } = await import('./contextMenus.ts');
+  const { menuColor, menuEntries, setMenuColor, toggleHidden, visibleItems } = await import('./keymap.ts');
+  const withIds = { Layer: menus.Layer.map(i => ({ ...i, id: i.label })) };
+  const panel = panelMenus(withIds);
+  const ids = menuEntries(panel).map(e => e.id);
+  assert.ok(ids.includes(`${LAYERS_PANEL_MENU}>Duplicate Layer`));
+  let custom = toggleHidden({ hidden: [], colors: {} }, `${LAYERS_PANEL_MENU}>Duplicate Layer`);
+  custom = setMenuColor(custom, ids.find(id => id.endsWith(">Merge Down"))!, "red");
+  const row = layerRowItems(withIds, []);
+  const shown = visibleItems(row, [LAYERS_PANEL_MENU], custom, false);
+  assert.equal(shown.hidden, 1);
+  assert.equal(shown.items.some(i => i.label === 'Duplicate Layer'), false);
+  assert.equal(menuColor(custom, [LAYERS_PANEL_MENU, 'Merge Layers']), 'red', 'Merge Layers and Merge Down share one entry');
+});

@@ -15,6 +15,9 @@ import type { DocInfo, LayerNode } from './engine.worker.ts';
 import { EFFECT_LABEL, effectRows, setEffectEnabled, type EffectKind } from './layerStyle.ts';
 import { pathData } from './app/svgcss.ts';
 import { itemId, whenBackground, type Item } from './app/helpers.ts';
+import { keyboardState, menuColor, visibleItems } from './app/keymap.ts';
+import { LAYERS_PANEL_MENU } from './app/contextMenus.ts';
+import { MENU_TINT } from './shell/KeyboardDialog.tsx';
 import { filterByName, filterIds, filterLayers, KIND_FILTERS, type KindFilter } from './app/layerFilter.ts';
 import { linkCall, linkChanges } from './app/layerLinks.ts';
 
@@ -33,6 +36,8 @@ interface Props {
   contextItems: (n: LayerNode, nodes: LayerNode[]) => Item[];
   newLayer: () => void;
   newGroup: () => void;
+  // Double-click on the Background row: Layer from Background.
+  layerFromBackground: () => void;
   deleteLayer: () => void;
   deleteDisabled: boolean;
   addMask: () => void;
@@ -300,8 +305,9 @@ export function LayersPanel(props: Props) {
       >
         <div
           className={`layer-row${isGroup ? ' group' : ''}${isActive || picked ? ' active' : ''}${dragId === n.id ? ' dragging' : ''}${hint === 'into' ? ' drop-into' : ''}${n.visible ? '' : ' hidden'}`}
-          draggable
+          draggable={!n.background}
           onClick={e => rowClick(e, n.id)}
+          onDoubleClick={n.background ? e => { e.stopPropagation(); select(n.id, 'pixels'); props.layerFromBackground(); } : undefined}
           onContextMenu={e => openContext(e, n)}
           onDragStart={e => { e.dataTransfer.effectAllowed = 'move'; setDragId(n.id); }}
           onDragEnd={() => { setDragId(null); setDropHint(null); }}
@@ -403,7 +409,10 @@ export function LayersPanel(props: Props) {
               }}
             />
           ) : (
-            <span className="name" onDoubleClick={e => { e.stopPropagation(); setRenaming(n.id); }}>{n.name}</span>
+            <span
+              className="name" style={n.background ? { fontStyle: 'italic' } : undefined}
+              onDoubleClick={n.background ? undefined : e => { e.stopPropagation(); setRenaming(n.id); }}
+            >{n.name}</span>
           )}
           {fx.badge}
           {!!n.link && <Link2 className="link-badge" size={13} strokeWidth={1.75} aria-label={t({ message: 'Linked', context: 'layer link' })} />}
@@ -486,10 +495,10 @@ export function LayersPanel(props: Props) {
             right: innerWidth - context.x, ...(context.y > innerHeight / 2 ? { bottom: innerHeight - context.y } : { top: context.y }),
           }}>
             <ul role="menu" aria-label={t`Layer`}>
-              {props.contextItems(context.n, context.nodes).map(i => (
+              {visibleItems(props.contextItems(context.n, context.nodes), [LAYERS_PANEL_MENU], keyboardState().menus, false).items.map(i => (
                 <Fragment key={itemId(i)}>
                   {i.sep && <li role="separator" className="menu-sep" />}
-                  <li><button role="menuitem" disabled={i.off} onClick={() => { setContext(null); i.run(); }}><span>{i.label}</span></button></li>
+                  <li style={(c => (c ? { background: MENU_TINT[c], borderRadius: 4 } : undefined))(menuColor(keyboardState().menus, [LAYERS_PANEL_MENU, itemId(i)]))}><button role="menuitem" disabled={i.off} onClick={() => { setContext(null); i.run(); }}><span>{i.label}</span></button></li>
                 </Fragment>
               ))}
             </ul>

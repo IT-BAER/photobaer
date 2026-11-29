@@ -1,7 +1,8 @@
 // Actions panel state: sets of recorded actions, the selection and the recording target, kept in IndexedDB.
 import { t } from '@lingui/core/macro';
 import '../i18n/index.ts'; // activates English before `t` runs outside the app (node tests)
-import { ACTION_KEY, CONDITIONS, fromJson, stepFields, toJson, type Action, type ActionSet, type ActionStep, type Conditional } from '../actions.ts';
+import { ACTION_KEY, CONDITIONS, fromJson, stepFields, toJson, type Action, type ActionSet, type ActionStep, type Conditional, type UiState } from '../actions.ts';
+import { readAtn } from '../atn.ts';
 
 export interface Selection { set?: string; action?: string; step?: string }
 
@@ -25,6 +26,14 @@ const actionName = (v: unknown) => v === null || typeof v === 'string';
 const validCond = (c: Conditional | undefined): c is Conditional =>
   !!c && (CONDITIONS as readonly string[]).includes(c.if) && actionName(c.then) && actionName(c.else) && (c.then !== null || c.else !== null);
 const isObject = <T>(v: T): v is NonNullable<T> => typeof v === 'object' && v !== null;
+const rgb = (c: unknown) => Array.isArray(c) && c.length === 3 && c.every(x => typeof x === 'number' && x >= 0 && x <= 255) ? c as [number, number, number] : undefined;
+function cleanUi(u: UiState | undefined): UiState | null {
+  if (!isObject(u)) return null;
+  const fg = rgb(u.fg), bg = rgb(u.bg), tool = isObject(u.tool) && typeof u.tool.id === 'string' && isObject(u.tool.options) ? { id: u.tool.id, options: u.tool.options } : undefined;
+  return fg || bg || tool ? { ...(fg ? { fg } : {}), ...(bg ? { bg } : {}), ...(tool ? { tool } : {}) } : null;
+}
+// Recorded tool-only steps of one kind (the same color or tool) in a row merge into one.
+const uiKind = (u: UiState) => u.fg ? 'fg' : u.bg ? 'bg' : `tool:${u.tool?.id}`;
 
 // A set read from a file, with new ids and only the parts photobaer knows; null when it is not a set.
 export function cleanSet(set: ActionSet | undefined): ActionSet | null {
@@ -40,6 +49,7 @@ export function cleanSet(set: ActionSet | undefined): ActionSet | null {
         ...(typeof s.dialog === 'boolean' ? { dialog: s.dialog } : {}),
         ...(Array.isArray(s.menu?.path) && s.menu.path.length && s.menu.path.every(p => typeof p === 'string') ? { menu: { path: [...s.menu.path] } } : {}),
         ...(validCond(s.cond) ? { cond: { if: s.cond.if, then: s.cond.then, else: s.cond.else } } : {}),
+        ...(cleanUi(s.ui) ? { ui: cleanUi(s.ui)! } : {}),
       })),
     })),
   };
@@ -55,6 +65,8 @@ export class ActionsStore {
   // Expanded sets and actions in the tree.
   open = new Set<string>();
   #version = 0;
+  // Ids of the steps recorded since recording began, oldest first.
+  #recorded: string[] = [];
   #listeners = new Set<() => void>();
 
   subscribe = (f: () => void) => { this.#listeners.add(f); return () => { this.#listeners.delete(f); }; };
@@ -103,6 +115,7 @@ export class ActionsStore {
     const a = this.action;
     if (!a) throw new Error(t`Select an action to record into.`);
     this.recording = { set: this.sel.set!, action: a.id };
+    this.#recorded = [];
     this.#emit(false);
   }
   stopRecording() { this.recording = null; this.#emit(false); }
@@ -117,7 +130,24 @@ export class ActionsStore {
     if (this.sel.action === actionId && this.sel.step) this.sel = { ...this.sel, step: step.id };
     this.#emit();
   }
-  addStep(step: ActionStep) { if (this.recording) this.#insert(step, this.recording.action); }
+  addStep(step: ActionStep) {
+    if (!this.recording) return;
+    const a = this.sets.flatMap(s => s.actions).find(x => x.id === this.recording!.action);
+    const last = a?.steps.find(s => s.id === this.#recorded.at(-1));
+    if (step.ui && last?.ui && uiKind(last.ui) === uiKind(step.ui)) { last.ui = step.ui; last.label = step.label; this.#emit(); return; }
+    this.#recorded.push(step.id);
+    this.#insert(step, this.recording.action);
+  }
+  // Undo while recording: the last recorded document step goes away (tool-only steps are not in the history).
+  undoStep() {
+    const a = this.recording && this.sets.flatMap(s => s.actions).find(x => x.id === this.recording!.action);
+    const id = a && this.#recorded.findLast(r => a.steps.some(s => s.id === r && !s.ui));
+    if (!a || !id) return;
+    this.#recorded = this.#recorded.filter(r => r !== id);
+    a.steps = a.steps.filter(s => s.id !== id);
+    if (this.sel.step === id) this.sel = { set: this.sel.set, action: this.sel.action };
+    this.#emit();
+  }
   insertStop(message: string, allowContinue: boolean) {
     const a = this.action;
     if (!a) throw new Error(t`Select an action first.`);
@@ -212,6 +242,11 @@ export class ActionsStore {
     try { v = fromJson(text); } catch { throw new Error(t`This is not a photobaer actions file.`); }
     const fresh = v?.[FILE_TAG] === 1 ? cleanSet(v.set) : null;
     if (!fresh) throw new Error(t`This is not a photobaer actions file.`);
+    return this.#add(fresh);
+  }
+  // A Photoshop .atn file.
+  importAtn(bytes: Uint8Array) { return this.#add(readAtn(bytes, uid)); }
+  #add(fresh: ActionSet) {
     // A loaded key that another action already has stays with that action.
     for (const a of fresh.actions) if (a.key && this.byKey(a.key)) delete a.key;
     this.sets = [...this.sets, fresh];

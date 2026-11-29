@@ -2,6 +2,7 @@ import { t } from '@lingui/core/macro';
 import { X } from 'lucide-react';
 import { useRef, useState, type PointerEvent as ReactPointerEvent } from 'react';
 import type { DocInfo } from './worker/types.ts';
+import { getPreferences } from './shell/preferences.ts';
 
 // A tab drag: the tab follows the pointer by `dx`; the tabs it passes slide aside; `rects` are measured at the start.
 interface Drag { key: string; from: number; to: number; x0: number; dx: number; rects: { left: number; width: number }[]; moved: boolean; dropped: boolean }
@@ -57,7 +58,7 @@ ${width} x ${height} px, ${depth}-bit`;
   };
 
   return (
-    <div ref={bar} className={`tab-bar${drag?.moved ? ' dragging' : ''}`} role="tablist" aria-label={t`Open documents`}>
+    <div ref={bar} className={`tab-bar${drag?.moved ? ' dragging' : ''}${getPreferences().largeTabs ? ' large' : ''}`} role="tablist" aria-label={t`Open documents`}>
       {doc.docs.map((tab, i) => {
         const dragged = drag?.moved && i === drag.from;
         return (

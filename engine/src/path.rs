@@ -329,6 +329,9 @@ pub struct DocVector {
     /// Notes, slices, count marks and color samplers placed by the M9 tools.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub annotations: Option<Annotations>,
+    /// View > Pixel Aspect Ratio (pixel width / height, 0.1 to 10); none = square.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub pixel_aspect: Option<f64>,
 }
 
 /// The Note, Slice, Count and Color Sampler tools' marks; all coordinates in document pixels.
@@ -541,6 +544,9 @@ pub struct FileInfo {
     /// Camera Data (EXIF tag name to text), read from the opened file.
     #[serde(skip_serializing_if = "std::collections::BTreeMap::is_empty")]
     pub camera: std::collections::BTreeMap<String, String>,
+    /// Every other XMP property, as RDF/XML elements kept from the opened file.
+    #[serde(skip_serializing_if = "String::is_empty")]
+    pub rest: String,
 }
 
 impl FileInfo {
@@ -560,6 +566,9 @@ impl FileInfo {
         }
         if self.camera.len() > 200 || self.camera.iter().any(|(k, v)| !key(k) || v.len() > 4096) {
             return Err("File Info Camera Data is limited to 200 values of 4 KiB".into());
+        }
+        if self.rest.len() > 1 << 20 {
+            return Err("File Info: the other XMP properties are limited to 1 MiB".into());
         }
         Ok(())
     }
@@ -581,6 +590,7 @@ impl Default for DocVector {
             info: None,
             variables: None,
             annotations: None,
+            pixel_aspect: None,
         }
     }
 }
@@ -602,6 +612,9 @@ impl DocVector {
         }
         if let Some(a) = &self.annotations {
             a.validate()?;
+        }
+        if let Some(r) = self.pixel_aspect {
+            range(r, 0.1, 10.0, "pixel aspect ratio")?;
         }
         let mut ids = std::collections::HashSet::new();
         for p in &self.paths {
@@ -642,6 +655,30 @@ impl DocVector {
         match a.guide_ids.iter().find(|id| !self.guides.iter().any(|g| g.id == **id)) {
             Some(id) => Err(format!("artboard names unknown guide {id}")),
             None => Ok(()),
+        }
+    }
+}
+
+#[cfg(test)]
+mod pixel_aspect_tests {
+    use crate::doc::Document;
+    use serde_json::{Value, json};
+
+    #[test]
+    fn pixel_aspect_is_optional_stored_in_the_manifest_and_checked() {
+        let mut d = Document::new(16, 16, 8).unwrap();
+        let mut v: Value = serde_json::from_str(&d.vector_json()).unwrap();
+        assert!(v.get("pixel_aspect").is_none(), "square pixels write nothing");
+        // A manifest written before the field existed still loads, with square pixels.
+        let old = Document::from_manifest(&d.manifest()).unwrap();
+        assert!(serde_json::from_str::<Value>(&old.vector_json()).unwrap().get("pixel_aspect").is_none());
+        v["pixel_aspect"] = json!(1.46);
+        d.set_document_vector(&v.to_string()).unwrap();
+        let e = Document::from_manifest(&d.manifest()).unwrap();
+        assert_eq!(serde_json::from_str::<Value>(&e.vector_json()).unwrap()["pixel_aspect"], json!(1.46));
+        for bad in [json!(0.05), json!(10.5), json!(-1.0)] {
+            v["pixel_aspect"] = bad.clone();
+            assert!(d.set_document_vector(&v.to_string()).is_err(), "{bad}");
         }
     }
 }

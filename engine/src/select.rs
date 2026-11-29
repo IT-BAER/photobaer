@@ -504,20 +504,54 @@ impl Document {
         Ok(true)
     }
 
-    // Select and Mask's starting coverage: the selection (nothing without one), cleared and/or inverted.
-    fn refine_base(&self, invert: bool, clear: bool) -> Vec<f32> {
-        let mut v = if clear { vec![0f32; (self.width * self.height) as usize] } else { self.selection_values() };
+    // Select and Mask's starting coverage: the selection (nothing without one), cleared, or the workspace's Select
+    // Subject mask (`sw x sh` over the canvas, 0..255, empty for none, refined against `src`); then inverted.
+    fn refine_base(&self, invert: bool, clear: bool, subject: &[u8], sw: u32, sh: u32, src: &[u8]) -> Result<Vec<f32>, String> {
+        let (w, h) = (self.width as usize, self.height as usize);
+        let mut v = if !subject.is_empty() {
+            if sw == 0 || sh == 0 || subject.len() != (sw * sh) as usize {
+                return Err("the subject mask size must match its width and height".into());
+            }
+            crate::matte::upsample_mask(subject, sw as usize, sh as usize, src, w, h, [0, 0, w as i32, h as i32])
+        } else if clear {
+            vec![0f32; w * h]
+        } else {
+            self.selection_values()
+        };
         if invert {
             v.iter_mut().for_each(|a| *a = 1.0 - *a);
         }
-        v
+        Ok(v)
     }
 
     /// Select and Mask's starting selection at the working size (0..255).
     pub fn refine_original(&self) -> Vec<u8> {
         let [mw, mh] = self.focus_size();
-        let small = crate::refine::downscale_mean(&self.refine_base(false, false), self.width as usize, self.height as usize, mw as usize, mh as usize);
+        let small = crate::refine::downscale_mean(&self.selection_values(), self.width as usize, self.height as usize, mw as usize, mh as usize);
         small.iter().map(|v| (v * 255.0).round().clamp(0.0, 255.0) as u8).collect()
+    }
+
+    /// Select and Mask's model-free Select Subject at the working size (0..255); empty when there is no subject.
+    pub fn refine_subject(&self, layer_id: u32) -> Result<Vec<u8>, String> {
+        self.check_idle()?;
+        let src = self.sample_rgba8(false, layer_id)?;
+        let Some(cov) = crate::subject::select_subject(&src, self.width, self.height) else { return Ok(Vec::new()) };
+        let [mw, mh] = self.focus_size();
+        let small = crate::refine::downscale_mean(&cov, self.width as usize, self.height as usize, mw as usize, mh as usize);
+        Ok(small.iter().map(|v| (v * 255.0).round().clamp(0.0, 255.0) as u8).collect())
+    }
+
+    /// The coverage (alpha, 0..255) of one layer's pixels (or the composite) over the canvas at `ow x oh`: Select
+    /// and Mask's On Layers view shows the layer over transparency with it.
+    pub fn region_alpha(&self, sample_all: bool, layer_id: u32, ow: u32, oh: u32) -> Result<Vec<u8>, String> {
+        self.check_idle()?;
+        if !(1..=4096).contains(&ow) || !(1..=4096).contains(&oh) {
+            return Err("the image must be 1..=4096 px per side".into());
+        }
+        let (w, h) = (self.width as usize, self.height as usize);
+        let white: Vec<u8> = self.sample_rgba8(sample_all, layer_id)?.chunks_exact(4).flat_map(|p| [255, 255, 255, p[3]]).collect();
+        let small = crate::matte::downscale_rgba(&white, w, h, [0, 0, w as i32, h as i32], ow as usize, oh as usize, 0);
+        Ok(small.chunks_exact(4).map(|p| p[0]).collect())
     }
 
     // Edits must be empty or the working size.
@@ -530,13 +564,15 @@ impl Document {
     }
 
     /// Select and Mask's preview at the working size: the refined coverage (0..255), then the edge band (0 or 255).
-    pub fn refine_preview(&self, sample_all: bool, layer_id: u32, p: &crate::refine::Params, invert: bool, clear: bool, edits: &[u8]) -> Result<Vec<u8>, String> {
+    /// `subject` is the workspace's Select Subject mask `(mask, w, h)`, an empty mask for none.
+    #[allow(clippy::too_many_arguments)]
+    pub fn refine_preview(&self, sample_all: bool, layer_id: u32, p: &crate::refine::Params, invert: bool, clear: bool, subject: (&[u8], u32, u32), edits: &[u8]) -> Result<Vec<u8>, String> {
         self.check_idle()?;
         let [mw, mh] = self.check_refine_edits(edits)?;
         let (w, h) = (self.width as usize, self.height as usize);
         let src = self.sample_rgba8(sample_all, layer_id)?;
         let small = crate::matte::downscale_rgba(&src, w, h, [0, 0, w as i32, h as i32], mw, mh, 128);
-        let base = crate::refine::downscale_mean(&self.refine_base(invert, clear), w, h, mw, mh);
+        let base = crate::refine::downscale_mean(&self.refine_base(invert, clear, subject.0, subject.1, subject.2, &src)?, w, h, mw, mh);
         let r = crate::refine::refine(&base, &small, mw, mh, p, mw as f32 / w as f32, edits);
         let mut out: Vec<u8> = r.alpha.iter().map(|v| (v * 255.0).round().clamp(0.0, 255.0) as u8).collect();
         out.extend(r.band.iter().map(|&b| if b { 255 } else { 0 }));
@@ -544,8 +580,10 @@ impl Document {
     }
 
     /// Select > Select and Mask: the selection (cleared and/or inverted first) refined against one layer's pixels
-    /// or the composite replaces the selection. `edits` as in `refine_preview`, upsampled to the document.
-    pub fn select_and_mask(&mut self, sample_all: bool, layer_id: u32, p: &crate::refine::Params, invert: bool, clear: bool, edits: &[u8]) -> Result<(), String> {
+    /// or the composite replaces the selection. `subject` and `edits` as in `refine_preview`, the edits upsampled to
+    /// the document.
+    #[allow(clippy::too_many_arguments)]
+    pub fn select_and_mask(&mut self, sample_all: bool, layer_id: u32, p: &crate::refine::Params, invert: bool, clear: bool, subject: (&[u8], u32, u32), edits: &[u8]) -> Result<(), String> {
         self.check_idle()?;
         let [mw, mh] = self.check_refine_edits(edits)?;
         let (w, h) = (self.width as usize, self.height as usize);
@@ -554,7 +592,7 @@ impl Document {
         }
         let src = self.sample_rgba8(sample_all, layer_id)?;
         let full = crate::refine::upsample_edits(edits, mw, mh, w, h);
-        let r = crate::refine::refine(&self.refine_base(invert, clear), &src, w, h, p, 1.0, &full);
+        let r = crate::refine::refine(&self.refine_base(invert, clear, subject.0, subject.1, subject.2, &src)?, &src, w, h, p, 1.0, &full);
         self.select_shape(&MaskShape::new(w as i32, h as i32, r.alpha), Mode::New)
     }
 
@@ -776,25 +814,30 @@ impl Document {
     }
 
     // Recomputes the box `b` of one tile from the stroke-start tile plus the stroke coverage.
-    // A finished selection-target stroke applied to saved channel `id` as well, through `sel`.
-    pub(super) fn stroke_into_channel(&mut self, st: &Stroke, id: u32, sel: Option<&SelMask>) {
-        let Some(before) = self.channels.iter().find(|c| c.id == id).map(|c| c.mask.clone()) else { return };
-        let mut after = before.clone();
+    // Selection-target stroke `st` on saved channel `id` from its stroke-start mask `before` with channel value `value`, over the stroke's
+    // tiles touching `area` ([x0, y0, x1, y1], all when None); with a selection `sel` only as far as it is selected.
+    pub(super) fn stroke_into_channel(&mut self, st: &Stroke, id: u32, before: &SelMask, value: f32, sel: Option<&SelMask>, area: Option<[i32; 4]>) {
+        let Some(i) = self.channels.iter().position(|c| c.id == id) else { return };
+        let mut mask = std::mem::take(&mut self.channels[i].mask);
         let def = before.default as f32 / self.max();
         let mut values = vec![0f32; TILE_PIXELS];
         for (&(tx, ty), t) in &st.tiles {
+            let (ox, oy) = (tx * TILE as i32, ty * TILE as i32);
+            if area.is_some_and(|[x0, y0, x1, y1]| ox >= x1 || oy >= y1 || ox + TILE as i32 <= x0 || oy + TILE as i32 <= y0) {
+                continue;
+            }
             let old = before.tiles.get(tx, ty).map(|o| o.px.clone());
             for (p, v) in values.iter_mut().enumerate() {
                 let o = old.as_ref().map_or(def, |o| o.mask_f32(p));
-                *v = paint_mask_value(st.mode, o, st.value, t.s[p].clamp(0.0, 1.0));
+                let a = paint_mask_value(st.mode, o, value, t.s[p].clamp(0.0, 1.0));
+                *v = match sel {
+                    Some(s) => (o + (a - o) * self.sel_at(s, ox + (p % TILE) as i32, oy + (p / TILE) as i32)).clamp(0.0, 1.0),
+                    None => a,
+                };
             }
-            self.set_sel_tile(&mut after, tx, ty, &values);
+            self.set_sel_tile(&mut mask, tx, ty, &values);
         }
-        let mask = match sel {
-            Some(s) => self.blend_masks(&before, &after, s),
-            None => after,
-        };
-        self.channels.iter_mut().find(|c| c.id == id).expect("found above").mask = mask;
+        self.channels[i].mask = mask;
     }
 
     fn stroke_flush_tile(&mut self, st: &Stroke, (tx, ty): (i32, i32), b: [i32; 4]) -> Result<(), String> {
@@ -1364,6 +1407,10 @@ impl Document {
         }
         let moved = self.shift_tiles(&tiles, dx, dy, Some(default));
         self.node_mut(id)?.mask.as_mut().expect("checked").tiles = moved;
+        // A fill layer shows where its mask does, so its effect grid follows the mask.
+        if matches!(self.node(id)?.kind, Kind::Fill(_)) {
+            return self.shift_fx_anchor(id, dx, dy);
+        }
         Ok(())
     }
 

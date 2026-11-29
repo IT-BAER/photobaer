@@ -2,10 +2,11 @@
 import type { MessageDescriptor } from '@lingui/core';
 import { msg } from '@lingui/core/macro';
 import { i18n } from '../i18n/index.ts';
+import { normalizeLayout, type ToolbarLayout } from '../shell/toolbarLayout.ts';
 
 export const PANEL_KEYS = [
   'actions', 'adjustments', 'channels', 'cloneSource', 'navigator', 'layerComps', 'paths', 'properties', 'styles', 'patterns', 'gradients', 'shapes',
-  'character', 'paragraph', 'characterStyles', 'paragraphStyles', 'glyphs', 'histogram', 'info', 'toolPresets', 'notes', 'measurementLog',
+  'character', 'paragraph', 'characterStyles', 'paragraphStyles', 'glyphs', 'histogram', 'info', 'toolPresets', 'notes', 'measurementLog', 'timeline',
 ] as const;
 // Parts shown by default that Window can hide: the Color/Swatches/Brush group, Layers, History, options bar, toolbar.
 export const FRAME_KEYS = ['tabs', 'layers', 'history', 'options', 'tools'] as const;
@@ -20,7 +21,7 @@ export type DockKey = typeof DOCK_KEYS[number];
 export const DOCK_DEFAULT_ORDER: readonly DockKey[] = [
   'tabs', 'adjustments', 'styles', 'patterns', 'gradients', 'cloneSource', 'navigator', 'histogram', 'info', 'notes', 'measurementLog',
   'toolPresets', 'shapes', 'properties', 'character', 'paragraph', 'characterStyles', 'paragraphStyles', 'glyphs',
-  'layers', 'history', 'channels', 'layerComps', 'actions', 'paths',
+  'layers', 'history', 'channels', 'layerComps', 'actions', 'paths', 'timeline',
 ];
 export interface DockEntry { height?: number; collapsed?: boolean }
 export type DockLayout = Partial<Record<DockKey, DockEntry>>;
@@ -30,6 +31,8 @@ export const DOCK_MAX_HEIGHT = 2000;
 export interface WorkspaceSettings extends Record<WorkspacePanel, boolean> {
   dockTab: WorkspaceDockTab;
   dock: DockLayout;
+  /** Edit > Toolbar… layout; absent means the default toolbar. */
+  toolbar?: ToolbarLayout;
 }
 export const frameOf = (s: WorkspaceSettings) => Object.fromEntries(FRAME_KEYS.map(k => [k, s[k]])) as Record<FrameKey, boolean>;
 export interface NamedWorkspace { name: string; settings: WorkspaceSettings }
@@ -48,7 +51,7 @@ export const DEFAULT_WORKSPACE_SETTINGS: WorkspaceSettings = {
   actions: false, adjustments: false, channels: false, cloneSource: false, navigator: false, layerComps: false,
   paths: false, properties: false, styles: false, patterns: false, gradients: false, shapes: false, dockTab: 'color',
   character: false, paragraph: false, characterStyles: false, paragraphStyles: false, glyphs: false,
-  histogram: false, info: false, toolPresets: false, notes: false, measurementLog: false, dock: {},
+  histogram: false, info: false, toolPresets: false, notes: false, measurementLog: false, timeline: false, dock: {},
   tabs: true, layers: true, history: true, options: true, tools: true,
 };
 
@@ -60,7 +63,7 @@ export const BUILTIN_WORKSPACES: readonly NamedWorkspace[] = [
   preset('Essentials'),
   preset('Photography', { adjustments: true, channels: true, navigator: true, properties: true }),
   preset('Painting', { patterns: true, gradients: true, shapes: true, dockTab: 'brushes' }),
-  preset('Motion', { actions: true, properties: true }),
+  preset('Motion', { actions: true, properties: true, timeline: true }),
   preset('Graphic and Web', { properties: true, styles: true, patterns: true, gradients: true, shapes: true, character: true, paragraph: true, dockTab: 'swatches' }),
 ];
 
@@ -76,7 +79,11 @@ const DOCK_TABS: readonly WorkspaceDockTab[] = ['color', 'swatches', 'brushSetti
 const BUILTIN_NAMES = new Set(BUILTIN_WORKSPACES.map(w => w.name));
 
 const copyDock = (dock: DockLayout): DockLayout => Object.fromEntries(Object.entries(dock).map(([k, v]) => [k, { ...v }]));
-const copySettings = (settings: WorkspaceSettings): WorkspaceSettings => ({ ...settings, dock: copyDock(settings.dock) });
+const copyLayout = (l: ToolbarLayout): ToolbarLayout => ({ groups: l.groups.map(g => ({ id: g.id, tools: [...g.tools] })), extra: [...l.extra] });
+const copySettings = (settings: WorkspaceSettings): WorkspaceSettings => {
+  const { toolbar, ...rest } = settings;
+  return { ...rest, dock: copyDock(settings.dock), ...(toolbar ? { toolbar: copyLayout(toolbar) } : {}) };
+};
 const clampHeight = (h: number) => Math.round(Math.min(DOCK_MAX_HEIGHT, Math.max(DOCK_MIN_HEIGHT, h)));
 
 function normalizeDock(value: unknown): DockLayout {
@@ -124,6 +131,8 @@ function normalizeSettings(value: unknown): WorkspaceSettings | null {
   const settings = value as Record<string, unknown>;
   if (!DOCK_TABS.includes(settings.dockTab as WorkspaceDockTab)) return null;
   const out = { dockTab: settings.dockTab, dock: normalizeDock(settings.dock) } as WorkspaceSettings;
+  const toolbar = settings.toolbar === undefined ? null : normalizeLayout(settings.toolbar);
+  if (toolbar) out.toolbar = toolbar;
   for (const key of SHOWN_KEYS) {
     if (settings[key] === undefined && ADDED_PANEL_KEYS.has(key)) out[key] = DEFAULT_WORKSPACE_SETTINGS[key];
     else if (typeof settings[key] === 'boolean') out[key] = settings[key];

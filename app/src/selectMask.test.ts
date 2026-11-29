@@ -43,3 +43,19 @@ test('parseRemembered keeps valid settings and falls back to the defaults', () =
   assert.deepEqual([s.settings.radius, s.settings.smooth, s.settings.smart_radius], [12, 100, true], 'clamped to the ranges');
   assert.deepEqual([s.output, s.decontaminate, s.amount], [DEFAULTS.output, true, 40]);
 });
+
+test('refineView On Layers shows the layer over transparency, not over grey', () => {
+  // Pixel 0 is a transparent part of the layer (flattened to mid grey), pixel 1 is half transparent red.
+  const flat = Uint8Array.from([128, 128, 128, 255, 192, 64, 64, 255]), all = Uint8Array.from([255, 255]);
+  const o = { view: 'layers' as const, opacity: 1, showEdge: false, showOriginal: false, layer: Uint8Array.from([0, 128]) };
+  const v = refineView(flat, 2, all, band, orig, null, o);
+  assert.deepEqual(px(v, 0), [255, 255, 255, 255], 'the checkerboard');
+  assert.deepEqual(px(v, 1), [255, 127, 127, 255], 'red at half over white');
+  assert.deepEqual(px(refineView(flat, 2, all, band, orig, null, { ...o, view: 'black' }), 0), [128, 128, 128, 255], 'other views keep the grey matte');
+});
+
+test('parseRemembered keeps Refine Mode but never Refine Hair', () => {
+  const s = parseRemembered(JSON.stringify({ settings: { object_aware: true, hair: true } }));
+  assert.deepEqual([s.settings.object_aware, s.settings.hair], [true, false]);
+  assert.equal(DEFAULTS.settings.object_aware, false, 'Color Aware by default');
+});

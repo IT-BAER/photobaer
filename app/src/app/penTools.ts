@@ -2,7 +2,7 @@ import { useEffect, type Dispatch, type RefObject, type SetStateAction } from 'r
 import { client } from '../client.ts';
 import type { Active } from '../LayersPanel.tsx';
 import { nodeById } from '../layers.ts';
-import { hexToRgb, type Rgb } from '../shell/color.ts';
+import { hexToRgb, intensityOf, type Rgb } from '../shell/color.ts';
 import type { ToolOptions } from '../shell/OptionsBar.tsx';
 import {
   anchorsIn, arrowDelta, convertDrag, convertToCorner, CurvatureDraft, deleteAnchors, deleteSubs, directDrag, editOverlay, hasHandles, hitTest,
@@ -65,7 +65,7 @@ export function usePenTools(c: PenToolsCtx) {
       if (shape) {
         const fill: Rgb = (kind === 'Pen' && hexToRgb(String(o.fill))) || fgRef.current;
         const stroke = kind === 'Pen' ? newStroke((hexToRgb(String(o.stroke)) ?? bgRef.current) as Rgb, Math.max(0, Number(o.strokeWidth))) : null;
-        return void run(null, () => client.call('newShape', { name: 'Shape', path: onePath(s), fill: { type: 'solid', color: fill }, stroke }, `${kind} Shape`), selectCreated);
+        return void run(null, () => client.call('newShape', { name: 'Shape', path: onePath(s), fill: { type: 'solid', color: fill, ...(intensityOf(fill) ? { intensity: intensityOf(fill) } : {}) }, stroke }, `${kind} Shape`), selectCreated);
       }
       void run(null, async () => {
         const r = await client.call('setPath', 'document', 0, onePath(s), `${kind} Path`);

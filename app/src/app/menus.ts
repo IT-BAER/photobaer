@@ -23,6 +23,7 @@ import { ALIGN_ITEMS, itemId, STACK_MODES, selectCreated, tl, type FillContentFo
 import { combineItems, rasterizeItems, vectorMaskItems } from './vectorCommands.ts';
 import { copy, paste } from './clipboard.ts';
 import { stepTab } from './tabs.ts';
+import type { PrefPage } from '../shell/PreferencesDialog.tsx';
 import { linkCall, linkChanges } from './layerLinks.ts';
 import type { Recent } from './files.ts';
 import type { ModeDialogKind } from '../ModeDialog.tsx';
@@ -32,12 +33,13 @@ import { printSizeZoom } from '../view.ts';
 import { BUILTIN_WORKSPACES, workspaceLabel, type FrameKey, type WorkspaceDockTab, type WorkspaceState } from './workspaces.ts';
 import { SCREEN_MODE_LABEL, SCREEN_MODES, type ScreenMode } from './screenMode.ts';
 import { SHOW_KEYS, SHOW_LABEL, type ShowKey, type ViewShow } from './viewShow.ts';
+import { PAR_PRESETS, aspectChoice, type CustomAspect } from './pixelAspect.ts';
 import type { TypePanel } from './typeMenu.ts';
 import type { ArrangeMode, MatchKind } from './arrange.ts';
+import { keyboardState, withKeymap } from './keymap.ts';
 
 type SetState<T> = Dispatch<SetStateAction<T>>;
 type DialogRef = RefObject<HTMLDialogElement | null>;
-type Mime = 'image/png' | 'image/jpeg' | 'image/webp';
 // A translated menu text and its English id (`tl`).
 type Label = { id: string; label: string };
 const mark = (on: boolean, label: string) => `${on ? '✓ ' : ''}${label}`;
@@ -49,7 +51,7 @@ export interface MenuCtx {
   setMenu: SetState<string | null>; newDialog: DialogRef; openFiles: () => Promise<void>; placeFile: (linked: boolean) => Promise<void>;
   has: boolean; active: Active | null; save: () => Promise<boolean>; saveAs: () => void; saveCopy: () => void;
   revert: () => Promise<void>; revertOff: boolean; recent: Recent[] | null; openRecent: (r: Recent) => Promise<void>; clearRecent: () => void;
-  quickExport: () => void; quickExportLayer: () => void; openLayerExport: () => void; openExport: (k: ExportKind) => void; pathsToSvg: () => void; exportLayerComps: (mime: Mime, ext: string) => Promise<void>;
+  quickExport: () => void; quickExportLayer: () => void; openLayerExport: () => void; openExport: (k: ExportKind) => void; pathsToSvg: () => void;
   doc: DocInfo | null; closeTab: () => Promise<void>; closeTabs: (which: 'all' | 'others') => Promise<void>; renameLayer: () => void; run: Run; openPreviewDialog: (which: 'fill' | 'stroke') => void;
   contentAwareFill: (dialog: boolean) => void;
   quickFill: (rgb: Rgb, label: string) => void; fg: Rgb; bg: Rgb; quickMask: boolean; selEdit: boolean; startTransform: (mode?: Mode, selection?: boolean) => Promise<void>;
@@ -64,7 +66,7 @@ export interface MenuCtx {
   filterCommand: (op: 'toggle' | 'clear' | 'deleteMasks' | 'toggleMasks', label: string) => () => void; filters: SmartFilterInfo[];
   filterMasks: boolean; maskLabel: Label; openFilterBlend: () => void; openLayerStyle: (page: StylePage, id?: number) => void;
   globalLightDialog: DialogRef; allEffectsHidden: boolean; anyStyled: boolean; scaleEffectsDialog: DialogRef; defringeDialog: DialogRef; decontaminateDialog: DialogRef;
-  openAutomate: (kind: AutomateKind) => void; openBatch: () => void; openCreateDroplet: () => void; openImageProcessor: () => void; openLoadStack: () => void; browseScript: () => void; scriptRunning: boolean;
+  openAutomate: (kind: AutomateKind) => void; openBatch: () => void; openCreateDroplet: () => void; openImageProcessor: () => void; openLoadStack: () => void; openStatistics: () => void; browseScript: () => void; scriptRunning: boolean;
   assetsOn: boolean; toggleImageAssets: () => void; packageDoc: () => void; openVariables: (tab: 'define' | 'sets') => void; openApplyDataSet: () => void; openImportSets: () => void; openFileInfo: () => void; openPrint: () => void; printOneCopy: () => void;
   openAnalysis: (kind: 'scale' | 'points' | 'marker') => void; recordMeasurements: () => void; chooseTool: (id: string) => void;
   openAdjust: (kind: Kind | DestructiveKind) => void; hostOff: boolean; pixelsOff: boolean; openImageCalc: (calc: boolean) => void; openModeDialog: (kind: ModeDialogKind) => void; convertDepth: (depth: 8 | 16 | 32) => void; openColorDialog: (kind: ColorDialogKind) => void; applyDestructive: (kind: DestructiveKind) => void;
@@ -76,6 +78,7 @@ export interface MenuCtx {
   showLayerComps: boolean; setShowLayerComps: SetState<boolean>; showChannels: boolean; setShowChannels: SetState<boolean>; showActions: boolean; setShowActions: SetState<boolean>; showPaths: boolean; setShowPaths: SetState<boolean>; showProperties: boolean; setShowProperties: SetState<boolean>;
   showStyles: boolean; setShowStyles: SetState<boolean>; showPatterns: boolean; setShowPatterns: SetState<boolean>;
   showGradients: boolean; setShowGradients: SetState<boolean>;
+  showTimeline: boolean; setShowTimeline: SetState<boolean>; openVideoLayer: () => void;
   showRulers: boolean; setShowRulers: SetState<boolean>; showPixelGrid: boolean; setShowPixelGrid: SetState<boolean>;
   showGuides: boolean; setShowGuides: SetState<boolean>; showGrid: boolean; setShowGrid: SetState<boolean>;
   showLayerEdges: boolean; setShowLayerEdges: SetState<boolean>; flipped: boolean; fitLayers: () => void;
@@ -83,7 +86,7 @@ export interface MenuCtx {
   resetCurrentWorkspace: () => void; toggleWorkspaceLock: () => void;
   arrangeMode: ArrangeMode; chooseArrangement: (mode: ArrangeMode) => void; matchArrangement: (kind: MatchKind) => void;
   openDefine: (kind: DefineKind) => void; canDefineShape: boolean; purge: (what: 'clipboard' | 'histories' | 'all') => void;
-  openLockLayers: () => void; selectAllLayers: () => void; selectLinkedLayers: () => void; deselectLayers: () => void; findLayers: () => void; isolated: boolean; toggleIsolate: () => void;
+  openLockLayers: () => void; openLayerFromBackground: () => void; selectAllLayers: () => void; selectLinkedLayers: () => void; deselectLayers: () => void; findLayers: () => void; isolated: boolean; toggleIsolate: () => void;
   snap: SnapSettings; setSnap: (patch: Partial<SnapSettings>) => void;
   newGuideDialog: DialogRef; newGuideLayoutDialog: DialogRef; cursorPrefsDialog: DialogRef;
   openArtboard: (mode: ArtboardMode) => void; activeArtboard: LayerNode | null; selectedNodes: LayerNode[];
@@ -92,7 +95,13 @@ export interface MenuCtx {
   frame: Record<FrameKey, boolean>; toggleFrame: (k: FrameKey) => void; dockTab: WorkspaceDockTab; showDockTab: (k: WorkspaceDockTab) => void;
   typePanels: Record<TypePanel, boolean>; toggleTypePanel: (k: TypePanel) => void;
   shortcutsDialog: DialogRef; systemInfoDialog: DialogRef; openDuplicate: () => void; openTrap: () => void; openFindReplace: () => void;
+  openCheckSpelling: () => void; openDictionaries: () => void;
   screenMode: ScreenMode; setScreenMode: (m: ScreenMode) => void; viewShow: ViewShow; toggleShow: (k: ShowKey) => void;
+  openKeyboard: (tab: 'keys' | 'menus') => void;
+  openToolbar: () => void; openPreferences: (page: PrefPage) => void;
+  openPresetManager: () => void; openPresetTransfer: () => void;
+  customAspects: CustomAspect[]; openAspectDialog: (mode: 'custom' | 'delete') => void; resetAspects: () => void;
+  aspectCorrection: boolean; toggleAspectCorrection: () => void; patternPreview: boolean; togglePatternPreview: () => void;
 }
 
 // Image > Mode: the modes a conversion from the current one allows, the bit depths, and the Color Table.
@@ -118,7 +127,7 @@ function modeItems(doc: DocInfo | null, run: Run, open: (kind: ModeDialogKind) =
 }
 
 // View > Proof Setup, Proof Colors, Gamut Warning and 32-bit Preview Options.
-function viewProofItems(doc: DocInfo | null, run: Run, open: (kind: ColorDialogKind) => void): Item[] {
+function viewProofItems(doc: DocInfo | null, run: Run, open: (kind: ColorDialogKind) => void, aspect: Item[]): Item[] {
   const v = doc?.view ?? DEFAULT_VIEW;
   const set = (patch: Partial<ViewState>) => () => run(null, () => client.call('setView', patch));
   return [
@@ -130,7 +139,26 @@ function viewProofItems(doc: DocInfo | null, run: Run, open: (kind: ColorDialogK
     },
     { ...tl(msg`Proof Colors`, v.proofColors), keys: 'Ctrl+Y', run: set({ proofColors: !v.proofColors }), off: !doc },
     { ...tl(msg`Gamut Warning`, v.gamutWarning), keys: 'Shift+Ctrl+Y', run: set({ gamutWarning: !v.gamutWarning }), off: !doc },
+    ...aspect,
     { ...tl(msg`32-bit Preview Options…`), sep: true, run: () => open('hdr'), off: doc?.depth !== 32 },
+  ];
+}
+
+// View > Pixel Aspect Ratio (a document setting) and Pixel Aspect Ratio Correction (display only).
+function pixelAspectItems(c: MenuCtx): Item[] {
+  const ratio = c.doc?.pixelAspect ?? 1, on = aspectChoice(ratio, c.customAspects);
+  const set = (r: number) => () => c.run(null, () => client.call('setPixelAspectRatio', r));
+  return [
+    {
+      ...tl(msg`Pixel Aspect Ratio`), keys: '›', sep: true, run: () => {}, off: !c.doc, sub: [
+        { ...tl(msg`Custom Pixel Aspect Ratio…`), run: () => c.openAspectDialog('custom') },
+        { ...tl(msg`Delete Pixel Aspect Ratio…`), run: () => c.openAspectDialog('delete'), off: !c.customAspects.length },
+        { ...tl(msg`Reset Pixel Aspect Ratios…`), run: c.resetAspects, off: !c.customAspects.length },
+        ...PAR_PRESETS.map(([r, label], i) => ({ ...tl(label, !!on && 'preset' in on && on.preset === r), sep: i === 0, run: set(r) })),
+        ...c.customAspects.map((a, i) => ({ id: a.name, label: mark(!!on && 'custom' in on && on.custom === a.name, a.name), sep: i === 0, run: set(a.ratio) })),
+      ],
+    },
+    { ...tl(msg`Pixel Aspect Ratio Correction`, c.aspectCorrection), run: () => { c.setMenu(null); c.toggleAspectCorrection(); }, off: ratio === 1 },
   ];
 }
 
@@ -141,20 +169,20 @@ export function buildMenus(c: MenuCtx) {
     if (key) void c.run(null, () => client.call('switchDoc', key));
   };
   const {
-    setMenu, newDialog, openFiles, placeFile, has, active, save, saveAs, saveCopy, revert, revertOff, recent, openRecent, clearRecent, quickExport, quickExportLayer, openLayerExport, openExport, pathsToSvg, exportLayerComps, doc, closeTab, closeTabs, renameLayer, run,
+    setMenu, newDialog, openFiles, placeFile, has, active, save, saveAs, saveCopy, revert, revertOff, recent, openRecent, clearRecent, quickExport, quickExportLayer, openLayerExport, openExport, pathsToSvg, doc, closeTab, closeTabs, renameLayer, run,
     openPreviewDialog, contentAwareFill, quickFill, fg, bg, quickMask, selEdit, startTransform, transformAgain, transformStore, transformMode, warping, warpMenuSplit,
     transformRemap, newLayer, newGroup, duplicateLayer, deleteLayer, deleteDisabled, groupLayers, ungroupLayers, node, toggleClipping, addMask,
     deleteMask, toggleMaskEnabled, openNewFillLayer, newAdjustmentLayer, openLayerContentOptions, smart, editContents, replaceContents,
     exportContents, convertToLinked, anyLinked, toggleLabel, filterCommand, filters, filterMasks, maskLabel, openFilterBlend, openLayerStyle,
-    openAutomate, openBatch, openImageProcessor, openLoadStack, browseScript, scriptRunning, assetsOn, toggleImageAssets, packageDoc, openVariables, openApplyDataSet, openImportSets, openFileInfo, openPrint, printOneCopy, openAnalysis, recordMeasurements, chooseTool, globalLightDialog, allEffectsHidden, anyStyled, scaleEffectsDialog, defringeDialog, decontaminateDialog, openAdjust, hostOff, pixelsOff, openImageCalc, openModeDialog, convertDepth, openColorDialog, applyDestructive, rotateDialog, trimDialog, imageSizeDialog, canvasSizeDialog,
+    openAutomate, openBatch, openImageProcessor, openLoadStack, openStatistics, browseScript, scriptRunning, assetsOn, toggleImageAssets, packageDoc, openVariables, openApplyDataSet, openImportSets, openFileInfo, openPrint, printOneCopy, openAnalysis, recordMeasurements, chooseTool, globalLightDialog, allEffectsHidden, anyStyled, scaleEffectsDialog, defringeDialog, decontaminateDialog, openAdjust, hostOff, pixelsOff, openImageCalc, openModeDialog, convertDepth, openColorDialog, applyDestructive, rotateDialog, trimDialog, imageSizeDialog, canvasSizeDialog,
     openColorRange, openFocusArea, openSelectAndMask, openModify, featherDialog, growOrSimilar, selectSubject, setQuickMask, loadSelDialog, saveSelDialog, viewer, showAnts, setShowAnts,
     showAdjustments, setShowAdjustments, showLayerComps, setShowLayerComps, showChannels, setShowChannels, showActions, setShowActions, showPaths, setShowPaths, showProperties, setShowProperties, showStyles, setShowStyles,
-    showPatterns, setShowPatterns, showGradients, setShowGradients, showRulers, setShowRulers, showPixelGrid, setShowPixelGrid,
+    showPatterns, setShowPatterns, showGradients, setShowGradients, showRulers, setShowRulers, showPixelGrid, setShowPixelGrid, showTimeline, setShowTimeline, openVideoLayer,
     showGuides, setShowGuides, showGrid, setShowGrid, newGuideDialog, newGuideLayoutDialog, cursorPrefsDialog, snap, setSnap, openArtboard, activeArtboard,
     showLayerEdges, setShowLayerEdges, flipped, fitLayers, selectedNodes, showShapes, setShowShapes, showCloneSource, setShowCloneSource, showNavigator, setShowNavigator, typeItems, filterSpecs, openFilter, openLiquify, openVanishingPoint, openContentAwareScale, startDeform, lastFilter, openFade, openSearch, aboutDialog, agentDialog,
     showHistogram, setShowHistogram, showInfo, setShowInfo, showToolPresets, setShowToolPresets, showNotes, setShowNotes, showMeasurementLog, setShowMeasurementLog,
     workspace, chooseWorkspace, openWorkspaceDialog, resetCurrentWorkspace, toggleWorkspaceLock, frame, toggleFrame, dockTab, showDockTab, typePanels, toggleTypePanel,
-    arrangeMode, chooseArrangement, matchArrangement, openDefine, canDefineShape, purge, openLockLayers, selectAllLayers, selectLinkedLayers, deselectLayers, findLayers, isolated, toggleIsolate,
+    arrangeMode, chooseArrangement, matchArrangement, openDefine, canDefineShape, purge, openLockLayers, openLayerFromBackground, selectAllLayers, selectLinkedLayers, deselectLayers, findLayers, isolated, toggleIsolate,
   } = c;
   const selectedIds = selectedNodes.map(n => n.id);
   const links = doc ? linkChanges(doc.layers, selectedIds) : null;
@@ -241,9 +269,7 @@ export function buildMenus(c: MenuCtx) {
           { ...tl(msg`Artboards to Files…`), sep: true, run: () => openExport('artboards'), off: !doc?.layers.some(l => l.artboard) },
           { ...tl(msg`Artboards to PDF…`), run: () => openExport('pdf'), off: !doc?.layers.some(l => l.artboard) },
           { ...tl(msg`Layers to Files…`), run: () => openExport('layers'), off: !doc?.layers.length },
-          { ...tl(msg`Layer Comps to Files (PNG)…`), run: () => exportLayerComps('image/png', 'png'), off: !has || !doc?.layerComps.length },
-          { ...tl(msg`Layer Comps to Files (JPEG)…`), run: () => exportLayerComps('image/jpeg', 'jpg'), off: !has || !doc?.layerComps.length },
-          { ...tl(msg`Layer Comps to Files (WebP)…`), run: () => exportLayerComps('image/webp', 'webp'), off: !has || !doc?.layerComps.length },
+          { ...tl(msg`Layer Comps to Files…`), run: () => openExport('comps'), off: !has || !doc?.layerComps.length },
           { ...tl(msg`Data Sets as Files…`), sep: true, run: () => openExport('datasets'), off: !has },
           { ...tl(msg`Paths to SVG…`), sep: true, run: pathsToSvg, off: !doc?.paths.length },
         ],
@@ -258,7 +284,7 @@ export function buildMenus(c: MenuCtx) {
           { ...tl(msg`Batch…`), run: openBatch },
           { ...tl(msg`Create Droplet…`), run: c.openCreateDroplet },
           { ...tl(msg`Photomerge…`), sep: true, run: () => openAutomate('photomerge'), off: !has },
-          { ...tl(msg`Merge to HDR Pro…`), run: () => openAutomate('hdr'), off: (doc?.docs.length ?? 0) < 2 },
+          { ...tl(msg`Merge to HDR Pro…`), run: () => openAutomate('hdr') },
         ],
       },
       {
@@ -268,6 +294,7 @@ export function buildMenus(c: MenuCtx) {
           { ...tl(msg`Flatten All Layer Effects`), run: () => run(null, () => client.call('flattenAllLayerEffects')), off: !has },
           { ...tl(msg`Flatten All Masks`), run: () => run(null, () => client.call('flattenAllMasks')), off: !has },
           { ...tl(msg`Load Files into Stack…`), sep: true, run: openLoadStack },
+          { ...tl(msg`Statistics…`), run: openStatistics },
           { ...tl(scriptRunning ? msg`Stop Script` : msg`Browse…`), sep: true, run: browseScript },
         ],
       },
@@ -283,7 +310,7 @@ export function buildMenus(c: MenuCtx) {
       { ...(doc?.redoLabel ? { id: `Redo ${doc.redoLabel}`, label: redoText(doc.redoLabel) } : tl(msg`Redo`)), keys: 'Shift+Ctrl+Z', run: () => run(null, () => client.call('redo')), off: !doc?.redoLabel },
       { ...tl(msg`Toggle Last State`), keys: 'Alt+Ctrl+Z', run: () => run(null, () => client.call('toggleLastState')), off: !doc?.undoLabel && !doc?.toggleRedo },
       { ...tl(msg`Fade…`), keys: 'Shift+Ctrl+F', run: openFade, off: !doc?.undoLabel || !active || node?.kind !== 'pixel' },
-      { ...tl(msg`Cut`), keys: 'Ctrl+X', sep: true, run: () => active && copy(run, active, false, true), off: !doc?.selection || node?.kind !== 'pixel' },
+      { ...tl(msg`Cut`), keys: 'Ctrl+X', sep: true, run: () => active && copy(run, active, false, true, bg), off: !doc?.selection || node?.kind !== 'pixel' },
       { ...tl(msg`Copy`), keys: 'Ctrl+C', run: () => active && copy(run, active, false, false), off: !has || !active },
       { ...tl(msg`Copy Merged`), keys: 'Shift+Ctrl+C', run: () => active && copy(run, active, true, false), off: !has || !active },
       { ...tl(msg`Paste`), keys: 'Ctrl+V', run: (bytes?: Uint8Array | null) => paste(run, active, 'paste', bytes), off: !has },
@@ -300,7 +327,7 @@ export function buildMenus(c: MenuCtx) {
       { ...tl(msg`Stroke…`), run: () => openPreviewDialog('stroke'), off: !doc?.selection || !active },
       { ...tl(msg`Content-Aware Fill…`), run: () => contentAwareFill(true), off: !has || !active },
       { ...tl(msg`Delete and Fill Selection`), run: () => contentAwareFill(false), off: !has || !active },
-      { ...tl(msg`Clear`), keys: 'Delete', run: () => active && run(t`Clearing…`, () => client.call('clearSelected', active.id, selEdit ? 'selection' : active.target)), off: !doc?.selection || !active },
+      { ...tl(msg`Clear`), keys: 'Delete', run: () => active && run(t`Clearing…`, () => client.call('clearSelected', active.id, selEdit ? 'selection' : active.target, bg)), off: !doc?.selection || !active },
       { ...tl(msg`Content-Aware Scale…`), keys: 'Alt+Shift+Ctrl+C', run: openContentAwareScale, off: !has || !active },
       { ...tl(msg`Puppet Warp`), run: () => startDeform('puppet'), off: !has || !active },
       { ...tl(msg`Perspective Warp`), run: () => startDeform('perspective'), off: !has || !active },
@@ -330,16 +357,49 @@ export function buildMenus(c: MenuCtx) {
           { ...tl(msg({ message: 'All', context: 'purge' })), id: 'Purge All', run: () => purge('all'), off: !doc },
         ],
       },
+      {
+        ...tl(msg`Presets`), keys: '›', run: () => {}, sub: [
+          { ...tl(msg`Preset Manager…`), run: () => { setMenu(null); c.openPresetManager(); } },
+          { ...tl(msg`Export/Import Presets…`), run: () => { setMenu(null); c.openPresetTransfer(); } },
+        ],
+      },
       { ...tl(msg`Search…`), keys: 'Ctrl+F', sep: true, run: () => { setMenu(null); openSearch(); } },
+      { ...tl(msg`Check Spelling…`), run: () => { setMenu(null); c.openCheckSpelling(); }, off: !flatNodes(doc?.layers ?? []).some(n => n.kind === 'text') },
       { ...tl(msg`Find and Replace Text…`), run: () => { setMenu(null); c.openFindReplace(); }, off: !flatNodes(doc?.layers ?? []).some(n => n.kind === 'text') },
-      { ...tl(msg`Preferences`), keys: '›', sep: true, run: () => {}, sub: [{ ...tl(msg`Cursors…`), run: () => { setMenu(null); cursorPrefsDialog.current?.showModal(); } }] },
+      { ...tl(msg`Keyboard Shortcuts…`), keys: 'Alt+Shift+Ctrl+K', sep: true, run: () => { setMenu(null); c.openKeyboard('keys'); } },
+      { ...tl(msg`Menus…`), keys: 'Alt+Shift+Ctrl+M', run: () => { setMenu(null); c.openKeyboard('menus'); } },
+      { ...tl(msg`Toolbar…`), run: () => { setMenu(null); c.openToolbar(); } },
+      {
+        ...tl(msg`Preferences`), keys: '›', sep: true, run: () => {}, sub: [
+          { ...tl(msg`General…`), keys: 'Ctrl+K', run: () => { setMenu(null); c.openPreferences('general'); } },
+          { ...tl(msg`Interface…`), run: () => { setMenu(null); c.openPreferences('interface'); } },
+          { ...tl(msg`Workspace…`), run: () => { setMenu(null); c.openPreferences('workspace'); } },
+          { ...tl(msg`Tools…`), run: () => { setMenu(null); c.openPreferences('tools'); } },
+          { ...tl(msg`File Handling…`), run: () => { setMenu(null); c.openPreferences('fileHandling'); } },
+          { ...tl(msg({ message: 'Export…', context: 'preferences' })), id: 'Export…', run: () => { setMenu(null); openExport('prefs'); } },
+          { ...tl(msg`Performance…`), run: () => { setMenu(null); c.openPreferences('performance'); } },
+          { ...tl(msg`Cursors…`), run: () => { setMenu(null); cursorPrefsDialog.current?.showModal(); } },
+          { ...tl(msg`Transparency & Gamut…`), run: () => { setMenu(null); c.openPreferences('transparency'); } },
+          { ...tl(msg({ message: 'Type…', context: 'preferences' })), id: 'Type…', run: () => { setMenu(null); c.openPreferences('type'); } },
+          { ...tl(msg`Dictionaries…`), run: () => { setMenu(null); c.openDictionaries(); } },
+        ],
+      },
     ],
     Layer: [
       { ...tl(msg`New Layer`), run: newLayer, off: !has },
       { ...tl(msg`New Group`), run: newGroup, off: !has },
+      {
+        ...tl(msg`Frame from Layers`), run: () => run(null, () => client.call('frameFromLayers', selectedNodes.map(n => n.id)), selectCreated),
+        off: !selectedNodes.length || selectedNodes.some(n => (n.kind !== 'pixel' && n.kind !== 'smart') || n.background),
+      },
+      { ...tl(msg`Layer from Background…`), run: openLayerFromBackground, off: !node?.background },
+      {
+        ...tl(msg`Background from Layer`), run: () => node && run(null, () => client.call('backgroundFromLayer', node.id, bg)),
+        off: !node || node.kind !== 'pixel' || !!node.background || !!doc?.layers[0]?.background,
+      },
       // Ctrl+J: the selected pixels as a new layer, or the whole layer when there is no pixel selection (Photoshop).
       { ...tl(msg`Layer via Copy`), keys: 'Ctrl+J', run: () => doc?.selection && node?.kind === 'pixel' && active ? run(null, () => client.call('layerViaCopy', active.id), selectCreated) : duplicateLayer(), off: !has || !active },
-      { ...tl(msg`Layer via Cut`), keys: 'Shift+Ctrl+J', run: () => active && run(null, () => client.call('layerViaCut', active.id), selectCreated), off: !has || !active || !doc?.selection || node?.kind !== 'pixel' },
+      { ...tl(msg`Layer via Cut`), keys: 'Shift+Ctrl+J', run: () => active && run(null, () => client.call('layerViaCut', active.id, bg), selectCreated), off: !has || !active || !doc?.selection || node?.kind !== 'pixel' },
       { ...tl(msg`Duplicate Layer`), run: duplicateLayer, off: !has },
       { ...tl(msg`Rename Layer`), run: renameLayer, off: !has || !active },
       { id: `Quick Export as ${format}`, label: t`Quick Export as ${format}`, keys: "Shift+Ctrl+'", sep: true, run: quickExportLayer, off: !node },
@@ -411,6 +471,7 @@ export function buildMenus(c: MenuCtx) {
       { ...tl(msg`Layer Content Options…`), run: openLayerContentOptions, off: !has || node?.kind !== 'fill' },
       { ...tl(msg`Smart Objects`), keys: '›', run: () => {}, off: !has || !node, sub: smartItems },
       { ...tl(msg`Smart Filter`), keys: '›', run: () => {}, off: !has || !smart, sub: smartFilterItems },
+      { ...tl(msg`Video Layers`), keys: '›', run: () => {}, off: !has, sub: [{ ...tl(msg`New Video Layer from File…`), run: openVideoLayer }] },
       {
         ...tl(msg`Layer Style`), keys: '›', run: () => {}, off: !has || !node, sub: [
           { ...tl(msg`Blending Options…`), run: () => openLayerStyle('blending') },
@@ -466,7 +527,7 @@ export function buildMenus(c: MenuCtx) {
       },
       { ...tl(msg`Crop`), run: () => run(t`Cropping…`, () => client.call('cropToSelection')), off: !doc?.selection },
       { ...tl(msg`Trim…`), run: () => { setMenu(null); trimDialog.current?.showModal(); }, off: !has },
-      { ...tl(msg`Reveal All`), run: () => run(t`Revealing…`, () => client.call('revealAll')), off: !has },
+      { ...tl(msg`Reveal All`), run: () => run(t`Revealing…`, () => client.call('revealAll', bg)), off: !has },
       { ...tl(msg`Duplicate…`), sep: true, run: () => { setMenu(null); c.openDuplicate(); }, off: !has },
       { ...tl(msg`Apply Image…`), run: () => openImageCalc(false), off: pixelsOff },
       { ...tl(msg`Calculations…`), run: () => openImageCalc(true), off: !has },
@@ -533,7 +594,7 @@ export function buildMenus(c: MenuCtx) {
       })),
     ],
     View: [
-      ...viewProofItems(doc, run, openColorDialog),
+      ...viewProofItems(doc, run, openColorDialog, pixelAspectItems(c)),
       { ...tl(msg`Zoom in`), keys: 'Ctrl++', sep: true, run: () => { setMenu(null); viewer.current?.zoomBy(2); }, off: !has },
       { ...tl(msg`Zoom out`), keys: 'Ctrl+-', run: () => { setMenu(null); viewer.current?.zoomBy(0.5); }, off: !has },
       { ...tl(msg`Fit on screen`), keys: 'Ctrl+0', run: () => { setMenu(null); viewer.current?.fit(); }, off: !has },
@@ -552,6 +613,7 @@ export function buildMenus(c: MenuCtx) {
       { ...tl(msg`200%`), run: () => { setMenu(null); const v = viewer.current; v?.zoomTo(2 / v.dpr); }, off: !has },
       { ...tl(msg`Print Size`), run: () => { setMenu(null); if (doc?.resolution) viewer.current?.zoomTo(printSizeZoom(doc.resolution)); }, off: !doc?.resolution },
       { ...tl(msg`Flip Horizontal`, flipped), run: () => { setMenu(null); viewer.current?.toggleFlip(); }, off: !has },
+      { ...tl(msg`Pattern Preview`, c.patternPreview), run: () => { setMenu(null); c.togglePatternPreview(); }, off: !has },
       {
         ...tl(msg`Screen Mode`), keys: '›', run: () => {},
         sub: SCREEN_MODES.map(m => ({ ...tl(SCREEN_MODE_LABEL[m], c.screenMode === m), run: () => { setMenu(null); c.setScreenMode(m); } })),
@@ -640,6 +702,7 @@ export function buildMenus(c: MenuCtx) {
         [msg`Shapes`, showShapes, () => setShowShapes(v => !v)],
         [msg`Styles`, showStyles, () => setShowStyles(v => !v)],
         [msg`Swatches`, frame.tabs && dockTab === 'swatches', () => showDockTab('swatches')],
+        [msg`Timeline`, showTimeline, () => setShowTimeline(v => !v)],
         [msg`Tool Presets`, showToolPresets, () => setShowToolPresets(v => !v)],
       ], true),
       ...windowPanels([[msg`Options`, frame.options, () => toggleFrame('options')], [msg`Tools`, frame.tools, () => toggleFrame('tools')]]),
@@ -656,5 +719,5 @@ export function buildMenus(c: MenuCtx) {
       { ...tl(msg`System Info…`), run: () => { setMenu(null); c.systemInfoDialog.current?.showModal(); } },
     ],
   };
-  return menus;
+  return withKeymap(menus, keyboardState());
 }

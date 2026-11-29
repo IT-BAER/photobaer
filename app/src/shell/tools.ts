@@ -538,11 +538,11 @@ export function cycleTool(slot: Slot, current: string): string {
 
 // A letter key selects the slot's last-used tool; Shift+letter cycles within the slot from the
 // currently active tool if it belongs there, else from the slot's last-used tool. Returns null for
-// keys that map to no slot.
-export function keyToTool(key: string, shift: boolean, active: string, lastUsed: Record<string, string>): string | null {
+// keys that map to no slot. With Use Shift Key for Tool Switch off (`useShift` false) the letter alone cycles too.
+export function keyToTool(key: string, shift: boolean, active: string, lastUsed: Record<string, string>, useShift = true): string | null {
   const slot = slotForKey(key);
   if (!slot) return null;
-  if (!shift) return lastUsed[slot.id] ?? slot.tools[0];
+  if (!shift && (useShift || !slot.tools.includes(active))) return lastUsed[slot.id] ?? slot.tools[0];
   const from = slot.tools.includes(active) ? active : lastUsed[slot.id] ?? slot.tools[0];
   return cycleTool(slot, from);
 }

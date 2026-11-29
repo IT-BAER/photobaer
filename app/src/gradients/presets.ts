@@ -58,8 +58,13 @@ export class GradientLibrary {
 
   add(gradient: Gradient, name = 'Custom gradient'): GradientPreset {
     const p: GradientPreset = { id: `user.${crypto.randomUUID()}`, name, group: 'Custom', gradient: structuredClone(gradient) };
-    this.#user.push(p);
-    try { this.#store?.setItem(KEY, JSON.stringify(this.#user)); } catch { /* session-only */ }
+    this.setUser([...this.#user, p]);
     return p;
+  }
+
+  user(): GradientPreset[] { return structuredClone(this.#user); }
+  setUser(list: GradientPreset[]) {
+    this.#user = structuredClone(list);
+    try { this.#store?.setItem(KEY, JSON.stringify(this.#user)); } catch { /* session-only */ }
   }
 }

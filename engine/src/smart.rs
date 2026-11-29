@@ -807,6 +807,7 @@ impl Document {
         // A tile-aligned origin keeps the sub-document's tiles on the layer tile grid.
         let (x0, y0) = (r[0].div_euclid(t) * t, r[1].div_euclid(t) * t);
         let (name, clipping) = (nodes[0].name.clone(), nodes[0].clipping && !keep);
+        let background = !keep && nodes[0].background && nodes[0].visible;
         let mut sub = self.clone();
         sub.nodes = nodes;
         (sub.selection, sub.last_selection) = (None, None);
@@ -821,6 +822,10 @@ impl Document {
         let id = self.alloc_node_id();
         let mut node = Node::new(id, &name, Kind::Pixel(tiles));
         node.clipping = clipping;
+        // Merging onto a visible Background (it is opaque, so the result is too) keeps a Background.
+        if background {
+            (node.background, node.locks.transparency, node.locks.position) = (true, true, true);
+        }
         let list = list_mut(&mut self.nodes, &prefix);
         if keep {
             list.insert(idx[idx.len() - 1] + 1, node);

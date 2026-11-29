@@ -637,6 +637,7 @@ pub static ALL: &[Spec] = &[
             num("focalLength", "Focal Length", 1.0, 500.0, 0.1, "mm", 24.0),
             num("cropFactor", "Crop Factor", 0.1, 10.0, 0.01, "", 1.0),
             Param { kind: PKind::Percent, ..num("scale", "Scale", 10.0, 400.0, 1.0, "%", 100.0) },
+            Param { kind: PKind::Constraints, default: Def::Stack, ..num("constraints", "Constraints", 0.0, 0.0, 0.0, "", 0.0) },
         ],
         other::adaptive_wide_angle,
     ),
@@ -658,7 +659,8 @@ pub static ALL: &[Spec] = &[
             num("angle", "Angle", -180.0, 180.0, 0.01, "°", 0.0),
             Param { kind: PKind::Percent, ..num("scale", "Scale", 10.0, 1000.0, 1.0, "%", 100.0) },
             select("edgeMode", "Edge", &["transparency", "edgeExtension", "black", "white"], "transparency"),
-            flag("autoScale", "Auto Scale"),
+            flag("autoScale", "Auto Scale Image"),
+            Param { kind: PKind::Lens, default: Def::Profile, ..num("profile", "Lens Profile", 0.0, 0.0, 0.0, "", 0.0) },
         ],
         other::lens_correction,
     ),
@@ -750,6 +752,7 @@ pub static ALL: &[Spec] = &[
     fx!("stained_glass", "Stained Glass", "texture", [r("cellSize", "Cell Size", 2.0, 50.0, 8.0), r("borderThickness", "Border Thickness", 1.0, 20.0, 4.0), r("lightIntensity", "Light Intensity", 0.0, 10.0, 3.0)]),
     fx!("texturizer", "Texturizer", "texture", [TEX, SCALING, RELIEF, LIGHT, flag("invertTexture", "Invert")]),
     // Its own dialog (Filter > Liquify...); `reach` is the longest mesh offset, so a smart filter reads far enough.
+    // `face` (optional) keeps Face-Aware Liquify's faces and sliders for re-editing; the mesh already holds them.
     Spec {
         reach: liquify_reach,
         preview: false,
@@ -760,6 +763,7 @@ pub static ALL: &[Spec] = &[
         &[
             Param { kind: PKind::Blob, ..num("mesh", "Mesh", 0.0, 0.0, 0.0, "", 0.0) },
             int("reach", "Reach", 0.0, 65535.0, 0.0),
+            Param { kind: PKind::Faces, default: Def::Absent, ..num("face", "Face", 0.0, 0.0, 0.0, "", 0.0) },
         ],
         crate::liquify::apply,
     )

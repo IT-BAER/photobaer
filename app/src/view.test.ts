@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { docToScreen, screenToDoc, zoomAt, panBy, fit, levelFor, visibleTiles, clipMatrix, invalidateEntries, visibleRect, tweenView, edgeScroll, printSizeZoom, type View } from './view.ts';
+import { docToScreen, screenToDoc, zoomAt, panBy, fit, levelFor, visibleTiles, clipMatrix, invalidateEntries, visibleRect, tweenView, edgeScroll, printSizeZoom, patternCopies, type View } from './view.ts';
 
 const near = (a: number, b: number, eps = 1e-6) => assert.ok(Math.abs(a - b) < eps, `${a} != ${b}`);
 const W = 800, H = 600;
@@ -185,4 +185,69 @@ test('printSizeZoom shows one document inch as one CSS inch', () => {
   near(printSizeZoom(96), 1);
   near(printSizeZoom(300), 0.32);
   near(printSizeZoom(72), 4 / 3);
+});
+
+test('pixel aspect correction stretches document x on screen and still inverts under rotation and flip', () => {
+  for (const flip of [false, true]) {
+    const v: View = { zoom: 0.37, rot: 0.9, cx: 1234, cy: 567, flip, par: 1.46 };
+    const [dx, dy] = screenToDoc(v, 100, 50, W, H);
+    const [sx, sy] = docToScreen(v, dx, dy, W, H);
+    near(sx, 100); near(sy, 50);
+  }
+  const flat: View = { zoom: 2, rot: 0, cx: 100, cy: 100, par: 2 };
+  const [px, py] = docToScreen(flat, 110, 105, W, H);
+  near(px, W / 2 + 40); near(py, H / 2 + 10);
+  // Rotated a quarter turn, the stretch stays on the document's x axis, now vertical on screen.
+  const [qx, qy] = docToScreen({ ...flat, rot: Math.PI / 2 }, 110, 100, W, H);
+  near(qx, W / 2); near(qy, H / 2 + 40);
+  near(docToScreen({ ...flat, flip: true }, 110, 100, W, H)[0], W / 2 - 40);
+});
+
+test('zoomAt, tweenView and panBy keep the anchor and the pixel aspect', () => {
+  const v: View = { zoom: 0.5, rot: 0.3, cx: 400, cy: 300, flip: true, par: 0.91 };
+  const before = screenToDoc(v, 700, 100, W, H);
+  const z = zoomAt(v, 4, 700, 100, W, H);
+  assert.equal(z.par, 0.91);
+  const after = screenToDoc(z, 700, 100, W, H);
+  near(after[0], before[0]); near(after[1], before[1]);
+  const m = tweenView(v, z, 0.5, 700, 100, W, H);
+  assert.equal(m.par, 0.91);
+  const mid = screenToDoc(m, 700, 100, W, H);
+  near(mid[0], before[0]); near(mid[1], before[1]);
+  const s = docToScreen(panBy(v, 30, -10), before[0], before[1], W, H);
+  near(s[0], 730); near(s[1], 90);
+});
+
+test('clipMatrix agrees with docToScreen under pixel aspect correction, rotation and flip', () => {
+  const v: View = { zoom: 0.8, rot: 0.4, cx: 200, cy: 100, flip: true, par: 1.33 };
+  const m = clipMatrix(v, W, H);
+  for (const [x, y] of [[0, 0], [37, 210], [400, -50]]) {
+    const [sx, sy] = docToScreen(v, x, y, W, H);
+    near(m[0] * x + m[1] * y + m[2], sx / W * 2 - 1); near(m[3] * x + m[4] * y + m[5], 1 - sy / H * 2);
+  }
+});
+
+test('fit makes room for the corrected width', () => {
+  const f = fit(1000, 500, 1000, 1000, 2);
+  near(f.zoom, 0.95 * 0.5); near(f.cx, 500); near(f.cy, 250);
+});
+
+test('patternCopies lists the copies around the document that meet the viewport, the document first', () => {
+  // A 100 x 100 document at 1:1 in a 500 x 300 viewport: 5 x 3 copies, offsets -2..2 and -1..1.
+  const v: View = { zoom: 1, rot: 0, cx: 50, cy: 50 };
+  const c = patternCopies(v, 500, 300, 100, 100);
+  assert.deepEqual(c[0], [0, 0]);
+  assert.equal(c.length, 15);
+  assert.deepEqual([Math.min(...c.map(k => k[0])), Math.max(...c.map(k => k[0])), Math.min(...c.map(k => k[1])), Math.max(...c.map(k => k[1]))], [-2, 2, -1, 1]);
+  // Zoomed in on the document alone: no copies.
+  assert.deepEqual(patternCopies({ zoom: 10, rot: 0, cx: 50, cy: 50 }, 500, 300, 100, 100), [[0, 0]]);
+  // Pixel aspect correction 2 halves how many copies fit across.
+  assert.equal(patternCopies({ ...v, par: 2 }, 500, 300, 100, 100).length, 9);
+  // Rotated 45 degrees: corner copies outside the rotated viewport are skipped.
+  const r = patternCopies({ zoom: 1, rot: Math.PI / 4, cx: 50, cy: 50 }, 300, 300, 100, 100);
+  assert.ok(r.length > 9 && r.length < 25 && !r.some(([x, y]) => Math.abs(x) === 2 && Math.abs(y) === 2), String(r));
+  // Far zoomed out, the count is capped and stays centered.
+  const many = patternCopies({ zoom: 1 / 256, rot: 0, cx: 5, cy: 5 }, 2000, 2000, 10, 10, 100);
+  assert.equal(many.length, 100);
+  assert.deepEqual(many[0], [0, 0]);
 });

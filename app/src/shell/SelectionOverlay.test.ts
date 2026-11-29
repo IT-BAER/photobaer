@@ -167,3 +167,25 @@ test('the brush outline stays solid while marching ants are shown', () => {
     g.requestAnimationFrame = saved;
   }
 });
+
+test('with pixel aspect correction the round brush outline is an ellipse along the document x axis', () => {
+  const g = globalThis as { requestAnimationFrame?: unknown };
+  const saved = g.requestAnimationFrame;
+  g.requestAnimationFrame = () => 0;
+  const ellipses: number[][] = [];
+  const ctx = new Proxy({}, {
+    get: (t, k) => k === 'ellipse' ? (...a: number[]) => { ellipses.push(a); } : k in t ? (t as Record<string | symbol, unknown>)[k] : () => {},
+    set: (t, k, v) => { (t as Record<string | symbol, unknown>)[k] = v; return true; },
+  });
+  const o = new SelectionOverlay({ width: 0, height: 0, getContext: () => ctx } as unknown as HTMLCanvasElement);
+  try {
+    o.setCursor({ x: 50, y: 50, sizeDoc: 20, shape: 'round', crosshair: false });
+    o.draw({ zoom: 1, rot: Math.PI / 2, cx: 50, cy: 50, par: 2 }, 100, 100, 1);
+    const [sx, sy, rx, ry, angle] = ellipses.at(-1)!;
+    assert.deepEqual([sx, sy, rx, ry], [50, 50, 20, 10]);
+    assert.ok(Math.abs(angle - Math.PI / 2) < 1e-9, String(angle));
+  } finally {
+    o.setCursor(null);
+    g.requestAnimationFrame = saved;
+  }
+});

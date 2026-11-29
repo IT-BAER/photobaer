@@ -1,5 +1,6 @@
 import type { Dispatch, RefObject, SetStateAction } from 'react';
 import { client } from '../client.ts';
+import { backgroundRgb } from '../filters/schema.ts';
 import type { Active } from '../LayersPanel.tsx';
 import { nodeById } from '../layers.ts';
 import type { PerfProbe } from '../render/perf.ts';
@@ -300,7 +301,7 @@ export function transformSession(c: TransformCtx) {
     if (kind === 'layer' && n.locks.position) { setError(`${n.name} is locked and can't be moved.`); return; }
     let r;
     try {
-      r = await client.call('transformBegin', a.id, kind, selection ? 'Transform Selection' : mode === 'warp' ? 'Warp' : 'Free Transform', 2048, mode === 'warp');
+      r = await client.call('transformBegin', a.id, kind, selection ? 'Transform Selection' : mode === 'warp' ? 'Warp' : 'Free Transform', 2048, mode === 'warp', backgroundRgb());
     } catch (err) {
       setError((err as Error).message);
       return;

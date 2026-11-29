@@ -50,6 +50,11 @@ msgstr "{0, plural, other {# 个文件}}"
 msgid "{0, plural, one {# Layer} other {# Layers}}"
 msgstr "{0, plural, other {# 个图层}}"
 
+#. placeholder {0}: r.added
+#: app/src/PresetManagerDialog.tsx
+msgid "{0, plural, one {# preset} other {# presets}}"
+msgstr "{0, plural, other {# 个预设}}"
+
 #. placeholder {0}: a.slices.length
 #: app/src/app/measureTools.tsx
 msgid "{0, plural, one {# slice} other {# slices}}"
@@ -59,6 +64,11 @@ msgstr "{0, plural, other {# 个切片}}"
 #: app/src/shell/BrushPanels.tsx
 msgid "{0, plural, one {Loaded # brush from {fromName}.} other {Loaded # brushes from {fromName}.}}"
 msgstr "{0, plural, other {已从 {fromName} 载入 # 个画笔。}}"
+
+#. placeholder {0}: links.length
+#: app/src/App.tsx
+msgid "{0, plural, one {Packaged {file} with # linked file in Links.} other {Packaged {file} with # linked files in Links.}}"
+msgstr "{0, plural, other {已打包 {file}，其中包含链接中的 # 个链接文件。}}"
 
 #. placeholder {0}: picked.size
 #: app/src/PdfDialog.tsx
@@ -105,17 +115,21 @@ msgstr "{count, plural, other {已导入 # 个图案}}"
 msgid "{count, plural, one {# replacement made.} other {# replacements made.}}"
 msgstr "{count, plural, other {已替换 # 处。}}"
 
+#: app/src/PresetManagerDialog.tsx
+msgid "{count, plural, one {Delete # preset?} other {Delete # presets?}}"
+msgstr "{count, plural, other {删除 # 个预设？}}"
+
 #: app/src/i18n/errors.ts
 msgid "{count} alpha and spot channels beyond Photoshop's {limit}-channel limit were not saved"
 msgstr "超出 Photoshop {limit} 通道上限的 {count} 个 Alpha 通道和专色通道未保存"
 
+#: app/src/TimelinePanel.tsx
+msgid "{count} Times"
+msgstr "{count} 次"
+
 #: app/src/i18n/history.ts
 msgid "{depth} Bits/Channel"
 msgstr "{depth} 位/通道"
-
-#: app/src/App.tsx
-msgid "{embedded, plural, one {Packaged {file} with # linked file embedded.} other {Packaged {file} with # linked files embedded.}}"
-msgstr "{embedded, plural, other {已打包 {file}，嵌入了 # 个链接文件。}}"
 
 #: app/src/GlyphsPanel.tsx
 msgid "{fam} could not be loaded; the fallback face is shown."
@@ -137,9 +151,45 @@ msgstr "{feature} 使用在本机运行的人脸模型，图像不会上传。"
 msgid "{feature} uses a segmentation model that runs on this computer; your images are not uploaded."
 msgstr "{feature} 使用在本机运行的分割模型，图像不会上传。"
 
+#: app/src/filters/LensTools.tsx
+msgid "{file} is not a lensfun lens profile file."
+msgstr "{file} 不是 lensfun 镜头配置文件。"
+
+#: app/src/PresetManagerDialog.tsx
+msgid "{fileName} holds none of the selected preset types."
+msgstr "{fileName} 不包含所选的任何预设类型。"
+
+#: app/src/shell/CustomizeToolbarDialog.tsx
+msgid "{fileName} is not a toolbar preset."
+msgstr "{fileName} 不是工具栏预设。"
+
 #: app/src/ai/ModelDialog.tsx
 msgid "{got} of {size} MB"
 msgstr "{got} / {size} MB"
+
+#: app/src/app/presetManager.ts
+msgid "{key} has the wrong length."
+msgstr "{key} 的长度不正确。"
+
+#: app/src/app/presetManager.ts
+msgid "{key} has the wrong type."
+msgstr "{key} 的类型不正确。"
+
+#: app/src/app/presetManager.ts
+msgid "{key} must be an object."
+msgstr "{key} 必须是对象。"
+
+#: app/src/shell/KeyboardDialog.tsx
+msgid "{keys} is already in use and will be removed from {command} if accepted."
+msgstr "{keys} 已被使用，接受后将从 {command} 中移除。"
+
+#: app/src/shell/KeyboardDialog.tsx
+msgid "{keys} is reserved by the browser or the system and can't be assigned."
+msgstr "{keys} 已被浏览器或系统保留，无法指定。"
+
+#: app/src/shell/KeyboardDialog.tsx
+msgid "{keys} is used by a fixed photobaer key and can't be assigned."
+msgstr "{keys} 已被 photobaer 的固定按键占用，无法指定。"
 
 #: app/src/ActionDialogs.tsx
 msgid "{keyText} is used by the action “{other}”. OK moves it to this action."
@@ -203,6 +253,10 @@ msgstr "{label}值"
 msgid "{label} width"
 msgstr "{label}宽度"
 
+#: app/src/app/presetManager.ts
+msgid "{label}: {reason}"
+msgstr "{label}：{reason}"
+
 #: app/src/LevelsCurvesBody.tsx
 msgid "{label}: available in the Properties panel"
 msgstr "{label}：可在“属性”面板中使用"
@@ -210,6 +264,10 @@ msgstr "{label}：可在“属性”面板中使用"
 #: app/src/LevelsCurvesBody.tsx
 msgid "{label}: click the image to set it"
 msgstr "{label}：单击图像进行设置"
+
+#: app/src/app/presetManager.ts
+msgid "{label}: the library is not available."
+msgstr "{label}：库不可用。"
 
 #: app/src/ChannelsPanel.tsx
 msgid "{maskName} Mask"
@@ -249,6 +307,10 @@ msgstr "{name} ({bits}bpc)"
 #: app/src/ShapesPanel.tsx
 msgid "{name} armed. Drag on the canvas to draw it."
 msgstr "已准备好 {name}。在画布上拖动以绘制。"
+
+#: app/src/shell/KeyboardDialog.tsx
+msgid "{name} copy"
+msgstr "{name} 副本"
 
 #: app/src/filters/GalleryStack.tsx
 msgid "{name} enabled"
@@ -303,6 +365,10 @@ msgstr "{name}：{summary}"
 msgid "{name}: {summary}; {extra}"
 msgstr "{name}：{summary}；{extra}"
 
+#: app/src/RawDialog.tsx
+msgid "{name}: {w} x {h} px, 16 bits/channel"
+msgstr "{name}：{w} x {h} px，16 位/通道"
+
 #: app/src/app/toolPresets.ts
 msgid "{option} has an unsupported choice."
 msgstr "{option} 包含不受支持的选项。"
@@ -343,6 +409,10 @@ msgstr "{px} px = {logical} {units}"
 msgid "{samplerCount} of {MAX_SAMPLERS}"
 msgstr "{samplerCount} / {MAX_SAMPLERS}"
 
+#: app/src/TimelinePanel.tsx
+msgid "{seconds} sec."
+msgstr "{seconds} 秒"
+
 #: app/src/ExportDialogs.tsx
 msgid "{size1} · {dims} · {pct}% of the uncompressed image"
 msgstr "{size1} · {dims} · 未压缩图像的 {pct}%"
@@ -367,6 +437,10 @@ msgstr "{toolName}：拖动以使用，按空格键平移，滚动滚轮缩放"
 msgid "{type} export is not supported by this browser"
 msgstr "此浏览器不支持 {type} 导出"
 
+#: app/src/shell/PreferencesDialog.tsx
+msgid "{used} MB of {limit} MB"
+msgstr "{used} MB / {limit} MB"
+
 #: app/src/ShapesPanel.tsx
 msgid "{w, plural, one {# warning} other {# warnings}}"
 msgstr "{w, plural, other {# 个警告}}"
@@ -390,6 +464,10 @@ msgstr "{w} x {h} {unit} @ {ppi} ppi"
 #: app/src/NewDocumentDialog.tsx
 msgid "1 bit"
 msgstr "1 位"
+
+#: app/src/BatchDialog.tsx
+msgid "1 Digit Serial Number"
+msgstr "1 位序列号"
 
 #: app/src/i18n/choices.ts
 msgid "1:1"
@@ -416,6 +494,10 @@ msgstr "11 x 11 平均"
 msgid "16 bit"
 msgstr "16 位"
 
+#: app/src/app/Dialogs.tsx
+msgid "16 Bit"
+msgstr "16 位"
+
 #: app/src/i18n/choices.ts
 msgid "16:9"
 msgstr "16:9"
@@ -423,6 +505,10 @@ msgstr "16:9"
 #: app/src/app/menus.ts
 msgid "180°"
 msgstr "180 度"
+
+#: app/src/BatchDialog.tsx
+msgid "2 Digit Serial Number"
+msgstr "2 位序列号"
 
 #: app/src/app/menus.ts
 msgid "2-up"
@@ -448,6 +534,14 @@ msgstr "200%"
 msgid "3 by 3 Average"
 msgstr "3 x 3 平均"
 
+#: app/src/BatchDialog.tsx
+msgid "3 Digit Serial Number"
+msgstr "3 位序列号"
+
+#: app/src/TimelinePanel.tsx
+msgid "3 Times"
+msgstr "3 次"
+
 #: app/src/app/menus.ts
 msgid "3-up"
 msgstr "三联"
@@ -460,6 +554,14 @@ msgstr "31 x 31 平均"
 msgid "32 bit"
 msgstr "32 位"
 
+#: app/src/app/Dialogs.tsx
+msgid "32 Bit"
+msgstr "32 位"
+
+#: app/src/App.tsx
+msgid "32-bit images do not offer these layers' blend modes, so they were set to Normal: {names}"
+msgstr "32 位图像不提供以下图层的混合模式，已将其设置为正常：{names}"
+
 #: app/src/ColorDialog.tsx
 msgid "32-bit Preview Options"
 msgstr "32 位预览选项"
@@ -467,6 +569,10 @@ msgstr "32 位预览选项"
 #: app/src/app/menus.ts
 msgid "32-bit Preview Options…"
 msgstr "32 位预览选项…"
+
+#: app/src/BatchDialog.tsx
+msgid "4 Digit Serial Number"
+msgstr "4 位序列号"
 
 #: app/src/app/menus.ts
 msgid "4-up"
@@ -510,6 +616,10 @@ msgstr "六联"
 msgid "8 bit"
 msgstr "8 位"
 
+#: app/src/app/Dialogs.tsx
+msgid "8 Bit"
+msgstr "8 位"
+
 #: app/src/app/menus.ts
 #: app/src/i18n/history.ts
 msgid "90° Clockwise"
@@ -519,6 +629,22 @@ msgstr "顺时针 90 度"
 #: app/src/i18n/history.ts
 msgid "90° Counter Clockwise"
 msgstr "逆时针 90 度"
+
+#: app/src/app/presetManager.ts
+msgid "A brush preset is invalid."
+msgstr "画笔预设无效。"
+
+#: app/src/app/presetManager.ts
+msgid "A brush tip image is invalid."
+msgstr "画笔笔尖图像无效。"
+
+#: app/src/app/presetManager.ts
+msgid "A brush tip is invalid."
+msgstr "画笔笔尖无效。"
+
+#: app/src/app/presetManager.ts
+msgid "A custom shape is invalid."
+msgstr "自定形状无效。"
 
 #: app/src/VariablesDialogs.tsx
 msgid "A data set named \"{name}\" already exists."
@@ -531,6 +657,54 @@ msgstr "数据组需要名称。"
 #: app/src/app/measureTools.tsx
 msgid "A document can have at most {MAX_SAMPLERS} color samplers."
 msgstr "一个文档最多可以有 {MAX_SAMPLERS} 个颜色取样器。"
+
+#: app/src/app/presetManager.ts
+msgid "A gradient color stop is invalid."
+msgstr "渐变的颜色色标无效。"
+
+#: app/src/app/presetManager.ts
+msgid "A gradient is invalid."
+msgstr "渐变无效。"
+
+#: app/src/app/presetManager.ts
+msgid "A gradient opacity stop is invalid."
+msgstr "渐变的不透明度色标无效。"
+
+#: app/src/app/presetManager.ts
+msgid "A pattern is invalid."
+msgstr "图案无效。"
+
+#: app/src/app/presetManager.ts
+msgid "A preset name cannot be empty."
+msgstr "预设名称不能为空。"
+
+#: app/src/app/presetManager.ts
+msgid "A preset name must be {max} characters or fewer."
+msgstr "预设名称不能超过 {max} 个字符。"
+
+#: app/src/shell/KeyboardDialog.tsx
+msgid "A set named {name} already exists."
+msgstr "名为“{name}”的组已存在。"
+
+#: app/src/app/presetManager.ts
+msgid "A shape path is invalid."
+msgstr "形状路径无效。"
+
+#: app/src/app/presetManager.ts
+msgid "A style effect is invalid."
+msgstr "样式效果无效。"
+
+#: app/src/app/presetManager.ts
+msgid "A style is invalid."
+msgstr "样式无效。"
+
+#: app/src/app/presetManager.ts
+msgid "A swatch is invalid."
+msgstr "色板无效。"
+
+#: app/src/app/presetManager.ts
+msgid "A texture reference is invalid."
+msgstr "纹理引用无效。"
 
 #: app/src/app/toolPresets.ts
 msgid "A tool preset named \"{name}\" already exists."
@@ -555,6 +729,10 @@ msgstr "绝对比色"
 #: app/src/filters/labels.ts
 msgid "Accented Edges"
 msgstr "强化的边缘"
+
+#: app/src/shell/KeyboardDialog.tsx
+msgid "Accept"
+msgstr "接受"
 
 #: app/src/BatchDialog.tsx
 #: app/src/ScriptDialogs.tsx
@@ -591,6 +769,10 @@ msgstr "动作"
 msgid "Actual Size"
 msgstr "实际大小"
 
+#: app/src/ExportDialogs.tsx
+msgid "Adaptive"
+msgstr "可感知"
+
 #: app/src/filters/labels.ts
 msgid "Adaptive Wide Angle"
 msgstr "自适应广角"
@@ -599,6 +781,7 @@ msgstr "自适应广角"
 msgid "Adaptive Wide Angle…"
 msgstr "自适应广角…"
 
+#: app/src/CheckSpellingDialog.tsx
 #: app/src/filters/LiquifyDialog.tsx
 #: app/src/filters/RenderEditors.tsx
 #: app/src/i18n/choices.ts
@@ -655,9 +838,17 @@ msgstr "添加杂色"
 msgid "Add opacity stop"
 msgstr "添加不透明度色标"
 
+#: app/src/ScriptDialogs.tsx
+msgid "Add Open Files"
+msgstr "添加打开的文件"
+
 #: app/src/i18n/history.ts
 msgid "Add Path Component"
 msgstr "添加路径组件"
+
+#: app/src/shell/KeyboardDialog.tsx
+msgid "Add Shortcut"
+msgstr "添加快捷键"
 
 #: app/src/ExportDialogs.tsx
 msgid "Add Size"
@@ -898,6 +1089,10 @@ msgid "An AI agent controls this tab. Click to disconnect."
 msgstr "AI 代理正在控制此标签页。单击以断开连接。"
 
 #: app/src/i18n/errors.ts
+msgid "An animation needs at least one frame."
+msgstr "动画至少需要一帧。"
+
+#: app/src/i18n/errors.ts
 msgid "An ICO image is at most 256 x 256 pixels."
 msgstr "ICO 图像最大为 256 x 256 像素。"
 
@@ -910,6 +1105,10 @@ msgstr "分析"
 #: app/src/SelectAndMaskDialog.tsx
 msgid "Analyzing…"
 msgstr "正在分析…"
+
+#: app/src/app/pixelAspect.ts
+msgid "Anamorphic 2:1 (2)"
+msgstr "变形 2:1 (2)"
 
 #: app/src/app/Dialogs.tsx
 msgid "Anchor"
@@ -1010,9 +1209,18 @@ msgid "Aperture priority"
 msgstr "光圈优先"
 
 #: app/src/PropertiesPanel.tsx
+#: app/src/shell/PreferencesDialog.tsx
 #: app/src/shell/tools.ts
 msgid "Appearance"
 msgstr "外观"
+
+#: app/src/shell/KeyboardDialog.tsx
+msgid "Application Menu Command"
+msgstr "应用程序菜单命令"
+
+#: app/src/shell/KeyboardDialog.tsx
+msgid "Application Menus"
+msgstr "应用程序菜单"
 
 #: app/src/App.tsx
 #: app/src/FileDialogs.tsx
@@ -1258,6 +1466,10 @@ msgstr "指定配置文件…"
 msgid "Assign working {askSpace}: {askWorking}"
 msgstr "指定工作{askSpace}：{askWorking}"
 
+#: app/src/shell/PreferencesDialog.tsx
+msgid "at least {gb} GB"
+msgstr "至少 {gb} GB"
+
 #: app/src/i18n/errors.ts
 msgid "At most 1000 replacement images can be loaded."
 msgstr "最多只能加载 1000 张替换图像。"
@@ -1308,6 +1520,10 @@ msgstr "自动颜色校正选项"
 msgid "Auto Contrast"
 msgstr "自动对比度"
 
+#: app/src/filters/LensTools.tsx
+msgid "Auto Correction"
+msgstr "自动校正"
+
 #: app/src/shell/tools.ts
 msgid "Auto erase"
 msgstr "自动抹除"
@@ -1317,8 +1533,8 @@ msgid "Auto Hide"
 msgstr "自动隐藏"
 
 #: app/src/filters/labels.ts
-msgid "Auto Scale"
-msgstr "自动缩放"
+msgid "Auto Scale Image"
+msgstr "自动缩放图像"
 
 #: app/src/app/Dialogs.tsx
 #: app/src/app/menus.ts
@@ -1447,6 +1663,14 @@ msgstr "背景内容"
 msgid "Background Eraser"
 msgstr "背景橡皮擦"
 
+#: app/src/app/menus.ts
+msgid "Background from Layer"
+msgstr "图层转为背景"
+
+#: app/src/i18n/history.ts
+msgid "Background From Layer"
+msgstr "图层转为背景"
+
 #: app/src/filters/labels.ts
 msgid "Background Level"
 msgstr "背景级别"
@@ -1550,21 +1774,29 @@ msgstr "PSD 不存储斜面的纹理深度"
 
 #: app/src/app/Dialogs.tsx
 #: app/src/ExportDialogs.tsx
+#: app/src/shell/PreferencesDialog.tsx
 msgid "Bicubic"
 msgstr "两次立方"
 
+#: app/src/shell/PreferencesDialog.tsx
+msgid "Bicubic Automatic"
+msgstr "两次立方（自动）"
+
 #: app/src/app/Dialogs.tsx
 #: app/src/ExportDialogs.tsx
+#: app/src/shell/PreferencesDialog.tsx
 msgid "Bicubic Sharper"
 msgstr "两次立方（较锐利）"
 
 #: app/src/app/Dialogs.tsx
 #: app/src/ExportDialogs.tsx
+#: app/src/shell/PreferencesDialog.tsx
 msgid "Bicubic Smoother"
 msgstr "两次立方（较平滑）"
 
 #: app/src/app/Dialogs.tsx
 #: app/src/ExportDialogs.tsx
+#: app/src/shell/PreferencesDialog.tsx
 msgid "Bilinear"
 msgstr "两次线性"
 
@@ -1659,6 +1891,7 @@ msgid "Black point"
 msgstr "黑场"
 
 #: app/src/ColorDialog.tsx
+#: app/src/FileDialogs.tsx
 msgid "Black Point Compensation"
 msgstr "使用黑场补偿"
 
@@ -1706,6 +1939,10 @@ msgstr "出血框"
 msgid "Blend Clipped Layers as Group"
 msgstr "将剪贴图层混合成组"
 
+#: app/src/ColorDialog.tsx
+msgid "Blend gamma"
+msgstr "混合灰度系数"
+
 #: app/src/LayerStyleDialog.tsx
 msgid "Blend If"
 msgstr "混合颜色带"
@@ -1730,6 +1967,10 @@ msgstr "混合模式"
 #: app/src/LayerStyleDialog.tsx
 msgid "Blend Mode"
 msgstr "混合模式"
+
+#: app/src/ColorDialog.tsx
+msgid "Blend RGB Colors Using Gamma:"
+msgstr "用灰度系数混合 RGB 颜色："
 
 #: app/src/ImageCalcDialog.tsx
 msgid "Blending"
@@ -1773,6 +2014,7 @@ msgstr "块"
 #: app/src/InspectionPanels.tsx
 #: app/src/LayerStyleDialog.tsx
 #: app/src/levelsCurves.ts
+#: app/src/shell/KeyboardDialog.tsx
 msgid "Blue"
 msgstr "蓝"
 
@@ -2001,6 +2243,7 @@ msgstr "置为顶层"
 msgid "Bristle Detail"
 msgstr "硬毛刷细节"
 
+#: app/src/app/Dialogs.tsx
 #: app/src/app/menus.ts
 #: app/src/ScriptDialogs.tsx
 msgid "Browse…"
@@ -2131,6 +2374,7 @@ msgstr "画笔视图"
 
 #: app/src/App.tsx
 #: app/src/app/menus.ts
+#: app/src/app/presetManager.ts
 #: app/src/shell/BrushPanels.tsx
 msgid "Brushes"
 msgstr "画笔"
@@ -2139,6 +2383,10 @@ msgstr "画笔"
 #: app/src/shell/BrushPanels.tsx
 msgid "Build-up"
 msgstr "建立"
+
+#: app/src/app/presetManager.ts
+msgid "Built-in presets cannot be renamed or deleted."
+msgstr "内置预设无法重命名或删除。"
 
 #: app/src/shell/TransformBar.tsx
 #: app/src/TypePanels.tsx
@@ -2163,6 +2411,10 @@ msgstr "平头"
 msgid "Button mode"
 msgstr "按钮模式"
 
+#: app/src/App.tsx
+msgid "Calculating statistics…"
+msgstr "正在计算统计数据…"
+
 #: app/src/i18n/history.ts
 #: app/src/ImageCalcDialog.tsx
 msgid "Calculations"
@@ -2179,6 +2431,10 @@ msgstr "计算…"
 #: app/src/FileDialogs.tsx
 msgid "Camera Data"
 msgstr "相机数据"
+
+#: app/src/RawDialog.tsx
+msgid "Camera Raw"
+msgstr "Camera Raw"
 
 #: app/src/filters/labels.ts
 msgid "Camera Raw Filter"
@@ -2208,11 +2464,15 @@ msgstr "Camera Raw 滤镜…"
 #: app/src/MissingFonts.tsx
 #: app/src/ModeDialog.tsx
 #: app/src/PdfDialog.tsx
+#: app/src/RawDialog.tsx
 #: app/src/ScriptDialogs.tsx
 #: app/src/SelectAndMaskDialog.tsx
 #: app/src/shell/ColorPicker.tsx
+#: app/src/shell/CustomizeToolbarDialog.tsx
 #: app/src/shell/DeformSession.tsx
 #: app/src/shell/GradientEditor.tsx
+#: app/src/shell/KeyboardDialog.tsx
+#: app/src/shell/PreferencesDialog.tsx
 #: app/src/shell/TransformBar.tsx
 #: app/src/SvgDialog.tsx
 #: app/src/TypePanels.tsx
@@ -2337,14 +2597,25 @@ msgstr "粉笔和炭笔"
 msgid "Chalk Area"
 msgstr "粉笔区"
 
+#: app/src/CheckSpellingDialog.tsx
 #: app/src/FindReplaceDialog.tsx
 msgid "Change"
 msgstr "更改"
 
+#: app/src/CheckSpellingDialog.tsx
 #: app/src/FindReplaceDialog.tsx
 msgid "Change All"
 msgstr "全部更改"
 
+#: app/src/i18n/history.ts
+msgid "Change Frame Delay"
+msgstr "更改帧延迟"
+
+#: app/src/i18n/history.ts
+msgid "Change Looping"
+msgstr "更改循环"
+
+#: app/src/CheckSpellingDialog.tsx
 #: app/src/FindReplaceDialog.tsx
 msgid "Change To:"
 msgstr "更改为："
@@ -2445,6 +2716,19 @@ msgstr "炭笔区"
 msgid "Charcoal Thickness"
 msgstr "炭笔粗细"
 
+#: app/src/CheckSpellingDialog.tsx
+msgid "Check All Layers"
+msgstr "检查所有图层"
+
+#: app/src/CheckSpellingDialog.tsx
+#: app/src/i18n/history.ts
+msgid "Check Spelling"
+msgstr "拼写检查"
+
+#: app/src/app/menus.ts
+msgid "Check Spelling…"
+msgstr "拼写检查…"
+
 #: app/src/filters/LiquifyDialog.tsx
 msgid "Chin Height"
 msgstr "下巴高度"
@@ -2474,8 +2758,16 @@ msgid "Choose a pattern first."
 msgstr "请先选择图案。"
 
 #: app/src/FileDialogs.tsx
+msgid "Choose a profile"
+msgstr "选择配置文件"
+
+#: app/src/FileDialogs.tsx
 msgid "Choose a template"
 msgstr "选择模板"
+
+#: app/src/CheckSpellingDialog.tsx
+msgid "Choose an .aff file and a .dic file together."
+msgstr "请同时选择一个 .aff 文件和一个 .dic 文件。"
 
 #: app/src/ActionDialogs.tsx
 #: app/src/app/actionsStore.ts
@@ -2486,6 +2778,14 @@ msgstr "请为“则”或“否则”选择动作。"
 msgid "Choose at least one file."
 msgstr "请至少选择一个文件。"
 
+#: app/src/ScriptDialogs.tsx
+msgid "Choose Folder…"
+msgstr "选择文件夹…"
+
+#: app/src/ScriptDialogs.tsx
+msgid "Choose Stack Mode"
+msgstr "选择堆栈模式"
+
 #: app/src/BatchDialog.tsx
 #: app/src/ExportDialogs.tsx
 #: app/src/ScriptDialogs.tsx
@@ -2495,6 +2795,10 @@ msgstr "选择…"
 #: app/src/BatchDialog.tsx
 msgid "chosen when the droplet runs"
 msgstr "运行快捷批处理时选择"
+
+#: app/src/filters/LensTools.tsx
+msgid "Chromatic Aberration"
+msgstr "色差"
 
 #: app/src/filters/labels.ts
 msgid "Chrome"
@@ -2592,6 +2896,10 @@ msgstr "清除选区"
 #: app/src/i18n/history.ts
 msgid "Clear Smart Filters"
 msgstr "清除智能滤镜"
+
+#: app/src/shell/CustomizeToolbarDialog.tsx
+msgid "Clear Tools"
+msgstr "清除工具"
 
 #: app/src/app/menus.ts
 msgid "Clearing…"
@@ -2751,6 +3059,10 @@ msgstr "代码采用 <0>AGPL-3.0</0> 许可。"
 msgid "Coding agents such as Claude Code and Codex can open images from your disk in photobaer, run filters and menu commands, look at the result and save it."
 msgstr "Claude Code 和 Codex 等编码代理可以在 photobaer 中打开您磁盘上的图像，运行滤镜和菜单命令，查看结果并存储。"
 
+#: app/src/app/Dialogs.tsx
+msgid "Collage"
+msgstr "拼贴"
+
 #: app/src/LayersPanel.tsx
 msgid "Collapse {name}"
 msgstr "折叠 {name}"
@@ -2769,9 +3081,11 @@ msgstr "正在收集…"
 #: app/src/app/menus.ts
 #: app/src/ChannelsPanel.tsx
 #: app/src/ColorDialog.tsx
+#: app/src/filters/LensTools.tsx
 #: app/src/i18n/choices.ts
 #: app/src/LayerStyleDialog.tsx
 #: app/src/shell/GradientEditor.tsx
+#: app/src/shell/KeyboardDialog.tsx
 #: app/src/shell/tools.ts
 #: app/src/TypePanels.tsx
 msgid "Color"
@@ -2789,6 +3103,10 @@ msgstr "颜色 {i}"
 #: app/src/app/Dialogs.tsx
 msgid "Color Adaptation"
 msgstr "颜色适应"
+
+#: app/src/SelectAndMaskDialog.tsx
+msgid "Color Aware"
+msgstr "颜色识别"
 
 #: app/src/adjustments.ts
 msgid "Color B"
@@ -2840,6 +3158,10 @@ msgstr "颜色 G"
 msgid "Color Halftone"
 msgstr "彩色半调"
 
+#: app/src/FileDialogs.tsx
+msgid "Color Handling"
+msgstr "颜色处理"
+
 #: app/src/adjustments.ts
 msgid "Color Intensity"
 msgstr "颜色强度"
@@ -2848,6 +3170,10 @@ msgstr "颜色强度"
 #: app/src/filters/labels.ts
 msgid "Color Lookup"
 msgstr "颜色查找"
+
+#: app/src/FileDialogs.tsx
+msgid "Color Management"
+msgstr "颜色管理"
 
 #: app/src/app/colorSettings.ts
 msgid "Color management off: document numbers go to the display unchanged. For screen work without an ICC workflow."
@@ -2864,6 +3190,10 @@ msgstr "颜色模式"
 #: app/src/shell/GradientEditor.tsx
 msgid "Color model"
 msgstr "颜色模型"
+
+#: app/src/shell/KeyboardDialog.tsx
+msgid "Color of {item}"
+msgstr "{item} 的颜色"
 
 #: app/src/i18n/history.ts
 #: app/src/layerStyle.ts
@@ -2890,6 +3220,10 @@ msgstr "色彩范围"
 #: app/src/app/menus.ts
 msgid "Color Range…"
 msgstr "色彩范围…"
+
+#: app/src/ExportDialogs.tsx
+msgid "Color Reduction"
+msgstr "颜色减少"
 
 #: app/src/app/helpers.ts
 #: app/src/i18n/history.ts
@@ -2938,6 +3272,14 @@ msgstr "颜色表需要索引颜色文档"
 #: app/src/app/menus.ts
 msgid "Color Table…"
 msgstr "颜色表…"
+
+#: app/src/shell/PreferencesDialog.tsx
+msgid "Color Theme"
+msgstr "颜色主题"
+
+#: app/src/shell/PreferencesDialog.tsx
+msgid "Color Theme:"
+msgstr "颜色主题："
 
 #: app/src/app/helpers.ts
 msgid "Color…"
@@ -2988,7 +3330,12 @@ msgstr "合并形状"
 msgid "Comic Book"
 msgstr "漫画书"
 
+#: app/src/VariablesDialogs.tsx
+msgid "Comma, semicolon or tab separated text; the first row names the variables."
+msgstr "以逗号、分号或制表符分隔的文本；第一行为变量名称。"
+
 #: app/src/HelpDialogs.tsx
+#: app/src/shell/KeyboardDialog.tsx
 msgid "Command"
 msgstr "命令"
 
@@ -3052,6 +3399,14 @@ msgstr "约束比例"
 #: app/src/SvgDialog.tsx
 msgid "Constrain Proportions"
 msgstr "约束比例"
+
+#: app/src/filters/LensTools.tsx
+msgid "Constraint Tool"
+msgstr "约束工具"
+
+#: app/src/filters/labels.ts
+msgid "Constraints"
+msgstr "约束"
 
 #: app/src/filters/labels.ts
 msgid "Conté Crayon"
@@ -3167,6 +3522,10 @@ msgstr "转换"
 #: app/src/ColorDialog.tsx
 msgid "Conversion Options"
 msgstr "转换选项"
+
+#: app/src/ColorDialog.tsx
+msgid "Convert (preserve color appearance)"
+msgstr "转换（保留颜色外观）"
 
 #: app/src/ColorDialog.tsx
 msgid "Convert document's colors to the working space"
@@ -3475,6 +3834,11 @@ msgstr "创建快捷批处理"
 msgid "Create Droplet…"
 msgstr "创建快捷批处理…"
 
+#: app/src/i18n/history.ts
+#: app/src/TimelinePanel.tsx
+msgid "Create Frame Animation"
+msgstr "创建帧动画"
+
 #: app/src/app/menus.ts
 #: app/src/i18n/history.ts
 msgid "Create Layers"
@@ -3623,6 +3987,10 @@ msgstr "当前路径"
 msgid "Current size: {curW} × {curH} px"
 msgstr "当前大小：{curW} × {curH} 像素"
 
+#: app/src/TimelinePanel.tsx
+msgid "Current time"
+msgstr "当前时间"
+
 #: app/src/ToolPresetsPanel.tsx
 msgid "Current tool"
 msgstr "当前工具"
@@ -3676,6 +4044,7 @@ msgstr "曲线"
 #: app/src/ExportDialogs.tsx
 #: app/src/FileDialogs.tsx
 #: app/src/filters/labels.ts
+#: app/src/filters/LensTools.tsx
 #: app/src/levelsCurves.ts
 #: app/src/ModeDialog.tsx
 #: app/src/shell/TransformBar.tsx
@@ -3698,6 +4067,14 @@ msgstr "自定填充颜色"
 msgid "Custom Pattern"
 msgstr "自定图案"
 
+#: app/src/app/Dialogs.tsx
+msgid "Custom Pixel Aspect Ratio"
+msgstr "自定像素长宽比"
+
+#: app/src/app/menus.ts
+msgid "Custom Pixel Aspect Ratio…"
+msgstr "自定像素长宽比…"
+
 #: app/src/ColorDialog.tsx
 msgid "Custom settings."
 msgstr "自定设置。"
@@ -3709,6 +4086,10 @@ msgstr "自定形状"
 #: app/src/ShapesPanel.tsx
 msgid "Custom shape file"
 msgstr "自定形状文件"
+
+#: app/src/app/presetManager.ts
+msgid "Custom Shapes"
+msgstr "自定形状"
 
 #: app/src/ModeDialog.tsx
 msgid "Custom..."
@@ -3722,6 +4103,10 @@ msgstr "自定…"
 #: app/src/ColorDialog.tsx
 msgid "Customize Proof Condition"
 msgstr "自定校样条件"
+
+#: app/src/shell/CustomizeToolbarDialog.tsx
+msgid "Customize Toolbar"
+msgstr "自定义工具栏"
 
 #: app/src/app/menus.ts
 msgid "Cut"
@@ -3777,13 +4162,37 @@ msgstr "青色 Y"
 msgid "Cycle Screen Modes (Shift backward)"
 msgstr "循环切换屏幕模式（Shift 反向）"
 
+#: app/src/app/Dialogs.tsx
+msgid "Cylindrical"
+msgstr "圆柱"
+
 #: app/src/GlyphsPanel.tsx
 msgid "Cyrillic"
 msgstr "西里尔文"
 
+#: app/src/app/pixelAspect.ts
+msgid "D1/DV NTSC (0.91)"
+msgstr "D1/DV NTSC (0.91)"
+
+#: app/src/app/pixelAspect.ts
+msgid "D1/DV NTSC Widescreen (1.21)"
+msgstr "D1/DV NTSC 宽银幕 (1.21)"
+
+#: app/src/app/pixelAspect.ts
+msgid "D1/DV PAL (1.09)"
+msgstr "D1/DV PAL (1.09)"
+
+#: app/src/app/pixelAspect.ts
+msgid "D1/DV PAL Widescreen (1.46)"
+msgstr "D1/DV PAL 宽银幕 (1.46)"
+
 #: app/src/i18n/choices.ts
 msgid "Dab"
 msgstr "轻涂"
+
+#: app/src/shell/PreferencesDialog.tsx
+msgid "Dark"
+msgstr "深色"
 
 #: app/src/filters/labels.ts
 msgid "Dark Intensity"
@@ -3817,6 +4226,10 @@ msgstr "较暗"
 msgid "Darker Color"
 msgstr "深色"
 
+#: app/src/shell/PreferencesDialog.tsx
+msgid "Darkest"
+msgstr "最暗"
+
 #: app/src/filters/labels.ts
 msgid "Darkness"
 msgstr "暗度"
@@ -3832,6 +4245,26 @@ msgstr "数据点"
 #: app/src/VariablesDialogs.tsx
 msgid "Data Set"
 msgstr "数据组"
+
+#: app/src/ExportDialogs.tsx
+msgid "data set name"
+msgstr "数据组名称"
+
+#: app/src/ExportDialogs.tsx
+msgid "Data Set Name"
+msgstr "数据组名称"
+
+#: app/src/ExportDialogs.tsx
+msgid "DATA SET NAME"
+msgstr "数据组名称"
+
+#: app/src/ExportDialogs.tsx
+msgid "Data Set Number (001)"
+msgstr "数据组编号 (001)"
+
+#: app/src/ExportDialogs.tsx
+msgid "Data Set Number (1)"
+msgstr "数据组编号 (1)"
 
 #: app/src/VariablesDialogs.tsx
 msgid "Data Sets"
@@ -3957,12 +4390,14 @@ msgid "Defringe…"
 msgstr "去边…"
 
 #: app/src/ActionsPanel.tsx
+#: app/src/app/Dialogs.tsx
 #: app/src/app/menus.ts
 #: app/src/app/vectorCommands.ts
 #: app/src/FileDialogs.tsx
 #: app/src/filters/GalleryStack.tsx
 #: app/src/filters/RenderEditors.tsx
 #: app/src/NotesPanels.tsx
+#: app/src/PresetManagerDialog.tsx
 #: app/src/ToolPresetsPanel.tsx
 #: app/src/VariablesDialogs.tsx
 #: app/src/WorkspaceDialog.tsx
@@ -4030,6 +4465,10 @@ msgid "Delete Filter Mask"
 msgstr "删除滤镜蒙版"
 
 #: app/src/i18n/history.ts
+msgid "Delete Frame"
+msgstr "删除帧"
+
+#: app/src/i18n/history.ts
 msgid "Delete Guide"
 msgstr "删除参考线"
 
@@ -4084,9 +4523,25 @@ msgstr "删除路径"
 msgid "Delete Path Component"
 msgstr "删除路径组件"
 
+#: app/src/app/Dialogs.tsx
+msgid "Delete Pixel Aspect Ratio"
+msgstr "删除像素长宽比"
+
+#: app/src/app/menus.ts
+msgid "Delete Pixel Aspect Ratio…"
+msgstr "删除像素长宽比…"
+
 #: app/src/filters/VanishingPointDialog.tsx
 msgid "Delete Plane"
 msgstr "删除平面"
+
+#: app/src/shell/KeyboardDialog.tsx
+msgid "Delete Set"
+msgstr "删除组"
+
+#: app/src/shell/KeyboardDialog.tsx
+msgid "Delete Shortcut"
+msgstr "删除快捷键"
 
 #: app/src/app/measureTools.tsx
 #: app/src/i18n/history.ts
@@ -4113,6 +4568,10 @@ msgstr "删除工作区"
 #: app/src/app/menus.ts
 msgid "Delete Workspace…"
 msgstr "删除工作区…"
+
+#: app/src/TimelinePanel.tsx
+msgid "Deletes selected frames"
+msgstr "删除选中的帧"
 
 #: app/src/adjustments.ts
 #: app/src/filters/labels.ts
@@ -4156,6 +4615,7 @@ msgstr "说明撰写者"
 msgid "Deselect"
 msgstr "取消选择"
 
+#: app/src/ExportDialogs.tsx
 #: app/src/PdfDialog.tsx
 msgid "Deselect All"
 msgstr "全部取消选择"
@@ -4195,6 +4655,10 @@ msgstr "检测人脸"
 msgid "Detecting faces…"
 msgstr "正在检测人脸…"
 
+#: app/src/shell/PreferencesDialog.tsx
+msgid "Device memory"
+msgstr "设备内存"
+
 #. placeholder {0}: bytes(nav.deviceMemory * 2 ** 30)
 #: app/src/app/systemInfo.ts
 msgid "Device memory: at least {0}"
@@ -4218,6 +4682,15 @@ msgstr "直径"
 #: app/src/ModeDialog.tsx
 msgid "Diamond"
 msgstr "菱形"
+
+#: app/src/CheckSpellingDialog.tsx
+msgid "Dictionaries"
+msgstr "词典"
+
+#: app/src/app/menus.ts
+#: app/src/CheckSpellingDialog.tsx
+msgid "Dictionaries…"
+msgstr "词典…"
 
 #: app/src/app/cameraData.ts
 msgid "Did not fire"
@@ -4420,6 +4893,21 @@ msgstr "文档为 RGB 模式"
 msgid "Document Is Square"
 msgstr "文档为正方形"
 
+#: app/src/BatchDialog.tsx
+#: app/src/ExportDialogs.tsx
+msgid "document name"
+msgstr "文档名称"
+
+#: app/src/BatchDialog.tsx
+#: app/src/ExportDialogs.tsx
+msgid "Document Name"
+msgstr "文档名称"
+
+#: app/src/BatchDialog.tsx
+#: app/src/ExportDialogs.tsx
+msgid "DOCUMENT NAME"
+msgstr "文档名称"
+
 #: app/src/app/statusInfo.ts
 msgid "Document Profile"
 msgstr "文档配置文件"
@@ -4442,6 +4930,10 @@ msgstr "减淡"
 msgid "Don't Color Manage This Document"
 msgstr "不对此文档进行色彩管理"
 
+#: app/src/ColorDialog.tsx
+msgid "Don't convert (preserve color numbers)"
+msgstr "不转换（保留颜色数值）"
+
 #: app/src/app/Dialogs.tsx
 msgid "Don't Merge"
 msgstr "不合并"
@@ -4458,7 +4950,10 @@ msgstr "捐赠"
 msgid "Donate any amount"
 msgstr "捐赠任意金额"
 
+#: app/src/CheckSpellingDialog.tsx
 #: app/src/FindReplaceDialog.tsx
+#: app/src/PresetManagerDialog.tsx
+#: app/src/shell/CustomizeToolbarDialog.tsx
 msgid "Done"
 msgstr "完成"
 
@@ -4500,6 +4995,10 @@ msgstr "草图"
 msgid "Drag a corner to adjust the plane, or drag inside a plane to move it."
 msgstr "拖动角点以调整平面，或在平面内拖动以移动平面。"
 
+#: app/src/filters/LensTools.tsx
+msgid "Drag on the image to add a constraint; Shift-drag for a horizontal or vertical one. Drag the middle handle onto the curved edge."
+msgstr "在图像上拖动以添加约束；按住 Shift 拖动可添加水平或垂直约束。将中间的控制点拖到弯曲的边缘上。"
+
 #: app/src/shell/DeformSession.tsx
 msgid "Drag pins. Shift-click an edge to straighten and lock it."
 msgstr "拖动图钉。按住 Shift 键单击边缘以将其拉直并锁定。"
@@ -4519,6 +5018,10 @@ msgstr "拖动以滚动预览。"
 #: app/src/App.tsx
 msgid "drag to select, Shift add, Alt subtract"
 msgstr "拖动以选择，Shift 添加，Alt 减去"
+
+#: app/src/shell/CustomizeToolbarDialog.tsx
+msgid "Drag tools or groups between the Toolbar list view and the Extra Tools list view to customize your toolbar."
+msgstr "在“工具栏”列表视图和“附加工具”列表视图之间拖动工具或组，以自定义工具栏。"
 
 #: app/src/AnalysisDialogs.tsx
 msgid "Draw a ruler line first to measure a known length."
@@ -4608,6 +5111,10 @@ msgstr "复制：{source}"
 msgid "Duplicate…"
 msgstr "复制…"
 
+#: app/src/TimelinePanel.tsx
+msgid "Duplicates selected frames"
+msgstr "复制选中的帧"
+
 #: app/src/App.tsx
 msgid "Duplicating…"
 msgstr "正在复制…"
@@ -4619,6 +5126,10 @@ msgstr "复制"
 #: app/src/filters/labels.ts
 msgid "Dust & Scratches"
 msgstr "蒙尘与划痕"
+
+#: app/src/app/pixelAspect.ts
+msgid "DVCPRO HD 1080 (1.5)"
+msgstr "DVCPRO HD 1080 (1.5)"
 
 #: app/src/ExportDialogs.tsx
 msgid "Each size downloads as its own file."
@@ -4694,6 +5205,10 @@ msgid "Edit gradient…"
 msgstr "编辑渐变…"
 
 #: app/src/PropertiesPanel.tsx
+msgid "Edit in {filter}…"
+msgstr "在 {filter} 中编辑…"
+
+#: app/src/PropertiesPanel.tsx
 msgid "Edit in Liquify…"
 msgstr "在液化中编辑…"
 
@@ -4724,6 +5239,14 @@ msgstr "编辑点"
 #: app/src/ModeDialog.tsx
 msgid "Edit Table..."
 msgstr "编辑表..."
+
+#: app/src/shell/ToolBar.tsx
+msgid "Edit Toolbar"
+msgstr "编辑工具栏"
+
+#: app/src/shell/ToolBar.tsx
+msgid "Edit Toolbar…"
+msgstr "编辑工具栏…"
 
 #: app/src/i18n/history.ts
 msgid "Edit Type Layer"
@@ -4770,8 +5293,8 @@ msgid "Email(s)"
 msgstr "电子邮件"
 
 #: app/src/ExportDialogs.tsx
-msgid "Embed File Info: copyright and contact (PNG and JPEG)"
-msgstr "嵌入文件简介：版权和联系方式（PNG 和 JPEG）"
+msgid "Embed File Info: copyright and contact (PNG, JPEG and WebP)"
+msgstr "嵌入文件信息：版权和联系方式（PNG、JPEG 和 WebP）"
 
 #: app/src/ExportDialogs.tsx
 msgid "Embed the color profile (PNG, JPEG and WebP)"
@@ -4793,6 +5316,10 @@ msgstr "正在嵌入…"
 #: app/src/LayerStyleDialog.tsx
 msgid "Emboss"
 msgstr "浮雕效果"
+
+#: app/src/i18n/errors.ts
+msgid "Empty layers cannot become frames."
+msgstr "空图层不能成为帧。"
 
 #: app/src/LayerStyleDialog.tsx
 #: app/src/shell/BrushPanels.tsx
@@ -4829,6 +5356,10 @@ msgstr "启用矢量蒙版"
 msgid "Enabled"
 msgstr "已启用"
 
+#: app/src/VariablesDialogs.tsx
+msgid "Encoding"
+msgstr "编码"
+
 #: app/src/filters/labels.ts
 msgid "End Point Speed (end)"
 msgstr "终点速度（结束）"
@@ -4853,6 +5384,10 @@ msgstr "增强每通道的对比度"
 msgid "Enlarged"
 msgstr "放大"
 
+#: app/src/shell/KeyboardDialog.tsx
+msgid "Enter a name for the set."
+msgstr "请输入组的名称。"
+
 #: app/src/shell/NumberInput.tsx
 msgid "Enter a number."
 msgstr "请输入数字。"
@@ -4875,6 +5410,7 @@ msgid "Enter a value that fits the step of {0}."
 msgstr "请输入符合步长 {0} 的值。"
 
 #: app/src/app/helpers.ts
+#: app/src/ScriptDialogs.tsx
 msgid "Entropy"
 msgstr "熵"
 
@@ -5037,19 +5573,39 @@ msgstr "导出首选项"
 msgid "Export Preferences…"
 msgstr "导出首选项…"
 
+#: app/src/PresetManagerDialog.tsx
+msgid "Export Presets"
+msgstr "导出预设"
+
+#: app/src/ExportDialogs.tsx
+msgid "Export the layers of each layer comp"
+msgstr "导出每个图层复合的图层"
+
 #: app/src/FileDialogs.tsx
 msgid "Export..."
 msgstr "导出…"
 
 #: app/src/NotesPanels.tsx
+#: app/src/PresetManagerDialog.tsx
 msgid "Export…"
 msgstr "导出…"
 
-#. placeholder {0}: nodes.length
-#. placeholder {1}: node.name
+#: app/src/app/menus.ts
+msgctxt "preferences"
+msgid "Export…"
+msgstr "导出…"
+
+#: app/src/PresetManagerDialog.tsx
+msgid "Export/Import Presets"
+msgstr "导出/导入预设"
+
+#: app/src/app/menus.ts
+msgid "Export/Import Presets…"
+msgstr "导出/导入预设…"
+
 #: app/src/App.tsx
-msgid "Exporting {n} of {0}: {1}…"
-msgstr "正在导出第 {n} 个，共 {0} 个：{1}…"
+msgid "Exporting {n} of {total}: {name}…"
+msgstr "正在导出 {n}/{total}：{name}…"
 
 #: app/src/App.tsx
 msgid "Exporting…"
@@ -5099,6 +5655,14 @@ msgstr "延伸"
 msgid "Extend Plane"
 msgstr "延伸平面"
 
+#: app/src/BatchDialog.tsx
+msgid "extension"
+msgstr "扩展名"
+
+#: app/src/BatchDialog.tsx
+msgid "EXTENSION"
+msgstr "扩展名"
+
 #: app/src/app/Dialogs.tsx
 msgid "Extra Bold"
 msgstr "特粗"
@@ -5106,6 +5670,10 @@ msgstr "特粗"
 #: app/src/app/typeMenu.ts
 msgid "Extra Large"
 msgstr "特大"
+
+#: app/src/shell/CustomizeToolbarDialog.tsx
+msgid "Extra Tools"
+msgstr "附加工具"
 
 #: app/src/filters/labels.ts
 msgid "Extrude"
@@ -5143,6 +5711,10 @@ msgstr "眼睛"
 msgid "F-Stop"
 msgstr "光圈值"
 
+#: app/src/filters/labels.ts
+msgid "Face"
+msgstr "面部"
+
 #: app/src/filters/LiquifyDialog.tsx
 msgid "Face #{n}"
 msgstr "人脸 #{n}"
@@ -5166,6 +5738,10 @@ msgstr "人脸识别液化"
 #: app/src/filters/labels.ts
 msgid "Facet"
 msgstr "彩块化"
+
+#: app/src/app/Dialogs.tsx
+msgid "Factor"
+msgstr "系数"
 
 #: app/src/adjustments.ts
 #: app/src/shell/BrushPanels.tsx
@@ -5247,6 +5823,14 @@ msgstr "场景模糊"
 msgid "File"
 msgstr "文件"
 
+#: app/src/shell/PreferencesDialog.tsx
+msgid "File Handling"
+msgstr "文件处理"
+
+#: app/src/app/menus.ts
+msgid "File Handling…"
+msgstr "文件处理…"
+
 #: app/src/FileDialogs.tsx
 #: app/src/i18n/history.ts
 msgid "File Info"
@@ -5264,6 +5848,27 @@ msgstr "超出限制的文件简介值已被截短。"
 msgid "File Info…"
 msgstr "文件简介…"
 
+#: app/src/shell/PreferencesDialog.tsx
+msgid "File List"
+msgstr "文件列表"
+
+#: app/src/BatchDialog.tsx
+msgid "File name part {part}"
+msgstr "文件名部分 {part}"
+
+#: app/src/ExportDialogs.tsx
+msgid "File Name Prefix"
+msgstr "文件名前缀"
+
+#: app/src/BatchDialog.tsx
+#: app/src/ExportDialogs.tsx
+msgid "File Naming"
+msgstr "文件命名"
+
+#: app/src/ExportDialogs.tsx
+msgid "File naming part {part}"
+msgstr "文件命名部分 {part}"
+
 #. placeholder {0}: yesNo(typeof env.showOpenFilePicker === 'function')
 #: app/src/app/systemInfo.ts
 msgid "File System Access: {0}"
@@ -5273,6 +5878,10 @@ msgstr "File System Access：{0}"
 #: app/src/ScriptDialogs.tsx
 msgid "File Type"
 msgstr "文件类型"
+
+#: app/src/shell/PreferencesDialog.tsx
+msgid "files"
+msgstr "文件"
 
 #: app/src/BatchDialog.tsx
 #: app/src/ScriptDialogs.tsx
@@ -5477,6 +6086,10 @@ msgstr "请先完成当前编辑，再清理历史记录。"
 #: app/src/app/cameraData.ts
 msgid "Fired"
 msgstr "闪光灯已闪光"
+
+#: app/src/shell/PreferencesDialog.tsx
+msgid "First grid color"
+msgstr "第一种网格颜色"
 
 #: app/src/shell/TransformBar.tsx
 #: app/src/TypePanels.tsx
@@ -5760,6 +6373,10 @@ msgstr "前景色阶"
 msgid "Forehead"
 msgstr "前额"
 
+#: app/src/TimelinePanel.tsx
+msgid "Forever"
+msgstr "永远"
+
 #: app/src/BatchDialog.tsx
 #: app/src/ExportDialogs.tsx
 msgid "Format"
@@ -5792,13 +6409,38 @@ msgstr "碎片"
 msgid "Frame"
 msgstr "图片框"
 
+#: app/src/i18n/errors.ts
+msgid "frame animations are not stored in PSD; the current frame is saved"
+msgstr "帧动画不会存储在 PSD 中；将保存当前帧"
+
 #: app/src/filters/labels.ts
 msgid "Frame Color"
 msgstr "图片框颜色"
 
+#: app/src/TimelinePanel.tsx
+msgid "Frame delay"
+msgstr "帧延迟"
+
+#: app/src/TimelinePanel.tsx
+msgid "Frame delay in seconds"
+msgstr "帧延迟（秒）"
+
+#: app/src/app/menus.ts
+#: app/src/i18n/history.ts
+msgid "Frame from Layers"
+msgstr "从图层建立图片框"
+
 #: app/src/filters/labels.ts
 msgid "Frame Width"
 msgstr "图片框宽度"
+
+#: app/src/TimelinePanel.tsx
+msgid "Frames"
+msgstr "帧"
+
+#: app/src/i18n/errors.ts
+msgid "frames are saved as groups with a vector mask in PSD"
+msgstr "帧在 PSD 中保存为带矢量蒙版的组"
 
 #: app/src/i18n/choices.ts
 msgid "Free"
@@ -5922,9 +6564,17 @@ msgstr "高斯"
 msgid "Gaussian Blur"
 msgstr "高斯模糊"
 
+#: app/src/shell/PreferencesDialog.tsx
+msgid "General"
+msgstr "常规"
+
 #: app/src/app/colorSettings.ts
 msgid "General-purpose settings for screen and print. sRGB working space; embedded profiles are kept and mismatches are handled without asking."
 msgstr "适用于屏幕和印刷的通用设置。sRGB 工作空间；保留嵌入的配置文件，不匹配时不询问直接处理。"
+
+#: app/src/app/menus.ts
+msgid "General…"
+msgstr "常规…"
 
 #: app/src/app/menus.ts
 msgid "Generate"
@@ -5941,6 +6591,14 @@ msgstr "已生成 {count} 个资源；{failed} 个失败：{list}"
 #: app/src/App.tsx
 msgid "Generated {count} asset(s)."
 msgstr "已生成 {count} 个资源。"
+
+#: app/src/filters/LensTools.tsx
+msgid "Geometric Distortion"
+msgstr "几何扭曲"
+
+#: app/src/app/Dialogs.tsx
+msgid "Geometric Distortion Correction"
+msgstr "几何扭曲校正"
 
 #: app/src/GlyphsPanel.tsx
 msgid "Geometric Shapes"
@@ -6009,6 +6667,10 @@ msgstr "字形"
 msgid "Glyphs Panel"
 msgstr "字形面板"
 
+#: app/src/TimelinePanel.tsx
+msgid "Go to first frame"
+msgstr "转到第一帧"
+
 #: app/src/i18n/choices.ts
 msgid "Golden Ratio"
 msgstr "黄金比例"
@@ -6061,6 +6723,7 @@ msgstr "渐变…"
 
 #: app/src/App.tsx
 #: app/src/app/menus.ts
+#: app/src/app/presetManager.ts
 #: app/src/PresetPanels.tsx
 msgid "Gradients"
 msgstr "渐变"
@@ -6107,6 +6770,7 @@ msgstr "绘图笔"
 #: app/src/filters/LiquifyDialog.tsx
 #: app/src/ImageCalcDialog.tsx
 #: app/src/LayerStyleDialog.tsx
+#: app/src/shell/KeyboardDialog.tsx
 msgid "Gray"
 msgstr "灰色"
 
@@ -6159,6 +6823,7 @@ msgstr "希腊文"
 #: app/src/InspectionPanels.tsx
 #: app/src/LayerStyleDialog.tsx
 #: app/src/levelsCurves.ts
+#: app/src/shell/KeyboardDialog.tsx
 msgid "Green"
 msgstr "绿"
 
@@ -6221,9 +6886,17 @@ msgstr "绿色 Y"
 msgid "Grid"
 msgstr "网格"
 
+#: app/src/shell/PreferencesDialog.tsx
+msgid "Grid Colors:"
+msgstr "网格颜色："
+
 #: app/src/filters/VanishingPointDialog.tsx
 msgid "Grid divisions"
 msgstr "网格分割"
+
+#: app/src/shell/PreferencesDialog.tsx
+msgid "Grid Size:"
+msgstr "网格大小："
 
 #: app/src/i18n/history.ts
 msgid "Grid Spacing"
@@ -6233,6 +6906,10 @@ msgstr "网格间距"
 #: app/src/i18n/choices.ts
 msgid "Group"
 msgstr "组"
+
+#: app/src/shell/CustomizeToolbarDialog.tsx
+msgid "Group {n}: {first}"
+msgstr "组 {n}：{first}"
 
 #: app/src/app/contextMenus.ts
 msgid "Group from Layers"
@@ -6340,6 +7017,10 @@ msgstr "HDR 色调"
 #: app/src/app/menus.ts
 msgid "HDR Toning…"
 msgstr "HDR 色调…"
+
+#: app/src/app/pixelAspect.ts
+msgid "HDV 1080/DVCPRO HD 720 (1.33)"
+msgstr "HDV 1080/DVCPRO HD 720 (1.33)"
 
 #: app/src/FileDialogs.tsx
 msgid "Headline"
@@ -6645,6 +7326,14 @@ msgstr "色相/饱和度"
 msgid "Huge"
 msgstr "超大"
 
+#: app/src/CheckSpellingDialog.tsx
+msgid "Hunspell Dictionaries"
+msgstr "Hunspell 词典"
+
+#: app/src/ExportDialogs.tsx
+msgid "Hyphen"
+msgstr "连字符"
+
 #: app/src/TypePanels.tsx
 msgid "Hyphen Limit"
 msgstr "连字符限制"
@@ -6673,6 +7362,10 @@ msgstr "如果{cond}，则播放动作“{then}”，否则播放动作“{other
 msgid "If Current"
 msgstr "如果当前"
 
+#: app/src/CheckSpellingDialog.tsx
+msgid "Ignore"
+msgstr "忽略"
+
 #: app/src/FindReplaceDialog.tsx
 msgid "Ignore Accents"
 msgstr "忽略重音"
@@ -6680,6 +7373,10 @@ msgstr "忽略重音"
 #: app/src/shell/tools.ts
 msgid "Ignore Adjustment Layers"
 msgstr "忽略调整图层"
+
+#: app/src/CheckSpellingDialog.tsx
+msgid "Ignore All"
+msgstr "全部忽略"
 
 #: app/src/App.tsx
 msgid "Image"
@@ -6705,6 +7402,10 @@ msgstr "图像资源：未选择文件夹。请将“文件 > 生成 > 图像资
 msgid "Image Balance"
 msgstr "图像平衡"
 
+#: app/src/app/presetManager.ts
+msgid "Image data does not match its size."
+msgstr "图像数据与其大小不匹配。"
+
 #: app/src/App.tsx
 #: app/src/app/Dialogs.tsx
 msgid "Image editing in your browser"
@@ -6713,6 +7414,10 @@ msgstr "在浏览器中编辑图像"
 #: app/src/ExportDialogs.tsx
 msgid "Image height"
 msgstr "图像高度"
+
+#: app/src/shell/PreferencesDialog.tsx
+msgid "Image Interpolation:"
+msgstr "图像插值："
 
 #: app/src/FocusAreaDialog.tsx
 msgid "Image Noise Level"
@@ -6791,6 +7496,14 @@ msgstr "导入元数据模板"
 msgid "Import PDF"
 msgstr "导入 PDF"
 
+#: app/src/PresetManagerDialog.tsx
+msgid "Import Presets"
+msgstr "导入预设"
+
+#: app/src/filters/LensTools.tsx
+msgid "Import Profiles…"
+msgstr "导入配置文件…"
+
 #: app/src/shell/SwatchesPanel.tsx
 msgid "Import swatches"
 msgstr "导入色板"
@@ -6803,9 +7516,14 @@ msgstr "导入警告（{warningCount}）"
 msgid "Import..."
 msgstr "导入…"
 
+#: app/src/PresetManagerDialog.tsx
 #: app/src/VariablesDialogs.tsx
 msgid "Import…"
 msgstr "导入…"
+
+#: app/src/PresetManagerDialog.tsx
+msgid "Imported from {fileName}: {parts}"
+msgstr "已从 {fileName} 导入：{parts}"
 
 #: app/src/shell/tools.ts
 msgid "Impressionist"
@@ -7026,6 +7744,18 @@ msgstr "强度（档）"
 msgid "Intent"
 msgstr "意图"
 
+#: app/src/shell/PreferencesDialog.tsx
+msgid "Interface"
+msgstr "界面"
+
+#: app/src/app/menus.ts
+msgid "Interface…"
+msgstr "界面…"
+
+#: app/src/ExportDialogs.tsx
+msgid "Interlaced"
+msgstr "交错"
+
 #: app/src/app/proof.ts
 msgid "Internet Standard RGB"
 msgstr "Internet 标准 RGB"
@@ -7232,8 +7962,13 @@ msgid "Kernel"
 msgstr "内核"
 
 #: app/src/HelpDialogs.tsx
+#: app/src/shell/KeyboardDialog.tsx
 msgid "Keyboard Shortcuts"
 msgstr "键盘快捷键"
+
+#: app/src/shell/KeyboardDialog.tsx
+msgid "Keyboard Shortcuts and Menus"
+msgstr "键盘快捷键和菜单"
 
 #: app/src/app/menus.ts
 msgid "Keyboard Shortcuts…"
@@ -7253,6 +7988,7 @@ msgid "Knockout"
 msgstr "挖空"
 
 #: app/src/app/helpers.ts
+#: app/src/ScriptDialogs.tsx
 msgid "Kurtosis"
 msgstr "峰度"
 
@@ -7282,6 +8018,7 @@ msgstr "标签大小"
 
 #: app/src/app/Dialogs.tsx
 #: app/src/ExportDialogs.tsx
+#: app/src/shell/PreferencesDialog.tsx
 msgid "Lanczos 3"
 msgstr "Lanczos 3"
 
@@ -7299,6 +8036,10 @@ msgstr "风景模式"
 msgid "Language Options"
 msgstr "语言选项"
 
+#: app/src/CheckSpellingDialog.tsx
+msgid "Language:"
+msgstr "语言："
+
 #. placeholder {0}: nav.language
 #. placeholder {1}: i18n.locale
 #: app/src/app/systemInfo.ts
@@ -7307,8 +8048,21 @@ msgstr "语言：{0}；界面：{1}"
 
 #: app/src/app/typeMenu.ts
 #: app/src/filters/GalleryStack.tsx
+#: app/src/shell/PreferencesDialog.tsx
 msgid "Large"
 msgstr "大"
+
+#: app/src/PresetManagerDialog.tsx
+msgid "Large List"
+msgstr "大列表"
+
+#: app/src/shell/PreferencesDialog.tsx
+msgid "Large Tabs"
+msgstr "大选项卡"
+
+#: app/src/PresetManagerDialog.tsx
+msgid "Large Thumbnail"
+msgstr "大缩览图"
 
 #: app/src/i18n/choices.ts
 #: app/src/i18n/history.ts
@@ -7345,11 +8099,16 @@ msgstr "纬度"
 msgid "Layer"
 msgstr "图层"
 
+#: app/src/app/Dialogs.tsx
+msgid "Layer {n}"
+msgstr "图层 {n}"
+
 #: app/src/i18n/history.ts
 msgid "Layer Color"
 msgstr "图层颜色"
 
 #: app/src/App.tsx
+#: app/src/ExportDialogs.tsx
 msgid "Layer Comp"
 msgstr "图层复合"
 
@@ -7367,17 +8126,13 @@ msgstr "图层复合选项"
 msgid "Layer Comps"
 msgstr "图层复合"
 
-#: app/src/app/menus.ts
-msgid "Layer Comps to Files (JPEG)…"
-msgstr "图层复合导出到文件 (JPEG)…"
+#: app/src/ExportDialogs.tsx
+msgid "Layer Comps to Files"
+msgstr "图层复合导出到文件"
 
 #: app/src/app/menus.ts
-msgid "Layer Comps to Files (PNG)…"
-msgstr "图层复合导出到文件 (PNG)…"
-
-#: app/src/app/menus.ts
-msgid "Layer Comps to Files (WebP)…"
-msgstr "图层复合导出到文件 (WebP)…"
+msgid "Layer Comps to Files…"
+msgstr "图层复合导出到文件…"
 
 #: app/src/i18n/history.ts
 msgid "Layer Content Options"
@@ -7398,6 +8153,14 @@ msgstr "图层边缘"
 #: app/src/LayersPanel.tsx
 msgid "Layer filter"
 msgstr "图层过滤"
+
+#: app/src/i18n/history.ts
+msgid "Layer From Background"
+msgstr "背景转为图层"
+
+#: app/src/app/menus.ts
+msgid "Layer from Background…"
+msgstr "背景转为图层…"
 
 #: app/src/ActionDialogs.tsx
 msgid "Layer Has Effects"
@@ -7497,6 +8260,7 @@ msgstr "通过剪切的图层"
 #: app/src/App.tsx
 #: app/src/app/menus.ts
 #: app/src/LayersPanel.tsx
+#: app/src/shell/KeyboardDialog.tsx
 msgid "Layers"
 msgstr "图层"
 
@@ -7508,6 +8272,7 @@ msgstr "将图层导出到文件"
 msgid "Layers to Files…"
 msgstr "将图层导出到文件…"
 
+#: app/src/app/Dialogs.tsx
 #: app/src/shell/DeformSession.tsx
 msgid "Layout"
 msgstr "布局"
@@ -7593,6 +8358,7 @@ msgstr "镜头"
 msgid "Lens Blur"
 msgstr "镜头模糊"
 
+#: app/src/app/Dialogs.tsx
 #: app/src/filters/labels.ts
 msgid "Lens Correction"
 msgstr "镜头校正"
@@ -7608,6 +8374,11 @@ msgstr "镜头光晕"
 #: app/src/app/cameraData.ts
 msgid "Lens Make"
 msgstr "镜头制造商"
+
+#: app/src/filters/labels.ts
+#: app/src/filters/LensTools.tsx
+msgid "Lens Profile"
+msgstr "镜头配置文件"
 
 #: app/src/filters/labels.ts
 msgid "Lens Type"
@@ -7673,6 +8444,10 @@ msgstr "光源颜色"
 #: app/src/filters/labels.ts
 msgid "Light Direction"
 msgstr "光照方向"
+
+#: app/src/shell/PreferencesDialog.tsx
+msgid "Light Gray"
+msgstr "浅灰"
 
 #: app/src/filters/labels.ts
 msgid "Light Intensity"
@@ -7838,6 +8613,10 @@ msgctxt "layer link"
 msgid "Linked"
 msgstr "链接"
 
+#: app/src/App.tsx
+msgid "Linked files that could not be read: {missed}"
+msgstr "无法读取的链接文件：{missed}"
+
 #: app/src/i18n/errors.ts
 msgid "linked smart objects are saved without their source file"
 msgstr "链接的智能对象在保存时不含其源文件"
@@ -7867,6 +8646,10 @@ msgstr "液化…"
 msgid "Load"
 msgstr "载入"
 
+#: app/src/CheckSpellingDialog.tsx
+msgid "Load (.aff and .dic):"
+msgstr "载入（.aff 和 .dic）："
+
 #: app/src/PathsPanel.tsx
 msgid "Load {name} as a selection"
 msgstr "将 {name} 作为选区载入"
@@ -7888,8 +8671,8 @@ msgid "Load actions"
 msgstr "载入动作"
 
 #: app/src/ActionsPanel.tsx
-msgid "Load actions (.json)"
-msgstr "载入动作 (.json)"
+msgid "Load actions (.json, .atn)"
+msgstr "载入动作（.json、.atn）"
 
 #: app/src/shell/tools.ts
 msgid "Load Brush After Each Stroke"
@@ -7924,6 +8707,10 @@ msgstr "载入图层"
 msgid "Load path as a selection"
 msgstr "将路径作为选区载入"
 
+#: app/src/shell/CustomizeToolbarDialog.tsx
+msgid "Load Preset…"
+msgstr "载入预设…"
+
 #: app/src/app/Dialogs.tsx
 #: app/src/i18n/history.ts
 msgid "Load Selection"
@@ -7942,18 +8729,28 @@ msgid "Load..."
 msgstr "载入..."
 
 #: app/src/ColorDialog.tsx
+#: app/src/PresetManagerDialog.tsx
 #: app/src/ShapesPanel.tsx
 #: app/src/shell/BrushPanels.tsx
 msgid "Load…"
 msgstr "载入…"
 
+#: app/src/PresetManagerDialog.tsx
+msgid "Loaded {count} from {fileName}; {warnings}"
+msgstr "已从 {fileName} 载入 {count} 个；{warnings}"
+
 #: app/src/ShapesPanel.tsx
 msgid "Loaded {count} from {fileName}; {warns}: {first}"
 msgstr "已从 {fileName} 载入 {count} 个；{warns}：{first}"
 
+#: app/src/PresetManagerDialog.tsx
 #: app/src/ShapesPanel.tsx
 msgid "Loaded {count} from {fileName}."
 msgstr "已从 {fileName} 载入 {count} 个。"
+
+#: app/src/CheckSpellingDialog.tsx
+msgid "Loaded {name}."
+msgstr "已载入 {name}。"
 
 #: app/src/App.tsx
 msgid "Loading layers…"
@@ -8078,6 +8875,10 @@ msgstr "长描边"
 msgid "Longitude"
 msgstr "经度"
 
+#: app/src/TimelinePanel.tsx
+msgid "Looping"
+msgstr "循环"
+
 #: app/src/filters/LiquifyDialog.tsx
 msgid "Loose"
 msgstr "松散"
@@ -8097,6 +8898,10 @@ msgstr "松散长"
 #: app/src/i18n/choices.ts
 msgid "Loose Medium"
 msgstr "松散中等"
+
+#: app/src/ExportDialogs.tsx
+msgid "Lossy"
+msgstr "有损"
 
 #: app/src/FileDialogs.tsx
 #: app/src/filters/GalleryStack.tsx
@@ -8345,6 +9150,7 @@ msgstr "最大半径"
 
 #: app/src/app/helpers.ts
 #: app/src/filters/labels.ts
+#: app/src/ScriptDialogs.tsx
 msgid "Maximum"
 msgstr "最大值"
 
@@ -8358,6 +9164,7 @@ msgstr "以后再说"
 
 #: app/src/app/helpers.ts
 #: app/src/InspectionPanels.tsx
+#: app/src/ScriptDialogs.tsx
 msgid "Mean"
 msgstr "平均值"
 
@@ -8392,18 +9199,24 @@ msgstr "媒体框"
 #: app/src/app/helpers.ts
 #: app/src/filters/labels.ts
 #: app/src/InspectionPanels.tsx
+#: app/src/ScriptDialogs.tsx
 msgid "Median"
 msgstr "中间值"
 
 #: app/src/app/typeMenu.ts
 #: app/src/filters/GalleryStack.tsx
 #: app/src/filters/LiquifyDialog.tsx
+#: app/src/shell/PreferencesDialog.tsx
 msgid "Medium"
 msgstr "中"
 
 #: app/src/filters/GalleryStack.tsx
 msgid "Medium Dots"
 msgstr "中网点"
+
+#: app/src/shell/PreferencesDialog.tsx
+msgid "Medium Gray"
+msgstr "中灰"
 
 #: app/src/filters/GalleryStack.tsx
 msgid "Medium Lines"
@@ -8413,9 +9226,25 @@ msgstr "中等线条"
 msgid "Medium Strokes"
 msgstr "中描边"
 
+#: app/src/shell/PreferencesDialog.tsx
+msgid "Memory Usage"
+msgstr "内存使用情况"
+
+#: app/src/shell/KeyboardDialog.tsx
+msgid "Menu For:"
+msgstr "菜单用于："
+
 #: app/src/ActionDialogs.tsx
 msgid "Menu Item:"
 msgstr "菜单项目："
+
+#: app/src/shell/KeyboardDialog.tsx
+msgid "Menus"
+msgstr "菜单"
+
+#: app/src/app/menus.ts
+msgid "Menus…"
+msgstr "菜单…"
 
 #: app/src/app/Dialogs.tsx
 msgid "Merge"
@@ -8449,8 +9278,8 @@ msgid "Merge to HDR Pro"
 msgstr "合并到 HDR Pro"
 
 #: app/src/i18n/errors.ts
-msgid "Merge to HDR Pro needs at least two open documents, one per exposure."
-msgstr "合并到 HDR Pro 至少需要两个打开的文档，每次曝光一个。"
+msgid "Merge to HDR Pro needs at least two exposures: open two documents or choose two files."
+msgstr "合并到 HDR Pro 至少需要两张曝光：请打开两个文档或选择两个文件。"
 
 #: app/src/i18n/errors.ts
 msgid "Merge to HDR Pro needs every exposure at the same pixel size."
@@ -8468,6 +9297,11 @@ msgstr "合并可见图层"
 #: app/src/ImageCalcDialog.tsx
 msgid "Merged"
 msgstr "合并"
+
+#. placeholder {0}: files.length
+#: app/src/app/Dialogs.tsx
+msgid "Merges the {0} chosen files, in name order, as an exposure bracket."
+msgstr "按名称顺序将所选的 {0} 个文件合并为一组包围曝光。"
 
 #: app/src/app/Dialogs.tsx
 msgid "Merges the {docCount} open documents, in tab order, as an exposure bracket."
@@ -8574,6 +9408,7 @@ msgstr "毫米"
 
 #: app/src/app/helpers.ts
 #: app/src/filters/labels.ts
+#: app/src/ScriptDialogs.tsx
 msgid "Minimum"
 msgstr "最小值"
 
@@ -8708,6 +9543,11 @@ msgctxt "history step"
 msgid "Move"
 msgstr "移动"
 
+#. placeholder {0}: name(tool)
+#: app/src/shell/CustomizeToolbarDialog.tsx
+msgid "Move {0} to"
+msgstr "将 {0} 移到"
+
 #: app/src/LayerStyleDialog.tsx
 msgid "Move {label} down"
 msgstr "下移{label}"
@@ -8729,6 +9569,7 @@ msgid "Move Copy"
 msgstr "移动拷贝"
 
 #: app/src/filters/GalleryStack.tsx
+#: app/src/PresetManagerDialog.tsx
 msgid "Move Down"
 msgstr "下移"
 
@@ -8760,7 +9601,12 @@ msgstr "将所选图钉向后移"
 msgid "Move the selected pins forward"
 msgstr "将所选图钉向前移"
 
+#: app/src/shell/CustomizeToolbarDialog.tsx
+msgid "Move to…"
+msgstr "移到…"
+
 #: app/src/filters/GalleryStack.tsx
+#: app/src/PresetManagerDialog.tsx
 msgid "Move Up"
 msgstr "上移"
 
@@ -8811,6 +9657,10 @@ msgctxt "layer filter"
 msgid "Name"
 msgstr "名称"
 
+#: app/src/PresetManagerDialog.tsx
+msgid "Name:"
+msgstr "名称："
+
 #: app/src/VariablesDialogs.tsx
 msgid "Names use letters, digits and underscore, not starting with a digit."
 msgstr "名称可使用字母、数字和下划线，不能以数字开头。"
@@ -8823,6 +9673,7 @@ msgstr "导航器"
 
 #: app/src/app/Dialogs.tsx
 #: app/src/ExportDialogs.tsx
+#: app/src/shell/PreferencesDialog.tsx
 msgid "Nearest Neighbor"
 msgstr "邻近（硬边缘）"
 
@@ -8923,6 +9774,7 @@ msgstr "新建组"
 
 #: app/src/app/menus.ts
 #: app/src/i18n/history.ts
+#: app/src/shell/CustomizeToolbarDialog.tsx
 msgid "New Group"
 msgstr "新建组"
 
@@ -8957,6 +9809,7 @@ msgstr "新建图像"
 msgid "New layer"
 msgstr "新建图层"
 
+#: app/src/app/Dialogs.tsx
 #: app/src/app/menus.ts
 #: app/src/FocusAreaDialog.tsx
 #: app/src/i18n/history.ts
@@ -8997,6 +9850,14 @@ msgstr "新选区"
 msgid "New set"
 msgstr "新建组"
 
+#: app/src/shell/KeyboardDialog.tsx
+msgid "New set name:"
+msgstr "新组名称："
+
+#: app/src/shell/KeyboardDialog.tsx
+msgid "New Set…"
+msgstr "新建组…"
+
 #: app/src/app/Dialogs.tsx
 msgid "New size: {newSize}"
 msgstr "新大小：{newSize}"
@@ -9035,6 +9896,14 @@ msgstr "新工具预设名称"
 msgid "New Type Layer"
 msgstr "新建文字图层"
 
+#: app/src/i18n/history.ts
+msgid "New Video Layer"
+msgstr "新建视频图层"
+
+#: app/src/app/menus.ts
+msgid "New Video Layer from File…"
+msgstr "从文件新建视频图层…"
+
 #: app/src/app/menus.ts
 msgid "New Workspace…"
 msgstr "新建工作区…"
@@ -9042,6 +9911,10 @@ msgstr "新建工作区…"
 #: app/src/app/menus.ts
 msgid "New…"
 msgstr "新建…"
+
+#: app/src/shell/PreferencesDialog.tsx
+msgid "Next"
+msgstr "下一个"
 
 #: app/src/VariablesDialogs.tsx
 msgid "Next data set"
@@ -9115,6 +9988,22 @@ msgstr "没有名为 \"{name}\" 的数据组。"
 msgid "No default type styles have been saved yet."
 msgstr "尚未存储任何默认文字样式。"
 
+#: app/src/TimelinePanel.tsx
+msgid "No delay"
+msgstr "无延迟"
+
+#: app/src/CheckSpellingDialog.tsx
+msgid "No dictionary is loaded."
+msgstr "未载入词典。"
+
+#: app/src/CheckSpellingDialog.tsx
+msgid "No dictionary is loaded. Load a Hunspell dictionary (an .aff and a .dic file) in Preferences > Dictionaries."
+msgstr "未载入词典。请在“首选项”>“词典”中载入 Hunspell 词典（一个 .aff 文件和一个 .dic 文件）。"
+
+#: app/src/ExportDialogs.tsx
+msgid "No Dither"
+msgstr "无仿色"
+
 #: app/src/App.tsx
 msgid "No document"
 msgstr "无文档"
@@ -9180,6 +10069,10 @@ msgstr "未找到匹配项。"
 msgid "No matching commands"
 msgstr "没有匹配的命令"
 
+#: app/src/filters/LensTools.tsx
+msgid "No matching lens profile"
+msgstr "没有匹配的镜头配置文件"
+
 #: app/src/NotesPanels.tsx
 msgid "No measurements recorded."
 msgstr "未记录任何测量。"
@@ -9207,6 +10100,10 @@ msgstr "无预设"
 #: app/src/NewDocumentDialog.tsx
 msgid "No presets match."
 msgstr "没有匹配的预设。"
+
+#: app/src/PresetManagerDialog.tsx
+msgid "No presets."
+msgstr "没有预设。"
 
 #: app/src/App.tsx
 msgid "No properties"
@@ -9245,6 +10142,7 @@ msgid "No smart object contents are open."
 msgstr "没有打开的智能对象内容。"
 
 #: app/src/App.tsx
+#: app/src/SelectAndMaskDialog.tsx
 msgid "No subject found"
 msgstr "未找到主体"
 
@@ -9264,6 +10162,7 @@ msgstr "没有打开的消失点会话。"
 msgid "No. of Levels"
 msgstr "色阶数"
 
+#: app/src/ExportDialogs.tsx
 #: app/src/filters/schema.ts
 #: app/src/LayerStyleDialog.tsx
 #: app/src/ModeDialog.tsx
@@ -9287,11 +10186,13 @@ msgstr "杂色渐变已作为黑到白渐变导入"
 #: app/src/ExportDialogs.tsx
 #: app/src/FileDialogs.tsx
 #: app/src/filters/GalleryStack.tsx
+#: app/src/filters/LensTools.tsx
 #: app/src/i18n/choices.ts
 #: app/src/InspectionPanels.tsx
 #: app/src/LayerStyleDialog.tsx
 #: app/src/ModeDialog.tsx
 #: app/src/shell/BrushPanels.tsx
+#: app/src/shell/PreferencesDialog.tsx
 #: app/src/shell/TransformBar.tsx
 #: app/src/shell/typecommands.ts
 #: app/src/TypePanels.tsx
@@ -9311,6 +10212,11 @@ msgstr "无"
 
 #: app/src/filters/LiquifyDialog.tsx
 msgctxt "liquify mask"
+msgid "None"
+msgstr "无"
+
+#: app/src/shell/KeyboardDialog.tsx
+msgctxt "menu color"
 msgid "None"
 msgstr "无"
 
@@ -9363,6 +10269,10 @@ msgstr "鼻子宽度"
 msgid "Not defined"
 msgstr "未定义"
 
+#: app/src/CheckSpellingDialog.tsx
+msgid "Not in Dictionary:"
+msgstr "不在词典中："
+
 #: app/src/VariablesDialogs.tsx
 msgid "not loaded"
 msgstr "未载入"
@@ -9391,6 +10301,10 @@ msgstr "注释文本"
 msgid "Notes"
 msgstr "注释"
 
+#: app/src/PresetManagerDialog.tsx
+msgid "Nothing was imported from {fileName}: {reason}"
+msgstr "未从 {fileName} 导入任何内容：{reason}"
+
 #: app/src/filters/labels.ts
 msgid "NTSC Colors"
 msgstr "NTSC 颜色"
@@ -9410,6 +10324,10 @@ msgstr "拼贴数"
 #: app/src/filters/GalleryStack.tsx
 msgid "Oak"
 msgstr "橡木"
+
+#: app/src/SelectAndMaskDialog.tsx
+msgid "Object Aware"
+msgstr "对象识别"
 
 #: app/src/App.tsx
 #: app/src/i18n/history.ts
@@ -9450,6 +10368,7 @@ msgstr "油画"
 #: app/src/app/Dialogs.tsx
 #: app/src/BatchDialog.tsx
 #: app/src/ChannelsPanel.tsx
+#: app/src/CheckSpellingDialog.tsx
 #: app/src/ColorDialog.tsx
 #: app/src/DocumentDialogs.tsx
 #: app/src/ExportDialogs.tsx
@@ -9463,10 +10382,14 @@ msgstr "油画"
 #: app/src/MissingFonts.tsx
 #: app/src/ModeDialog.tsx
 #: app/src/PdfDialog.tsx
+#: app/src/PresetManagerDialog.tsx
+#: app/src/RawDialog.tsx
 #: app/src/ScriptDialogs.tsx
 #: app/src/SelectAndMaskDialog.tsx
 #: app/src/shell/ColorPicker.tsx
 #: app/src/shell/GradientEditor.tsx
+#: app/src/shell/KeyboardDialog.tsx
+#: app/src/shell/PreferencesDialog.tsx
 #: app/src/SvgDialog.tsx
 #: app/src/TypePanels.tsx
 #: app/src/VariablesDialogs.tsx
@@ -9506,12 +10429,9 @@ msgid "On White (T)"
 msgstr "白底 (T)"
 
 #: app/src/i18n/choices.ts
+#: app/src/TimelinePanel.tsx
 msgid "Once"
 msgstr "一次"
-
-#: app/src/ExportDialogs.tsx
-msgid "One file per data set, named after the document and the data set."
-msgstr "每个数据组一个文件，以文档和数据组命名。"
 
 #: app/src/filters/GalleryStack.tsx
 msgid "One Flame Along Path"
@@ -9528,6 +10448,10 @@ msgstr "洋葱皮 (O)"
 #: app/src/i18n/errors.ts
 msgid "Only pixel layers and smart objects can be warped."
 msgstr "只有像素图层和智能对象可以变形。"
+
+#: app/src/i18n/errors.ts
+msgid "Only pixel layers and smart objects can become frames."
+msgstr "只有像素图层和智能对象可以成为帧。"
 
 #: app/src/i18n/errors.ts
 msgid "only the first pattern overlay is stored in PSD"
@@ -9607,6 +10531,10 @@ msgstr "正在打开 {0}…"
 msgid "Opening contents…"
 msgstr "正在打开内容…"
 
+#: app/src/App.tsx
+msgid "Opening video…"
+msgstr "正在打开视频…"
+
 #: app/src/app/typeMenu.ts
 msgid "OpenType"
 msgstr "OpenType"
@@ -9620,6 +10548,7 @@ msgid "Optimized"
 msgstr "优化"
 
 #: app/src/app/menus.ts
+#: app/src/shell/PreferencesDialog.tsx
 msgid "Options"
 msgstr "选项"
 
@@ -9628,6 +10557,7 @@ msgid "Options…"
 msgstr "选项…"
 
 #: app/src/app/layerLinks.ts
+#: app/src/shell/KeyboardDialog.tsx
 msgid "Orange"
 msgstr "橙"
 
@@ -9686,6 +10616,10 @@ msgstr "其他光标"
 #: app/src/app/shortcutList.ts
 msgid "Other Keys"
 msgstr "其他按键"
+
+#: app/src/TimelinePanel.tsx
+msgid "Other…"
+msgstr "其他…"
 
 #: app/src/filters/GalleryStack.tsx
 msgid "Out From Center"
@@ -9780,6 +10714,14 @@ msgstr "叠印颜色"
 msgid "Overprint Colors…"
 msgstr "叠印颜色…"
 
+#: app/src/BatchDialog.tsx
+msgid "Override Action \"Open\" Commands"
+msgstr "忽略动作中的“打开”命令"
+
+#: app/src/BatchDialog.tsx
+msgid "Override Action \"Save As\" Commands"
+msgstr "忽略动作中的“存储为”命令"
+
 #: app/src/shell/BrushPanels.tsx
 msgid "Override Pressure"
 msgstr "覆盖压力"
@@ -9828,6 +10770,14 @@ msgstr "调板"
 #: app/src/filters/labels.ts
 msgid "Palette Knife"
 msgstr "调色刀"
+
+#: app/src/shell/KeyboardDialog.tsx
+msgid "Panel Menu Command"
+msgstr "面板菜单命令"
+
+#: app/src/shell/KeyboardDialog.tsx
+msgid "Panel Menus"
+msgstr "面板菜单"
 
 #: app/src/app/typeMenu.ts
 msgid "Panels"
@@ -9934,6 +10884,10 @@ msgstr "外部粘贴"
 msgid "Paste Outside needs a selection."
 msgstr "外部粘贴需要选区。"
 
+#: app/src/ColorDialog.tsx
+msgid "Paste Profile Mismatch"
+msgstr "粘贴配置文件不匹配"
+
 #: app/src/app/vectorCommands.ts
 #: app/src/i18n/history.ts
 msgid "Paste Shape Attributes"
@@ -9988,6 +10942,10 @@ msgstr "路径查找器"
 msgid "Paths"
 msgstr "路径"
 
+#: app/src/ExportDialogs.tsx
+msgid "Paths to SVG"
+msgstr "路径转 SVG"
+
 #: app/src/app/menus.ts
 msgid "Paths to SVG…"
 msgstr "将路径导出为 SVG…"
@@ -10032,6 +10990,10 @@ msgstr "图案名称"
 msgid "Pattern Overlay"
 msgstr "图案叠加"
 
+#: app/src/app/menus.ts
+msgid "Pattern Preview"
+msgstr "图案预览"
+
 #: app/src/i18n/errors.ts
 msgid "pattern scale, angle and link of fill layers and strokes are not stored in PSD"
 msgstr "PSD 不存储填充图层和描边的图案缩放、角度和链接"
@@ -10052,9 +11014,14 @@ msgstr "图案…"
 
 #: app/src/App.tsx
 #: app/src/app/menus.ts
+#: app/src/app/presetManager.ts
 #: app/src/PresetPanels.tsx
 msgid "Patterns"
 msgstr "图案"
+
+#: app/src/app/presetManager.ts
+msgid "Patterns keep their order."
+msgstr "图案会保持其顺序。"
 
 #: app/src/PdfDialog.tsx
 msgid "PDF password"
@@ -10114,11 +11081,20 @@ msgid "Percent"
 msgstr "百分比"
 
 #: app/src/app/colorSettings.ts
+#: app/src/ExportDialogs.tsx
 #: app/src/i18n/choices.ts
 #: app/src/LayerStyleDialog.tsx
 #: app/src/shell/GradientEditor.tsx
 msgid "Perceptual"
 msgstr "可感知"
+
+#: app/src/shell/PreferencesDialog.tsx
+msgid "Performance"
+msgstr "性能"
+
+#: app/src/app/menus.ts
+msgid "Performance…"
+msgstr "性能…"
 
 #: app/src/app/measure.ts
 msgid "Perimeter"
@@ -10158,13 +11134,26 @@ msgstr "照片"
 msgid "Photo Filter"
 msgstr "照片滤镜"
 
+#: app/src/shell/KeyboardDialog.tsx
+msgid "photobaer Defaults"
+msgstr "photobaer 默认值"
+
+#: app/src/shell/KeyboardDialog.tsx
+msgid "photobaer Defaults (modified)"
+msgstr "photobaer 默认值（已修改）"
+
 #: app/src/app/Dialogs.tsx
 msgid "photobaer is free and open source. Your support helps keep it alive and maintained."
 msgstr "photobaer 是免费的开源软件。您的支持有助于它持续运行和维护。"
 
 #: app/src/HelpDialogs.tsx
+#: app/src/shell/KeyboardDialog.tsx
 msgid "photobaer Keyboard Shortcuts"
 msgstr "photobaer 键盘快捷键"
+
+#: app/src/FileDialogs.tsx
+msgid "photobaer Manages Colors"
+msgstr "由 photobaer 管理颜色"
 
 #: app/src/App.tsx
 msgid "photobaer on GitHub"
@@ -10242,6 +11231,16 @@ msgstr "松木"
 #: app/src/filters/labels.ts
 msgid "Pins"
 msgstr "图钉"
+
+#: app/src/app/Dialogs.tsx
+#: app/src/app/menus.ts
+#: app/src/i18n/history.ts
+msgid "Pixel Aspect Ratio"
+msgstr "像素长宽比"
+
+#: app/src/app/menus.ts
+msgid "Pixel Aspect Ratio Correction"
+msgstr "像素长宽比校正"
 
 #: app/src/app/cameraData.ts
 msgid "Pixel Dimension X"
@@ -10362,6 +11361,10 @@ msgstr "平台：{platform}"
 msgid "Play"
 msgstr "播放"
 
+#: app/src/TimelinePanel.tsx
+msgid "Play animation"
+msgstr "播放动画"
+
 #: app/src/ActionsPanel.tsx
 msgid "Play the selected action"
 msgstr "播放选定的动作"
@@ -10478,8 +11481,13 @@ msgstr "色调分离"
 msgid "Precise"
 msgstr "精确"
 
+#: app/src/shell/PreferencesDialog.tsx
+msgid "Preference pages"
+msgstr "首选项页面"
+
 #: app/src/app/menus.ts
 #: app/src/ScriptDialogs.tsx
+#: app/src/shell/PreferencesDialog.tsx
 msgid "Preferences"
 msgstr "首选项"
 
@@ -10524,9 +11532,42 @@ msgstr "预设类别"
 msgid "Preset Details"
 msgstr "预设详细信息"
 
+#: app/src/app/presetManager.ts
+msgid "Preset file version {version} is not supported."
+msgstr "不支持预设文件版本 {version}。"
+
+#: app/src/PresetManagerDialog.tsx
+msgid "Preset Manager"
+msgstr "预设管理器"
+
+#: app/src/app/menus.ts
+msgid "Preset Manager…"
+msgstr "预设管理器…"
+
 #: app/src/ToolPresetsPanel.tsx
 msgid "Preset name"
 msgstr "预设名称"
+
+#: app/src/PresetManagerDialog.tsx
+msgid "Preset Type:"
+msgstr "预设类型："
+
+#: app/src/PresetManagerDialog.tsx
+msgid "Preset Types"
+msgstr "预设类型"
+
+#: app/src/app/menus.ts
+#: app/src/PresetManagerDialog.tsx
+msgid "Presets"
+msgstr "预设"
+
+#: app/src/PresetManagerDialog.tsx
+msgid "Presets exported."
+msgstr "预设已导出。"
+
+#: app/src/shell/KeyboardDialog.tsx
+msgid "Press keys"
+msgstr "请按下按键"
 
 #: app/src/filters/LiquifyDialog.tsx
 #: app/src/shell/BrushPanels.tsx
@@ -10549,12 +11590,17 @@ msgstr "压力控制强度"
 msgid "Pressure from a stylus is not available yet."
 msgstr "暂不支持光笔压力。"
 
+#: app/src/shell/PreferencesDialog.tsx
+msgid "Prev"
+msgstr "上一个"
+
 #: app/src/ColorDialog.tsx
 #: app/src/filters/FilterDialog.tsx
 #: app/src/filters/VanishingPointDialog.tsx
 #: app/src/FocusAreaDialog.tsx
 #: app/src/ImageCalcDialog.tsx
 #: app/src/LayerStyleDialog.tsx
+#: app/src/RawDialog.tsx
 msgid "Preview"
 msgstr "预览"
 
@@ -10595,6 +11641,10 @@ msgctxt "New Document category"
 msgid "Print"
 msgstr "打印"
 
+#: app/src/FileDialogs.tsx
+msgid "Print All Artboards (one page each)"
+msgstr "打印所有画板（每页一个）"
+
 #: app/src/app/menus.ts
 msgid "Print One Copy"
 msgstr "打印一份"
@@ -10616,6 +11666,14 @@ msgid "Print…"
 msgstr "打印…"
 
 #: app/src/FileDialogs.tsx
+msgid "Printer Manages Colors"
+msgstr "由打印机管理颜色"
+
+#: app/src/FileDialogs.tsx
+msgid "Printer Profile"
+msgstr "打印机配置文件"
+
+#: app/src/FileDialogs.tsx
 msgid "Printer, copies and \"Save as PDF\" are chosen in the browser's print dialog, which opens next."
 msgstr "打印机、份数和“另存为 PDF”需在浏览器的打印对话框中选择，该对话框随后打开。"
 
@@ -10634,12 +11692,20 @@ msgid "Profile Mismatches: Ask When Opening"
 msgstr "配置文件不匹配：打开时询问"
 
 #: app/src/ColorDialog.tsx
+msgid "Profile Mismatches: Ask When Pasting"
+msgstr "配置文件不匹配：粘贴时询问"
+
+#: app/src/ColorDialog.tsx
 msgid "Profile:"
 msgstr "配置文件："
 
 #: app/src/ColorDialog.tsx
 msgid "Profile: {sourceProfile}"
 msgstr "配置文件：{sourceProfile}"
+
+#: app/src/ExportDialogs.tsx
+msgid "Progressive"
+msgstr "连续"
 
 #: app/src/app/Dialogs.tsx
 msgid "Projection"
@@ -10804,6 +11870,7 @@ msgstr "随机化形状"
 #: app/src/app/Dialogs.tsx
 #: app/src/app/helpers.ts
 #: app/src/LayerStyleDialog.tsx
+#: app/src/ScriptDialogs.tsx
 #: app/src/shell/tools.ts
 msgid "Range"
 msgstr "范围"
@@ -10886,6 +11953,10 @@ msgstr "最近使用项"
 msgid "Recent brushes"
 msgstr "最近使用的画笔"
 
+#: app/src/shell/PreferencesDialog.tsx
+msgid "Recent File List Contains:"
+msgstr "近期文件列表包含："
+
 #: app/src/GlyphsPanel.tsx
 msgid "Recently used"
 msgstr "最近使用"
@@ -10933,6 +12004,7 @@ msgstr "矩形选框"
 #: app/src/InspectionPanels.tsx
 #: app/src/LayerStyleDialog.tsx
 #: app/src/levelsCurves.ts
+#: app/src/shell/KeyboardDialog.tsx
 msgid "Red"
 msgstr "红"
 
@@ -11039,6 +12111,18 @@ msgid "Refine Edge Brush Tool (R)"
 msgstr "调整边缘画笔工具 (R)"
 
 #: app/src/SelectAndMaskDialog.tsx
+msgid "Refine Hair"
+msgstr "优化毛发"
+
+#: app/src/SelectAndMaskDialog.tsx
+msgid "Refine Mode"
+msgstr "优化模式"
+
+#: app/src/SelectAndMaskDialog.tsx
+msgid "Refine the edge along the whole selection border"
+msgstr "沿整个选区边界优化边缘"
+
+#: app/src/SelectAndMaskDialog.tsx
 msgid "Refining the selection…"
 msgstr "正在调整选区…"
 
@@ -11097,6 +12181,7 @@ msgstr "重新链接需要支持文件系统访问的浏览器。"
 msgid "Remember Settings"
 msgstr "记住设置"
 
+#: app/src/CheckSpellingDialog.tsx
 #: app/src/ExportDialogs.tsx
 #: app/src/filters/labels.ts
 msgid "Remove"
@@ -11171,15 +12256,24 @@ msgstr "重命名图层"
 msgid "Rename Path"
 msgstr "重命名路径"
 
+#: app/src/shell/KeyboardDialog.tsx
+msgid "Rename Set…"
+msgstr "重命名组…"
+
 #: app/src/ToolPresetsPanel.tsx
 msgid "Rename tool preset"
 msgstr "重命名工具预设"
+
+#: app/src/PresetManagerDialog.tsx
+msgid "Rename…"
+msgstr "重命名…"
 
 #: app/src/filters/schema.ts
 msgid "Render"
 msgstr "渲染"
 
 #: app/src/ColorDialog.tsx
+#: app/src/FileDialogs.tsx
 msgid "Rendering Intent"
 msgstr "渲染方法"
 
@@ -11239,6 +12333,10 @@ msgstr "替换选区"
 #: app/src/i18n/history.ts
 msgid "Replace Text"
 msgstr "替换文本"
+
+#: app/src/App.tsx
+msgid "Replace the custom pixel aspect ratios with the defaults?"
+msgstr "要用默认值替换自定像素长宽比吗？"
 
 #: app/src/MissingFonts.tsx
 msgid "Replace With"
@@ -11305,6 +12403,10 @@ msgid "Reset {shownTitle}"
 msgstr "复位{shownTitle}"
 
 #: app/src/app/menus.ts
+msgid "Reset Pixel Aspect Ratios…"
+msgstr "复位像素长宽比…"
+
+#: app/src/app/menus.ts
 msgid "Reset rotation"
 msgstr "复位旋转"
 
@@ -11368,6 +12470,10 @@ msgstr "解决欠缺字体"
 msgid "Restore All"
 msgstr "全部恢复"
 
+#: app/src/shell/CustomizeToolbarDialog.tsx
+msgid "Restore Defaults"
+msgstr "恢复默认值"
+
 #: app/src/SelectAndMaskDialog.tsx
 msgid "Restore original edge"
 msgstr "恢复原始边缘"
@@ -11375,6 +12481,10 @@ msgstr "恢复原始边缘"
 #: app/src/shell/GradientEditor.tsx
 msgid "Restrict colors"
 msgstr "限制颜色"
+
+#: app/src/ExportDialogs.tsx
+msgid "Restrictive (Web)"
+msgstr "受限（Web）"
 
 #: app/src/ImageCalcDialog.tsx
 msgid "Result"
@@ -11737,6 +12847,14 @@ msgstr "存储"
 msgid "Save a Copy…"
 msgstr "存储副本…"
 
+#: app/src/BatchDialog.tsx
+msgid "Save and Close"
+msgstr "存储并关闭"
+
+#: app/src/BatchDialog.tsx
+msgid "Save and Close needs Opened Files: files picked here cannot be written back."
+msgstr "“存储并关闭”需要“打开的文件”：在此选取的文件无法写回。"
+
 #: app/src/ScriptDialogs.tsx
 msgid "Save as JPEG"
 msgstr "存储为 JPEG"
@@ -11777,6 +12895,10 @@ msgstr "存储为 Web 所用格式"
 msgid "Save for Web (Legacy)…"
 msgstr "存储为 Web 所用格式（旧版）…"
 
+#: app/src/ScriptDialogs.tsx
+msgid "Save in Same Location"
+msgstr "存储在相同位置"
+
 #: app/src/TypePanels.tsx
 msgid "Save paragraph style"
 msgstr "存储段落样式"
@@ -11788,6 +12910,10 @@ msgstr "存储路径"
 #: app/src/i18n/history.ts
 msgid "Save Path"
 msgstr "存储路径"
+
+#: app/src/shell/CustomizeToolbarDialog.tsx
+msgid "Save Preset…"
+msgstr "存储预设…"
 
 #: app/src/app/Dialogs.tsx
 #: app/src/i18n/history.ts
@@ -11801,6 +12927,10 @@ msgstr "将选区存储为通道"
 #: app/src/app/menus.ts
 msgid "Save Selection…"
 msgstr "存储选区…"
+
+#: app/src/PresetManagerDialog.tsx
+msgid "Save Set…"
+msgstr "存储组…"
 
 #: app/src/FileDialogs.tsx
 msgid "Save Template"
@@ -11959,10 +13089,12 @@ msgid "Search brushes"
 msgstr "搜索画笔"
 
 #: app/src/app/Dialogs.tsx
+#: app/src/shell/KeyboardDialog.tsx
 msgid "Search commands"
 msgstr "搜索命令"
 
 #: app/src/HelpDialogs.tsx
+#: app/src/shell/KeyboardDialog.tsx
 msgid "Search commands or keys"
 msgstr "搜索命令或按键"
 
@@ -11989,6 +13121,10 @@ msgstr "搜索工具预设"
 #: app/src/app/menus.ts
 msgid "Search…"
 msgstr "搜索…"
+
+#: app/src/shell/PreferencesDialog.tsx
+msgid "Second grid color"
+msgstr "第二种网格颜色"
 
 #: app/src/filters/labels.ts
 msgid "Seed"
@@ -12046,6 +13182,7 @@ msgid "Select a type layer, or click into one with the Type tool, then click a g
 msgstr "选择文字图层，或使用文字工具单击进入文字图层，然后单击字形。"
 
 #: app/src/app/contextMenus.ts
+#: app/src/ExportDialogs.tsx
 #: app/src/i18n/history.ts
 #: app/src/NotesPanels.tsx
 #: app/src/PdfDialog.tsx
@@ -12115,6 +13252,14 @@ msgstr "选择脸部"
 msgid "Select File..."
 msgstr "选择文件…"
 
+#: app/src/TimelinePanel.tsx
+msgid "Select first frame"
+msgstr "选择第一帧"
+
+#: app/src/i18n/history.ts
+msgid "Select Frame"
+msgstr "选择帧"
+
 #: app/src/app/contextMenus.ts
 #: app/src/i18n/history.ts
 msgid "Select Inverse"
@@ -12140,9 +13285,18 @@ msgstr "选择链接图层"
 msgid "Select location to save processed images"
 msgstr "选择存储已处理图像的位置"
 
+#: app/src/TimelinePanel.tsx
+msgid "Select next frame"
+msgstr "选择下一帧"
+
+#: app/src/TimelinePanel.tsx
+msgid "Select previous frame"
+msgstr "选择上一帧"
+
 #: app/src/App.tsx
 #: app/src/i18n/history.ts
 #: app/src/PropertiesPanel.tsx
+#: app/src/SelectAndMaskDialog.tsx
 msgid "Select Subject"
 msgstr "选择主体"
 
@@ -12190,6 +13344,10 @@ msgstr "正在选择主体…"
 msgid "Selection"
 msgstr "选区"
 
+#: app/src/ExportDialogs.tsx
+msgid "Selective"
+msgstr "可选择"
+
 #: app/src/adjustments.ts
 #: app/src/filters/labels.ts
 msgid "Selective Color"
@@ -12216,6 +13374,16 @@ msgstr "用逗号或分号分隔关键字。"
 #: app/src/FileDialogs.tsx
 msgid "Separate several subject codes, scene codes, phones, emails or websites with semicolons."
 msgstr "多个主题代码、场景代码、电话、电子邮件或网站请用分号分隔。"
+
+#: app/src/BatchDialog.tsx
+#: app/src/ExportDialogs.tsx
+msgid "Serial Letter (a, b, c...)"
+msgstr "序列字母 (a, b, c...)"
+
+#: app/src/BatchDialog.tsx
+#: app/src/ExportDialogs.tsx
+msgid "Serial Letter (A, B, C...)"
+msgstr "序列字母 (A, B, C...)"
 
 #: app/src/app/cameraData.ts
 msgid "Serial Number"
@@ -12247,9 +13415,17 @@ msgstr "设置测量比例…"
 msgid "Set name"
 msgstr "组名称"
 
+#: app/src/shell/KeyboardDialog.tsx
+msgid "Set name:"
+msgstr "组名称："
+
 #: app/src/filters/GalleryStack.tsx
 msgid "Set To Background"
 msgstr "设置为背景"
+
+#: app/src/shell/KeyboardDialog.tsx
+msgid "Set:"
+msgstr "组："
 
 #: app/src/ColorDialog.tsx
 msgid "Settings"
@@ -12460,8 +13636,21 @@ msgid "Short Strokes"
 msgstr "短描边"
 
 #: app/src/HelpDialogs.tsx
+#: app/src/shell/KeyboardDialog.tsx
 msgid "Shortcut"
 msgstr "快捷键"
+
+#: app/src/shell/KeyboardDialog.tsx
+msgid "Shortcut for {command}"
+msgstr "{command} 的快捷键"
+
+#: app/src/shell/KeyboardDialog.tsx
+msgid "Shortcuts For:"
+msgstr "快捷键用于："
+
+#: app/src/shell/KeyboardDialog.tsx
+msgid "Shortcuts must include Ctrl or Alt, or be a function key (F1–F12)."
+msgstr "快捷键必须包含 Ctrl 或 Alt，或者是功能键 (F1–F12)。"
 
 #: app/src/app/menus.ts
 #: app/src/StatusInfoField.tsx
@@ -12488,6 +13677,10 @@ msgstr "显示{shown}"
 msgid "Show All Effects"
 msgstr "显示所有效果"
 
+#: app/src/App.tsx
+msgid "Show All Menu Items"
+msgstr "显示所有菜单项目"
+
 #: app/src/filters/LiquifyDialog.tsx
 msgid "Show Backdrop"
 msgstr "显示背景"
@@ -12509,6 +13702,7 @@ msgid "Show effects of {name}"
 msgstr "显示“{name}”的效果"
 
 #: app/src/app/menus.ts
+#: app/src/filters/LensTools.tsx
 #: app/src/filters/VanishingPointDialog.tsx
 msgid "Show Grid"
 msgstr "显示网格"
@@ -12572,6 +13766,10 @@ msgstr "显示选区边缘"
 msgid "Show the action tree"
 msgstr "显示动作树"
 
+#: app/src/shell/PreferencesDialog.tsx
+msgid "Show Tooltips"
+msgstr "显示工具提示"
+
 #: app/src/shell/tools.ts
 msgid "Show transform controls"
 msgstr "显示变换控件"
@@ -12626,6 +13824,7 @@ msgstr "单行书写器"
 
 #: app/src/ExportDialogs.tsx
 #: app/src/filters/labels.ts
+#: app/src/filters/LensTools.tsx
 #: app/src/filters/LiquifyDialog.tsx
 #: app/src/FocusAreaDialog.tsx
 #: app/src/SelectAndMaskDialog.tsx
@@ -12649,12 +13848,17 @@ msgid "Skew"
 msgstr "斜切"
 
 #: app/src/app/helpers.ts
+#: app/src/ScriptDialogs.tsx
 msgid "Skewness"
 msgstr "偏度"
 
 #: app/src/app/Dialogs.tsx
 msgid "Skin Tones"
 msgstr "肤色"
+
+#: app/src/PresetManagerDialog.tsx
+msgid "Skip"
+msgstr "跳过"
 
 #: app/src/MissingFonts.tsx
 msgid "Skip for Now"
@@ -12691,6 +13895,7 @@ msgstr "倾斜框架"
 
 #: app/src/app/typeMenu.ts
 #: app/src/filters/GalleryStack.tsx
+#: app/src/shell/PreferencesDialog.tsx
 msgid "Small"
 msgstr "小"
 
@@ -12698,6 +13903,14 @@ msgstr "小"
 #: app/src/TypePanels.tsx
 msgid "Small Caps"
 msgstr "小型大写字母"
+
+#: app/src/PresetManagerDialog.tsx
+msgid "Small List"
+msgstr "小列表"
+
+#: app/src/PresetManagerDialog.tsx
+msgid "Small Thumbnail"
+msgstr "小缩览图"
 
 #: app/src/filters/labels.ts
 msgid "Smart Blur"
@@ -12931,6 +14144,14 @@ msgstr "源代码"
 msgid "Source Space"
 msgstr "源空间"
 
+#: app/src/ColorDialog.tsx
+msgid "Source: {askEmbedded}<0/>Destination: {askFile}"
+msgstr "源：{askEmbedded}<0/>目标：{askFile}"
+
+#: app/src/ExportDialogs.tsx
+msgid "Space"
+msgstr "空格"
+
 #: app/src/app/shortcutList.ts
 msgctxt "keyboard key"
 msgid "Space"
@@ -12976,6 +14197,10 @@ msgstr "色谱"
 #: app/src/filters/labels.ts
 msgid "Speed"
 msgstr "速度"
+
+#: app/src/app/Dialogs.tsx
+msgid "Spherical"
+msgstr "球面"
 
 #: app/src/filters/labels.ts
 msgid "Spherize"
@@ -13059,6 +14284,7 @@ msgid "Sprinkles"
 msgstr "喷洒"
 
 #: app/src/app/newDocument.ts
+#: app/src/app/pixelAspect.ts
 #: app/src/filters/GalleryStack.tsx
 #: app/src/ModeDialog.tsx
 #: app/src/PropertiesPanel.tsx
@@ -13084,6 +14310,7 @@ msgstr "堆叠图像"
 
 #: app/src/app/menus.ts
 #: app/src/i18n/history.ts
+#: app/src/ScriptDialogs.tsx
 msgid "Stack Mode"
 msgstr "堆栈模式"
 
@@ -13114,6 +14341,7 @@ msgid "Standard"
 msgstr "标准"
 
 #: app/src/app/helpers.ts
+#: app/src/ScriptDialogs.tsx
 msgid "Standard Deviation"
 msgstr "标准偏差"
 
@@ -13137,6 +14365,10 @@ msgstr "星形缩进"
 msgid "Star ratio"
 msgstr "星形比例"
 
+#: app/src/BatchDialog.tsx
+msgid "Starting serial #"
+msgstr "起始序列号"
+
 #: app/src/App.tsx
 msgid "Starting…"
 msgstr "正在启动…"
@@ -13148,6 +14380,14 @@ msgstr "状态"
 #: app/src/FileDialogs.tsx
 msgid "State/Province"
 msgstr "省/自治区/直辖市"
+
+#: app/src/ScriptDialogs.tsx
+msgid "Statistics"
+msgstr "统计数据"
+
+#: app/src/app/menus.ts
+msgid "Statistics…"
+msgstr "统计数据…"
 
 #: app/src/InspectionPanels.tsx
 msgid "Std Dev"
@@ -13173,6 +14413,10 @@ msgstr "色标"
 msgctxt "history step"
 msgid "Stop"
 msgstr "停止"
+
+#: app/src/TimelinePanel.tsx
+msgid "Stop animation"
+msgstr "停止动画"
 
 #: app/src/shell/GradientEditor.tsx
 msgid "Stop color"
@@ -13227,6 +14471,10 @@ msgstr "水平拉直"
 #: app/src/i18n/history.ts
 msgid "Straighten Layer"
 msgstr "拉直图层"
+
+#: app/src/filters/LensTools.tsx
+msgid "Straighten Tool"
+msgstr "拉直工具"
 
 #: app/src/shell/DeformSession.tsx
 msgid "Straighten Vertical"
@@ -13408,6 +14656,7 @@ msgstr "样式名称"
 
 #: app/src/App.tsx
 #: app/src/app/menus.ts
+#: app/src/app/presetManager.ts
 #: app/src/LayerStyleDialog.tsx
 #: app/src/PresetPanels.tsx
 msgid "Styles"
@@ -13482,15 +14731,21 @@ msgstr "减去顶层形状"
 msgid "Suffix"
 msgstr "后缀"
 
+#: app/src/CheckSpellingDialog.tsx
+msgid "Suggestions:"
+msgstr "建议："
+
 #: app/src/filters/labels.ts
 msgid "Sumi-e"
 msgstr "烟灰墨"
 
 #: app/src/HelpDialogs.tsx
+#: app/src/shell/KeyboardDialog.tsx
 msgid "Summarize…"
 msgstr "摘要…"
 
 #: app/src/app/helpers.ts
+#: app/src/ScriptDialogs.tsx
 msgid "Summation"
 msgstr "总和"
 
@@ -13529,6 +14784,7 @@ msgstr "花饰字"
 
 #: app/src/App.tsx
 #: app/src/app/menus.ts
+#: app/src/app/presetManager.ts
 #: app/src/shell/SwatchesPanel.tsx
 msgid "Swatches"
 msgstr "色板"
@@ -13606,6 +14862,10 @@ msgstr "条款"
 msgid "Tetrahedral"
 msgstr "四面体"
 
+#: app/src/BatchDialog.tsx
+msgid "Text"
+msgstr "文本"
+
 #: app/src/TypePanels.tsx
 msgid "Text color"
 msgstr "文本颜色"
@@ -13630,6 +14890,10 @@ msgstr "文字图层：{layerCount}"
 #: app/src/TypePanels.tsx
 msgid "Text on Path"
 msgstr "路径文字"
+
+#: app/src/PresetManagerDialog.tsx
+msgid "Text Only"
+msgstr "仅文本"
 
 #: app/src/VariablesDialogs.tsx
 msgid "Text Replacement"
@@ -13674,6 +14938,10 @@ msgstr "该字形没有码位，它是 OpenType 替代字，只能通过特性�
 msgid "That layer is not a type layer."
 msgstr "该图层不是文字图层。"
 
+#: app/src/app/presetManager.ts
+msgid "That preset no longer exists."
+msgstr "该预设已不存在。"
+
 #: app/src/i18n/errors.ts
 msgid "That smart filter already has a mask."
 msgstr "该智能滤镜已有蒙版。"
@@ -13706,6 +14974,18 @@ msgstr "智能滤镜 {name} 未导入"
 msgid "The action \"{name}\" plays itself through a conditional step."
 msgstr "动作“{name}”通过条件步骤播放自身。"
 
+#: app/src/atn.ts
+msgid "The action file ends too early."
+msgstr "动作文件过早结束。"
+
+#: app/src/atn.ts
+msgid "The action file holds an unknown value type \"{type}\"."
+msgstr "动作文件包含未知的值类型“{type}”。"
+
+#: app/src/atn.ts
+msgid "The action file is damaged."
+msgstr "动作文件已损坏。"
+
 #: app/src/ActionsPanel.tsx
 msgid "The action has no enabled steps."
 msgstr "该动作没有已启用的步骤。"
@@ -13727,6 +15007,14 @@ msgid "The BMP file would be larger than 4 GB."
 msgstr "BMP 文件将超过 4 GB。"
 
 #: app/src/i18n/errors.ts
+msgid "The browser cannot play this video file."
+msgstr "浏览器无法播放此视频文件。"
+
+#: app/src/shell/PreferencesDialog.tsx
+msgid "The browser manages photobaer's memory; there is no limit to set."
+msgstr "photobaer 的内存由浏览器管理，无需设置限制。"
+
+#: app/src/i18n/errors.ts
 msgid "The brush is larger than 5000 x 5000 pixels."
 msgstr "画笔大于5000 x 5000像素。"
 
@@ -13743,8 +15031,16 @@ msgid "The contents were not written back."
 msgstr "内容未写回。"
 
 #: app/src/ColorDialog.tsx
+msgid "The data you are pasting has an embedded color profile that does not match the destination document."
+msgstr "粘贴的数据带有嵌入的颜色配置文件，与目标文档不匹配。"
+
+#: app/src/ColorDialog.tsx
 msgid "The document “{askFile}” has an embedded color profile that does not match the current {askSpace} working space."
 msgstr "文档“{askFile}”嵌入的颜色配置文件与当前 {askSpace} 工作空间不匹配。"
+
+#: app/src/i18n/errors.ts
+msgid "The document already has a frame animation."
+msgstr "文档已有帧动画。"
 
 #: app/src/App.tsx
 msgid "The document could not be printed: {reason}"
@@ -13753,6 +15049,10 @@ msgstr "无法打印该文档：{reason}"
 #: app/src/i18n/errors.ts
 msgid "The document has no data sets."
 msgstr "该文档没有数据组。"
+
+#: app/src/i18n/errors.ts
+msgid "The document has no frame animation."
+msgstr "文档没有帧动画。"
 
 #: app/src/VariablesDialogs.tsx
 msgid "The document has no layer to bind."
@@ -13765,6 +15065,10 @@ msgstr "该文档未打开。"
 #: app/src/i18n/errors.ts
 msgid "The document to revert is no longer active."
 msgstr "要恢复的文档已不再处于活动状态。"
+
+#: app/src/App.tsx
+msgid "The document was not saved."
+msgstr "文档未存储。"
 
 #: app/src/ai/models.ts
 msgid "The downloaded model is damaged. Try again."
@@ -13814,6 +15118,10 @@ msgstr "EXR 图像尺寸超出范围。"
 msgid "The EXR tile table is damaged."
 msgstr "EXR 图块表已损坏。"
 
+#: app/src/app/presetManager.ts
+msgid "The file holds no {label} presets."
+msgstr "该文件不包含{label}预设。"
+
 #: app/src/i18n/errors.ts
 msgid "The File Info was not kept: {why}"
 msgstr "未保留文件简介：{why}"
@@ -13829,6 +15137,10 @@ msgstr "接下来选择文件位置。"
 #: app/src/filters/FilterDialog.tsx
 msgid "The filter stack is empty."
 msgstr "滤镜堆栈为空。"
+
+#: app/src/i18n/errors.ts
+msgid "The frame delay must be between 0 and 3600 seconds."
+msgstr "帧延迟必须介于 0 到 3600 秒之间。"
 
 #: app/src/i18n/errors.ts
 msgid "The HDR file is damaged."
@@ -13879,12 +15191,24 @@ msgid "the Intensity of 32-bit gradient stops is not stored in PSD"
 msgstr "PSD 不存储 32 位渐变色标的强度"
 
 #: app/src/i18n/errors.ts
+msgid "the Intensity of 32-bit shape and type colors is not stored in PSD"
+msgstr "32 位形状和文字颜色的强度不会存储在 PSD 中"
+
+#: app/src/i18n/errors.ts
 msgid "The layer has no pixels."
 msgstr "该图层没有像素。"
+
+#: app/src/app/presetManager.ts
+msgid "The library is limited to {max} presets."
+msgstr "库中最多可存放 {max} 个预设。"
 
 #: app/src/i18n/errors.ts
 msgid "The linked source is unavailable: {name}. Relink the Smart Object to an existing file."
 msgstr "链接的源不可用：{name}。请将智能对象重新链接到现有文件。"
+
+#: app/src/i18n/errors.ts
+msgid "The loop count must be 0 (Forever) to 65535."
+msgstr "循环次数必须介于 0（永远）到 65535 之间。"
 
 #: app/src/app/measureTools.tsx
 msgid "The measured line is already straight."
@@ -13943,6 +15267,19 @@ msgstr "该 PDF 没有图像。"
 msgid "The photobaer name and logo are not covered by the code license."
 msgstr "photobaer 名称和徽标不在代码许可证的涵盖范围内。"
 
+#: app/src/app/presetManager.ts
+msgid "The preset file holds an unknown preset type: {key}"
+msgstr "预设文件包含未知的预设类型：{key}"
+
+#: app/src/app/presetManager.ts
+msgid "The preset file is not valid JSON."
+msgstr "预设文件不是有效的 JSON。"
+
+#: app/src/app/presetManager.ts
+#: app/src/PresetManagerDialog.tsx
+msgid "The preset file is too large."
+msgstr "预设文件过大。"
+
 #: app/src/app/print.ts
 msgid "The print frame could not be created."
 msgstr "无法创建打印框架。"
@@ -13975,6 +15312,18 @@ msgstr "已存储的工具预设库不是有效的 JSON。"
 msgid "The scaled replacement image is too large."
 msgstr "缩放后的替换图像太大。"
 
+#: app/src/app/presetManager.ts
+msgid "The section holds too many presets ({max} at most)."
+msgstr "该部分的预设过多（最多 {max} 个）。"
+
+#: app/src/app/presetManager.ts
+msgid "The section is invalid."
+msgstr "该部分无效。"
+
+#: app/src/app/presetManager.ts
+msgid "The section is not a list."
+msgstr "该部分不是列表。"
+
 #: app/src/i18n/errors.ts
 msgid "The selected area is empty."
 msgstr "所选区域为空。"
@@ -13990,6 +15339,10 @@ msgstr "源文档必须具有相同的像素大小。"
 #: app/src/App.tsx
 msgid "The source file cannot store:"
 msgstr "源文件无法存储："
+
+#: app/src/CheckSpellingDialog.tsx
+msgid "The spelling check is complete."
+msgstr "拼写检查已完成。"
 
 #: app/src/i18n/errors.ts
 msgid "The straighten angle must be a number."
@@ -14026,6 +15379,10 @@ msgstr "该文字图层没有文本。"
 #: app/src/i18n/errors.ts
 msgid "The variables were not kept: {why}"
 msgstr "未保留变量：{why}"
+
+#: app/src/i18n/errors.ts
+msgid "The video layer is no longer in the document."
+msgstr "视频图层已不在文档中。"
 
 #: app/src/i18n/errors.ts
 msgid "The warped image exceeds the rendering limit."
@@ -14083,6 +15440,10 @@ msgstr "没有空图层。"
 msgid "These fonts are missing in this text layer:"
 msgstr "此文字图层中缺少以下字体："
 
+#: app/src/shell/KeyboardDialog.tsx
+msgid "These keys are fixed and listed for reference."
+msgstr "这些按键是固定的，仅供参考。"
+
 #: app/src/app/Dialogs.tsx
 msgid "Thin"
 msgstr "细"
@@ -14095,6 +15456,14 @@ msgstr "此浏览器还启用了 WebMCP，因此浏览器内的代理可以在�
 msgid "This browser cannot link files, so the file was placed embedded."
 msgstr "此浏览器无法链接文件，因此文件已以嵌入方式置入。"
 
+#: app/src/CheckSpellingDialog.tsx
+msgid "This browser cannot store dictionaries."
+msgstr "此浏览器无法存储词典。"
+
+#: app/src/shell/PreferencesDialog.tsx
+msgid "This browser does not report its memory."
+msgstr "此浏览器不报告其内存。"
+
 #: app/src/App.tsx
 msgid "This cannot be undone."
 msgstr "此操作无法撤消。"
@@ -14102,6 +15471,10 @@ msgstr "此操作无法撤消。"
 #: app/src/FileDialogs.tsx
 msgid "This document has no camera data. It is read from the EXIF data of opened JPEG, PNG, WebP and PSD files."
 msgstr "此文档没有相机数据。相机数据读取自已打开的 JPEG、PNG、WebP 和 PSD 文件的 EXIF 数据。"
+
+#: app/src/app/presetManager.ts
+msgid "This file type cannot be loaded here."
+msgstr "此处无法载入这种文件类型。"
 
 #: app/src/filters/GalleryStack.tsx
 msgid "This filter has no options."
@@ -14115,6 +15488,14 @@ msgstr "这不是 photobaer 动作文件。"
 msgid "This is not a photobaer droplet."
 msgstr "这不是 photobaer 快捷批处理。"
 
+#: app/src/atn.ts
+msgid "This is not a Photoshop action file (version 16)."
+msgstr "这不是 Photoshop 动作文件（版本 16）。"
+
+#: app/src/app/presetManager.ts
+msgid "This is not a preset file."
+msgstr "这不是预设文件。"
+
 #: app/src/i18n/errors.ts
 msgid "This is not a Radiance HDR file."
 msgstr "这不是 Radiance HDR 文件。"
@@ -14123,9 +15504,17 @@ msgstr "这不是 Radiance HDR 文件。"
 msgid "This is not an OpenEXR file."
 msgstr "这不是 OpenEXR 文件。"
 
+#: app/src/shell/KeyboardDialog.tsx
+msgid "This item can't be hidden."
+msgstr "此项目无法隐藏。"
+
 #: app/src/LayerStyleDialog.tsx
 msgid "This Layer"
 msgstr "本图层"
+
+#: app/src/PresetManagerDialog.tsx
+msgid "This preset type is not available."
+msgstr "此预设类型不可用。"
 
 #: app/src/i18n/errors.ts
 msgid "This Smart Object has no embedded source file. Use Replace Contents or reopen the original PSD."
@@ -14216,6 +15605,12 @@ msgstr "倾斜 Y"
 msgid "Tilt-Shift"
 msgstr "倾斜偏移"
 
+#: app/src/App.tsx
+#: app/src/app/menus.ts
+#: app/src/TimelinePanel.tsx
+msgid "Timeline"
+msgstr "时间轴"
+
 #: app/src/adjustments.ts
 #: app/src/filters/labels.ts
 msgid "Tint"
@@ -14280,6 +15675,10 @@ msgstr "切换快速蒙版模式"
 #: app/src/shell/tools.ts
 msgid "Tolerance"
 msgstr "容差"
+
+#: app/src/app/Dialogs.tsx
+msgid "Toning Curve"
+msgstr "调色曲线"
 
 #: app/src/app/shortcutList.ts
 msgid "Tool Flow (10 % steps)"
@@ -14356,12 +15755,31 @@ msgstr "无法加载工具预设。"
 msgid "Tool presets could not be saved: {reason}"
 msgstr "无法存储工具预设：{reason}"
 
+#: app/src/shell/KeyboardDialog.tsx
+msgid "Tool shortcuts must be a single letter (A–Z)."
+msgstr "工具快捷键必须是单个字母 (A–Z)。"
+
+#: app/src/shell/CustomizeToolbarDialog.tsx
+msgid "Toolbar"
+msgstr "工具栏"
+
 #: app/src/app/menus.ts
+msgid "Toolbar…"
+msgstr "工具栏…"
+
+#: app/src/app/menus.ts
+#: app/src/app/presetManager.ts
 #: app/src/app/shortcutList.ts
 #: app/src/SelectAndMaskDialog.tsx
+#: app/src/shell/KeyboardDialog.tsx
+#: app/src/shell/PreferencesDialog.tsx
 #: app/src/shell/ToolBar.tsx
 msgid "Tools"
 msgstr "工具"
+
+#: app/src/app/menus.ts
+msgid "Tools…"
+msgstr "工具…"
 
 #: app/src/app/Dialogs.tsx
 #: app/src/FileDialogs.tsx
@@ -14465,6 +15883,22 @@ msgstr "传输参考"
 msgid "Transparency"
 msgstr "透明度"
 
+#: app/src/shell/PreferencesDialog.tsx
+msgid "Transparency & Gamut"
+msgstr "透明度与色域"
+
+#: app/src/app/menus.ts
+msgid "Transparency & Gamut…"
+msgstr "透明度与色域…"
+
+#: app/src/ExportDialogs.tsx
+msgid "Transparency Dither"
+msgstr "透明度仿色"
+
+#: app/src/shell/PreferencesDialog.tsx
+msgid "Transparency Settings"
+msgstr "透明度设置"
+
 #: app/src/LayerStyleDialog.tsx
 msgid "Transparency Shapes Layer"
 msgstr "透明形状图层"
@@ -14552,6 +15986,10 @@ msgstr "钨丝灯"
 msgid "Turbulent"
 msgstr "湍流"
 
+#: app/src/FileDialogs.tsx
+msgid "Turn off color management in the printer settings of the browser's print dialog."
+msgstr "请在浏览器打印对话框的打印机设置中关闭颜色管理。"
+
 #: app/src/LayersPanel.tsx
 msgid "Turn the layer filter on or off"
 msgstr "打开或关闭图层过滤"
@@ -14587,6 +16025,11 @@ msgctxt "menu"
 msgid "Type"
 msgstr "文字"
 
+#: app/src/shell/PreferencesDialog.tsx
+msgctxt "preferences page"
+msgid "Type"
+msgstr "文字"
+
 #: app/src/app/layerFilter.ts
 msgid "Type layers"
 msgstr "文字图层"
@@ -14595,9 +16038,15 @@ msgstr "文字图层"
 msgid "Type Mask"
 msgstr "文字蒙版"
 
+#: app/src/shell/PreferencesDialog.tsx
 #: app/src/TypePanels.tsx
 msgid "Type Options"
 msgstr "文字选项"
+
+#: app/src/app/menus.ts
+msgctxt "preferences"
+msgid "Type…"
+msgstr "文字…"
 
 #: app/src/filters/GalleryStack.tsx
 msgid "Unaltered Image"
@@ -14624,8 +16073,13 @@ msgstr "下一图层"
 msgid "Underpainting"
 msgstr "底纹效果"
 
+#: app/src/ExportDialogs.tsx
+msgid "Underscore"
+msgstr "下划线"
+
 #: app/src/app/menus.ts
 #: app/src/filters/VanishingPointDialog.tsx
+#: app/src/shell/KeyboardDialog.tsx
 msgid "Undo"
 msgstr "还原"
 
@@ -14645,6 +16099,18 @@ msgstr "取消图层编组"
 #: app/src/i18n/history.ts
 msgid "Ungroup Layers"
 msgstr "取消图层编组"
+
+#: app/src/VariablesDialogs.tsx
+msgid "Unicode (UTF-16 Big Endian)"
+msgstr "Unicode（UTF-16 大端序）"
+
+#: app/src/VariablesDialogs.tsx
+msgid "Unicode (UTF-16 Little Endian)"
+msgstr "Unicode（UTF-16 小端序）"
+
+#: app/src/VariablesDialogs.tsx
+msgid "Unicode (UTF-8)"
+msgstr "Unicode（UTF-8）"
 
 #: app/src/filters/GalleryStack.tsx
 #: app/src/ModeDialog.tsx
@@ -14671,6 +16137,14 @@ msgstr "单位"
 #: app/src/FileDialogs.tsx
 msgid "Unknown"
 msgstr "未知"
+
+#: app/src/app/presetManager.ts
+msgid "Unknown blend mode."
+msgstr "未知的混合模式。"
+
+#: app/src/app/presetManager.ts
+msgid "Unknown brush control."
+msgstr "未知的画笔控制。"
 
 #: app/src/app/toolPresets.ts
 msgid "Unknown tool option: {key}"
@@ -14821,6 +16295,10 @@ msgstr "使用黑场补偿"
 msgid "Use Custom Color For Flames"
 msgstr "为火焰使用自定颜色"
 
+#: app/src/shell/KeyboardDialog.tsx
+msgid "Use Default"
+msgstr "使用默认值"
+
 #: app/src/ColorDialog.tsx
 msgid "Use Dither (8-bit/channel images)"
 msgstr "使用仿色（8 位/通道图像）"
@@ -14840,6 +16318,14 @@ msgstr "使用边距"
 #: app/src/ScriptDialogs.tsx
 msgid "Use Open Images"
 msgstr "使用打开的图像"
+
+#: app/src/shell/PreferencesDialog.tsx
+msgid "Use Shift Key for Tool Switch"
+msgstr "使用 Shift 键切换工具"
+
+#: app/src/shell/PreferencesDialog.tsx
+msgid "Use Smart Quotes"
+msgstr "使用智能引号"
 
 #: app/src/ColorDialog.tsx
 msgid "Use the embedded profile (instead of the working space)"
@@ -14861,14 +16347,18 @@ msgstr "与 AI 代理一起使用…"
 msgid "Use Without Model"
 msgstr "不使用模型"
 
+#: app/src/shell/PreferencesDialog.tsx
+msgid "Used by photobaer"
+msgstr "photobaer 已用"
+
 #. placeholder {0}: nav.userAgent
 #: app/src/app/systemInfo.ts
 msgid "User agent: {0}"
 msgstr "用户代理：{0}"
 
-#: app/src/VariablesDialogs.tsx
-msgid "UTF-8 text, comma, semicolon or tab separated; the first row names the variables."
-msgstr "UTF-8 文本，以逗号、分号或制表符分隔；第一行为变量名称。"
+#: app/src/CheckSpellingDialog.tsx
+msgid "User Dictionary"
+msgstr "用户词典"
 
 #: app/src/shell/TransformBar.tsx
 msgid "V distortion"
@@ -14951,6 +16441,7 @@ msgstr "没有对应列的变量：{missing}。"
 
 #: app/src/app/helpers.ts
 #: app/src/filters/labels.ts
+#: app/src/ScriptDialogs.tsx
 msgid "Variance"
 msgstr "方差"
 
@@ -15033,6 +16524,14 @@ msgstr "自然饱和度"
 msgid "Video"
 msgstr "视频"
 
+#: app/src/app/menus.ts
+msgid "Video Layers"
+msgstr "视频图层"
+
+#: app/src/i18n/errors.ts
+msgid "video layers are saved as pixel layers of the current frame"
+msgstr "视频图层将保存为当前帧的像素图层"
+
 #: app/src/App.tsx
 #: app/src/FocusAreaDialog.tsx
 #: app/src/SelectAndMaskDialog.tsx
@@ -15047,7 +16546,12 @@ msgstr "视图模式"
 msgid "View Options"
 msgstr "视图选项"
 
+#: app/src/PresetManagerDialog.tsx
+msgid "View:"
+msgstr "视图："
+
 #: app/src/filters/labels.ts
+#: app/src/filters/LensTools.tsx
 msgid "Vignette"
 msgstr "晕影"
 
@@ -15059,13 +16563,23 @@ msgstr "晕影数量"
 msgid "Vignette Midpoint"
 msgstr "晕影中点"
 
+#: app/src/app/Dialogs.tsx
+msgid "Vignette Removal"
+msgstr "晕影去除"
+
 #: app/src/app/layerLinks.ts
+#: app/src/shell/KeyboardDialog.tsx
 msgid "Violet"
 msgstr "紫"
 
+#: app/src/shell/KeyboardDialog.tsx
 #: app/src/VariablesDialogs.tsx
 msgid "Visibility"
 msgstr "可见性"
+
+#: app/src/shell/KeyboardDialog.tsx
+msgid "Visibility of {item}"
+msgstr "{item} 的可见性"
 
 #: app/src/app/measureTools.tsx
 msgid "Visible"
@@ -15176,6 +16690,10 @@ msgstr "Web 最小尺寸"
 #: app/src/app/newDocument.ts
 msgid "Web Most Common"
 msgstr "Web 最常见尺寸"
+
+#: app/src/ExportDialogs.tsx
+msgid "Web Snap"
+msgstr "Web 捕捉"
 
 #: app/src/app/systemInfo.ts
 msgid "WebGL2 renderer: {renderer}"
@@ -15332,6 +16850,10 @@ msgstr "Windows"
 msgid "Windows LCD"
 msgstr "Windows LCD"
 
+#: app/src/VariablesDialogs.tsx
+msgid "Windows Western (1252)"
+msgstr "Windows 西欧语言（1252）"
+
 #: app/src/TypePanels.tsx
 msgid "Word Spacing Desired %"
 msgstr "字间距期望值 %"
@@ -15348,6 +16870,11 @@ msgstr "字间距最小值 %"
 msgid "Words Longer Than"
 msgstr "单词长度超过"
 
+#: app/src/CheckSpellingDialog.tsx
+msgid "Words you add in Check Spelling appear here."
+msgstr "在拼写检查中添加的单词会显示在此处。"
+
+#: app/src/App.tsx
 #: app/src/PathsPanel.tsx
 msgid "Work Path"
 msgstr "工作路径"
@@ -15385,6 +16912,7 @@ msgid "Working Yellow Plate"
 msgstr "工作中的黄版"
 
 #: app/src/app/menus.ts
+#: app/src/shell/PreferencesDialog.tsx
 #: app/src/WorkspaceDialog.tsx
 msgid "Workspace"
 msgstr "工作区"
@@ -15396,6 +16924,10 @@ msgstr "无法加载工作区设置。"
 #: app/src/App.tsx
 msgid "Workspace settings could not be saved: {reason}"
 msgstr "无法存储工作区设置：{reason}"
+
+#: app/src/app/menus.ts
+msgid "Workspace…"
+msgstr "工作区…"
 
 #: app/src/filters/GalleryStack.tsx
 msgid "Wrap Around"
@@ -15425,6 +16957,7 @@ msgstr "Y"
 
 #: app/src/app/layerLinks.ts
 #: app/src/ChannelsPanel.tsx
+#: app/src/shell/KeyboardDialog.tsx
 msgid "Yellow"
 msgstr "黄"
 
@@ -15476,6 +17009,10 @@ msgstr "水波"
 msgid "Zoom"
 msgstr "缩放"
 
+#: app/src/shell/PreferencesDialog.tsx
+msgid "Zoom Clicked Point to Center"
+msgstr "将单击点缩放至中心"
+
 #: app/src/app/menus.ts
 #: app/src/filters/LiquifyDialog.tsx
 #: app/src/filters/VanishingPointDialog.tsx
@@ -15511,6 +17048,10 @@ msgstr "缩放百分比"
 #: app/src/filters/VanishingPointDialog.tsx
 msgid "Zoom to 100%"
 msgstr "缩放到 100%"
+
+#: app/src/shell/PreferencesDialog.tsx
+msgid "Zoom with Scroll Wheel"
+msgstr "用滚轮缩放"
 
 #: app/src/filters/GalleryStack.tsx
 msgid "Zoom50to300"

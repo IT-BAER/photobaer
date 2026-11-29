@@ -7,7 +7,7 @@ import { msg, t } from '@lingui/core/macro';
 import { Trans } from '@lingui/react/macro';
 import { client } from '../client.ts';
 import { i18n } from '../i18n/index.ts';
-import { previewScale } from '../filters/schema.ts';
+import { backgroundRgb, previewScale } from '../filters/schema.ts';
 import { PuppetSession, type Density, type Geometry, type Grid, type Options, type PuppetMode } from '../transform/puppet.ts';
 import { PerspectiveSession, engineState } from '../transform/pwarp.ts';
 import type { Pt, Rect } from '../transform/matrix.ts';
@@ -55,7 +55,7 @@ export function DeformSession({ req, viewer, show, setError, onEnd, showMesh, se
     const f = filter();
     if (!f) return endSession(false);
     st.current.open = true;
-    show(await client.call('applyFilter', req.id, 'pixels', f, LABEL[req.kind], true, [], scale));
+    show(await client.call('applyFilter', req.id, 'pixels', f, LABEL[req.kind], true, [], scale, backgroundRgb()));
   };
   const geometry = async () => {
     if (s instanceof PuppetSession) { s.geometry = await client.call('puppetGeometry', s.rig()) as Geometry; bump(); }

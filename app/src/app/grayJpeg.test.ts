@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { encodeGrayJpeg, quantTable } from './grayJpeg.ts';
+import { encodeGrayJpeg, encodeJpeg, quantTable } from './grayJpeg.ts';
 
 // Marker codes in file order, with the SOF0 component count and the SOS component count.
 function markers(b: Uint8Array) {
@@ -38,4 +38,20 @@ test('the quality scale follows the IJG formula: 50 is table K.1, 100 is all one
   assert.ok(quantTable(100).every(x => x === 1));
   assert.equal(quantTable(1)[0], 255);
   assert.equal(quantTable(90)[0], 3);
+});
+
+test('a progressive color JPEG: SOF2 with three components, a DC scan, then AC bands per component', () => {
+  const [w, h] = [21, 13];
+  const rgba = new Uint8Array(w * h * 4).map((_, i) => (i % 4 === 3 ? 255 : (Math.floor(i / 4) * (5 + (i % 4) * 3)) % 256));
+  const b = encodeJpeg(rgba, w, h, 0.8, { progressive: true });
+  const { out } = markers(b);
+  assert.deepEqual(out, ['e0', 'db', 'c2', 'c4', 'c4', 'da', 'EOI'], 'markers() skips from the first scan to EOI');
+  const at = b.findIndex((x, i) => x === 0xff && b[i + 1] === 0xc2);
+  assert.equal(b[at + 9], 3);
+  // Scan headers: components, then Ss and Se.
+  const scans: number[][] = [];
+  b.forEach((x, i) => { if (x === 0xff && b[i + 1] === 0xda) { const n = b[i + 4]; scans.push([n, b[i + 5 + 2 * n], b[i + 6 + 2 * n]]); } });
+  assert.deepEqual(scans, [[3, 0, 0], [1, 1, 5], [1, 6, 63], [1, 1, 63], [1, 1, 63]]);
+  const base = markers(encodeJpeg(rgba, w, h, 0.8)).out;
+  assert.deepEqual(base, ['e0', 'db', 'c0', 'c4', 'c4', 'da', 'EOI']);
 });

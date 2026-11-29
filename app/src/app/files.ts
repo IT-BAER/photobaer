@@ -1,6 +1,7 @@
 // File > Open / Save / Save As / Revert / Open Recent on the File System Access API (Chromium).
 // Without it (Firefox, Safari) Open uses the file input and saving downloads.
 import { svgAtSize, svgSize } from './rasterSize.ts';
+import { getPreferences } from '../shell/preferences.ts';
 type Kind = 'psd' | 'image';
 type SaveFormat = 'psd' | 'psb' | 'exr' | 'hdr' | 'ico' | 'tiff' | 'bmp' | 'tga';
 // The file a tab was opened from or saved as; `warned`: the open reported content the PSD writer cannot store.
@@ -12,13 +13,13 @@ type Mode = { mode: 'read' | 'readwrite' };
 type PermHandle = FileSystemFileHandle & { queryPermission?(m: Mode): Promise<PermissionState>; requestPermission?(m: Mode): Promise<PermissionState> };
 type Pickers = { showOpenFilePicker?: (o: object) => Promise<FileSystemFileHandle[]>; showSaveFilePicker?: (o: object) => Promise<FileSystemFileHandle> };
 
-const RECENT_MAX = 10;
 const OPEN_TYPES = [{
   description: 'Images and PSD',
   accept: {
     'image/png': ['.png'], 'image/jpeg': ['.jpg', '.jpeg'], 'image/webp': ['.webp'], 'image/gif': ['.gif'], 'image/bmp': ['.bmp'], 'image/avif': ['.avif'],
     'image/vnd.adobe.photoshop': ['.psd', '.psb'], 'image/x-exr': ['.exr'], 'image/vnd.radiance': ['.hdr'], 'image/svg+xml': ['.svg'], 'image/x-icon': ['.ico'], 'application/pdf': ['.pdf'],
     'application/x-photobaer-droplet': ['.pbdroplet'],
+    'image/x-adobe-dng': ['.dng'], 'image/x-canon-cr2': ['.cr2'], 'image/x-nikon-nef': ['.nef'], 'image/x-sony-arw': ['.arw'], 'image/x-pentax-pef': ['.pef'], 'image/x-olympus-orf': ['.orf'],
   },
 }];
 const SAVE_TYPES = [
@@ -38,6 +39,8 @@ const saveFormat = (name: string): SaveFormat | null => {
   const x = /\.(psd|psb|exr|hdr|ico|tiff?|bmp|tga)$/i.exec(name)?.[1].toLowerCase();
   return x === 'tif' ? 'tiff' : (x as SaveFormat | undefined) ?? null;
 };
+// Camera raws open through the develop dialog.
+const isRaw = (name: string) => /\.(dng|cr2|nef|arw|pef|orf)$/i.test(name);
 const baseName = (name: string) => name.replace(/\.[^.]+$/, '');
 
 // Ctrl+S writes back only to a .psd that opened without warnings (D3); Edit Contents
@@ -46,7 +49,7 @@ function saveRoute(o: Pick<Origin, 'kind' | 'warned'> | undefined, nested: boole
   return !nested && o?.kind === 'psd' && !o.warned ? 'write' : 'saveAs';
 }
 
-// `r` first, any entry for the same file dropped (its thumbnail kept when `r` has none), at most RECENT_MAX.
+// `r` first, any entry for the same file dropped (its thumbnail kept when `r` has none), at most Recent File List Contains.
 // A handle that cannot compare counts as another file.
 async function addRecent(list: Recent[], r: Recent): Promise<Recent[]> {
   const out = [r];
@@ -54,7 +57,7 @@ async function addRecent(list: Recent[], r: Recent): Promise<Recent[]> {
     if (!await x.handle.isSameEntry(r.handle).catch(() => false)) out.push(x);
     else if (!r.thumb && x.thumb) out[0] = { ...r, thumb: x.thumb };
   }
-  return out.slice(0, RECENT_MAX);
+  return out.slice(0, getPreferences().recentFiles);
 }
 
 // How long ago `time` was, as an Intl.RelativeTimeFormat value and unit (under a minute and the future read as now).
@@ -140,5 +143,5 @@ function recentStore<T>(mode: IDBTransactionMode, f: (s: IDBObjectStore) => IDBR
 const loadRecent = async () => (await recentStore<Recent[] | undefined>('readonly', s => s.get(KEY))) ?? [];
 const storeRecent = (list: Recent[]) => recentStore<unknown>('readwrite', s => s.put(list, KEY));
 
-export { addRecent, baseName, fsAccess, kindOf, loadRecent, permit, pickOpen, pickSave, rasterSvg, recentAge, saveFormat, saveRoute, storeRecent, writeFile };
+export { addRecent, baseName, fsAccess, isRaw, kindOf, loadRecent, permit, pickOpen, pickSave, rasterSvg, recentAge, saveFormat, saveRoute, storeRecent, writeFile };
 export type { Kind, Origin, Recent, SaveFormat };

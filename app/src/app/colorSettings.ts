@@ -14,16 +14,20 @@ export interface ColorSettings {
   grayPolicy: Policy;
   askWhenOpening: boolean;
   askWhenMissing: boolean;
+  askWhenPasting: boolean;
   intent: Intent;
   bpc: boolean;
   dither: boolean;
   // Advanced Controls: Desaturate Monitor Colors By `desaturateBy` % (display only).
   desaturateOn: boolean;
   desaturateBy: number;
+  // Blend RGB Colors Using Gamma `blendGamma` (1.00 to 2.20; 1.00 is linear light).
+  blendGammaOn: boolean;
+  blendGamma: number;
 }
 
 // The engine's built-in profiles by space.
-export const RGB_SPACES = ['sRGB IEC61966-2.1', 'Adobe RGB (1998)', 'Display P3', 'ProPhoto RGB', 'Rec. 2020'];
+export const RGB_SPACES = ['sRGB IEC61966-2.1', 'Adobe RGB (1998)', 'Apple RGB', 'ColorMatch RGB', 'Display P3', 'ProPhoto RGB', 'Rec. 2020'];
 export const CMYK_SPACES = ['Coated Offset CMYK (analytic)', 'Uncoated Offset CMYK (analytic)'];
 export const GRAY_SPACES = ['Gray Gamma 2.2', 'Gray Gamma 1.8', 'Dot Gain 15%', 'Dot Gain 20%', 'Dot Gain 25%', 'Dot Gain 30%'];
 // Display text takes `space` (RGB or Gray) in the Convert policy.
@@ -36,8 +40,8 @@ export const INTENTS: [Intent, MessageDescriptor][] = [
 
 const base: ColorSettings = {
   rgb: RGB_SPACES[0], cmyk: CMYK_SPACES[0], gray: 'Dot Gain 20%', rgbPolicy: 'preserveEmbedded', grayPolicy: 'preserveEmbedded',
-  askWhenOpening: false, askWhenMissing: false, intent: 'relativeColorimetric', bpc: true, dither: true,
-  desaturateOn: false, desaturateBy: 20,
+  askWhenOpening: false, askWhenMissing: false, askWhenPasting: false, intent: 'relativeColorimetric', bpc: true, dither: true,
+  desaturateOn: false, desaturateBy: 20, blendGammaOn: false, blendGamma: 1,
 };
 
 // `name` is compared and stays English; `label` is the shown name.
@@ -52,7 +56,7 @@ export const COLOR_PRESETS: { name: string; label: MessageDescriptor; descriptio
     name: 'North America Prepress 2',
     label: msg`North America Prepress 2`,
     description: msg`Print production. The wider Adobe RGB working space keeps colors a press can print but sRGB cannot, and every mismatch is asked about.`,
-    settings: { ...base, rgb: 'Adobe RGB (1998)', rgbPolicy: 'convertToWorking', grayPolicy: 'convertToWorking', askWhenOpening: true, askWhenMissing: true },
+    settings: { ...base, rgb: 'Adobe RGB (1998)', rgbPolicy: 'convertToWorking', grayPolicy: 'convertToWorking', askWhenOpening: true, askWhenMissing: true, askWhenPasting: true },
   },
   {
     name: 'North America Web/Internet',
@@ -93,11 +97,14 @@ export function parseColorSettings(json: string | null, loaded: { rgb?: string[]
     grayPolicy: pick('grayPolicy', policy),
     askWhenOpening: pick('askWhenOpening', bool),
     askWhenMissing: pick('askWhenMissing', bool),
+    askWhenPasting: pick('askWhenPasting', bool),
     intent: pick('intent', x => INTENTS.some(([i]) => i === x)),
     bpc: pick('bpc', bool),
     dither: pick('dither', bool),
     desaturateOn: pick('desaturateOn', bool),
     desaturateBy: pick('desaturateBy', x => typeof x === 'number' && x >= 1 && x <= 100),
+    blendGammaOn: pick('blendGammaOn', bool),
+    blendGamma: pick('blendGamma', x => typeof x === 'number' && x >= 1 && x <= 2.2),
   };
 }
 
@@ -109,6 +116,15 @@ export function loadColorSettings(): ColorSettings {
 
 export function saveColorSettings(s: ColorSettings) {
   try { localStorage.setItem(KEY, JSON.stringify(s)); } catch { /* not stored this time */ }
+}
+
+// What pasting colors tagged `source` into a document tagged `doc` (null: untagged) does under `s`, by the
+// document's (`space`) policy: numbers are kept when either side is not color managed or the policy is Off,
+// otherwise they convert, or the Paste Profile Mismatch dialog decides (`ask` false: the policy does).
+export function pasteAction(s: ColorSettings, source: string | null, doc: string | null, ask = true, space: 'rgb' | 'gray' = 'rgb'): 'keep' | 'convert' | 'ask' {
+  if (source === null || doc === null || source === doc) return 'keep';
+  if ((space === 'gray' ? s.grayPolicy : s.rgbPolicy) === 'off') return 'keep';
+  return ask && s.askWhenPasting ? 'ask' : 'convert';
 }
 
 // keep: tag the embedded profile; convert: to the working space; discard: untagged; leave: no profile,

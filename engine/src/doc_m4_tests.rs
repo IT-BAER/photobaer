@@ -669,7 +669,7 @@ fn make_work_path_traces_the_selection_and_convert_makes_a_foreground_shape() {
     let n = d.node(id).unwrap();
     assert_eq!(n.name, "Shape");
     let Kind::Shape(s) = &n.kind else { panic!() };
-    assert_eq!(s.fill, Some(FillContent::Solid(crate::content::SolidFill { color: [9, 8, 7] })));
+    assert_eq!(s.fill, Some(FillContent::Solid(crate::content::SolidFill { color: [9, 8, 7], intensity: 0.0 })));
     assert_eq!(&s.path, d.role_path("document", wp).unwrap());
     let empty = d.new_path().unwrap();
     assert!(d.convert_path_to_shape("document", empty, [0, 0, 0]).is_err());
@@ -1036,6 +1036,20 @@ fn file_info_extra_properties_and_camera_data_round_trip_and_are_checked() {
 }
 
 #[test]
+fn file_info_keeps_other_xmp_properties_within_a_limit() {
+    let mut d = Document::new(16, 16, 8).unwrap();
+    let mut v: Value = serde_json::from_str(&d.vector_json()).unwrap();
+    let info = json!({ "title": "", "author": "", "description": "", "keywords": [], "copyright": "", "copyright_url": "",
+        "rest": "<xmp:CreatorTool xmlns:xmp=\"http://ns.adobe.com/xap/1.0/\">X</xmp:CreatorTool>" });
+    v["info"] = info.clone();
+    d.set_document_vector(&v.to_string()).unwrap();
+    let e = Document::from_manifest(&d.manifest()).unwrap();
+    assert_eq!(serde_json::from_str::<Value>(&e.vector_json()).unwrap()["info"], info);
+    v["info"]["rest"] = json!("x".repeat((1 << 20) + 1));
+    assert!(d.set_document_vector(&v.to_string()).is_err());
+}
+
+#[test]
 fn variables_are_stored_in_the_manifest_and_checked() {
     let mut d = Document::new(16, 16, 8).unwrap();
     let mut v: Value = serde_json::from_str(&d.vector_json()).unwrap();
@@ -1222,22 +1236,46 @@ fn select_and_mask_refines_the_selection_to_the_layer_edge_and_previews_the_same
     assert_eq!((orig.len(), orig[16 * 96 + 42], orig[16 * 96 + 50]), (96 * 32, 0, 255));
     let p = crate::refine::Params { radius: 8.0, ..Default::default() };
     // The document fits the working size, so the preview is the result.
-    let preview = d.refine_preview(false, 1, &p, false, false, &[]).unwrap();
+    let preview = d.refine_preview(false, 1, &p, false, false, (&[], 0, 0), &[]).unwrap();
     assert_eq!(preview.len(), 2 * 96 * 32);
     assert!(preview[16 * 96 + 41] > 240 && preview[16 * 96 + 37] < 15);
     assert_eq!((preview[96 * 32 + 16 * 96 + 44], preview[96 * 32 + 16 * 96 + 5]), (255, 0), "the band");
-    d.select_and_mask(false, 1, &p, false, false, &[]).unwrap();
+    d.select_and_mask(false, 1, &p, false, false, (&[], 0, 0), &[]).unwrap();
     let v = d.selection_values();
     for (i, &a) in v.iter().enumerate() {
         assert_eq!((a * 255.0).round() as u8, preview[i], "pixel {i}");
     }
     // Invert turns it around; Clear starts from nothing and the Brush adds.
-    let inv = d.refine_preview(false, 1, &crate::refine::Params::default(), true, false, &[]).unwrap();
+    let inv = d.refine_preview(false, 1, &crate::refine::Params::default(), true, false, (&[], 0, 0), &[]).unwrap();
     assert!(inv[16 * 96 + 5] == 255 && inv[16 * 96 + 60] == 0);
     let mut edits = vec![crate::refine::NONE; 96 * 32];
     edits[3] = crate::refine::ADD;
-    let cleared = d.refine_preview(false, 1, &crate::refine::Params::default(), false, true, &edits).unwrap();
+    let cleared = d.refine_preview(false, 1, &crate::refine::Params::default(), false, true, (&[], 0, 0), &edits).unwrap();
     assert_eq!(cleared[..96 * 32].iter().filter(|&&a| a > 0).count(), 1);
-    assert!(d.select_and_mask(false, 1, &p, false, false, &[1, 2]).is_err(), "edits must have the working size");
+    assert!(d.select_and_mask(false, 1, &p, false, false, (&[], 0, 0), &[1, 2]).is_err(), "edits must have the working size");
     assert!(crate::refine::Params::from_slice(&[251.0, 0.0, 0.0, 0.0, 0.0, 0.0]).is_err(), "Radius is 0..250");
+}
+
+#[test]
+fn select_and_mask_starts_from_a_subject_mask_and_shows_the_layer_alpha() {
+    // A layer opaque on its left half only, no selection.
+    let mut d = Document::new(64, 16, 8).unwrap();
+    let mut px = vec![0u8; TILE_PIXELS * 4];
+    for y in 0..TILE {
+        for x in 0..32 {
+            px[(y * TILE + x) * 4..][..4].copy_from_slice(&[200, 50, 50, 255]);
+        }
+    }
+    d.set_tile_rgba8(1, 0, 0, &px).unwrap();
+    let alpha = d.region_alpha(false, 1, 64, 16).unwrap();
+    assert_eq!((alpha[8 * 64 + 10], alpha[8 * 64 + 50]), (255, 0));
+    // A 2 x 1 subject mask: the left half is the subject; it replaces the (empty) selection.
+    let none = crate::refine::Params::default();
+    let pre = d.refine_preview(false, 1, &none, false, false, (&[255, 0], 2, 1), &[]).unwrap();
+    assert!(pre[8 * 64 + 5] > 200 && pre[8 * 64 + 60] < 50, "{} {}", pre[8 * 64 + 5], pre[8 * 64 + 60]);
+    let inv = d.refine_preview(false, 1, &none, true, false, (&[255, 0], 2, 1), &[]).unwrap();
+    assert!(inv[8 * 64 + 5] < 50, "Invert applies to the subject");
+    assert!(d.refine_preview(false, 1, &none, false, false, (&[255, 0, 1], 2, 1), &[]).is_err());
+    d.select_and_mask(false, 1, &none, false, false, (&[255, 0], 2, 1), &[]).unwrap();
+    assert!(d.selection_values()[8 * 64 + 5] > 0.8);
 }

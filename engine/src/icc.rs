@@ -437,9 +437,11 @@ pub struct Profile {
     pub icc_bytes: Option<Vec<u8>>,
 }
 
-const BUILTIN: [&str; 14] = [
+const BUILTIN: [&str; 16] = [
     SRGB,
     "Adobe RGB (1998)",
+    "Apple RGB",
+    "ColorMatch RGB",
     "Display P3",
     "ProPhoto RGB",
     "Rec. 2020",
@@ -501,6 +503,8 @@ impl Profile {
             SRGB => Profile::rgb(SRGB, SRGB_P, D65, Curve::Srgb),
             "Adobe RGB (1998)" => Profile::rgb(name, [[0.64, 0.33], [0.21, 0.71], [0.15, 0.06]], D65, Curve::Gamma(563.0 / 256.0)),
             "Display P3" => Profile::rgb(name, [[0.68, 0.32], [0.265, 0.69], [0.15, 0.06]], D65, Curve::Srgb),
+            "Apple RGB" => Profile::rgb(name, [[0.625, 0.34], [0.28, 0.595], [0.155, 0.07]], D65, Curve::Gamma(1.8)),
+            "ColorMatch RGB" => Profile::rgb(name, [[0.63, 0.34], [0.295, 0.605], [0.15, 0.075]], D50, Curve::Gamma(1.8)),
             "ProPhoto RGB" => Profile::rgb(name, [[0.734699, 0.265301], [0.159597, 0.840403], [0.036598, 0.000105]], D50, Curve::Romm),
             "Rec. 2020" => Profile::rgb(name, [[0.708, 0.292], [0.17, 0.797], [0.131, 0.046]], D65, Curve::Rec2020),
             "Gray Gamma 2.2" => Profile::gray(name, Curve::Gamma(2.2)),
@@ -1512,5 +1516,17 @@ mod tests {
             assert!(close(&got.map(|v| v as f64), &exact, 2.0 / 255.0), "{c:?}: {got:?} vs {exact:?}");
         }
     }
-}
 
+    #[test]
+    fn apple_and_colormatch_rgb_are_built_in_matrix_profiles_with_a_d50_white() {
+        for name in ["Apple RGB", "ColorMatch RGB"] {
+            assert!(builtin_names().contains(&name));
+            let p = Profile::builtin(name).unwrap();
+            let m = p.colorants.unwrap();
+            let white = [0, 1, 2].map(|r| m[r][0] + m[r][1] + m[r][2]);
+            assert!((0..3).all(|i| (white[i] - D50[i]).abs() < 1e-3), "{name}: {white:?}");
+            assert_eq!(p.trc.as_ref().unwrap()[0], Curve::Gamma(1.8));
+            assert!(p.icc().is_some(), "{name} writes as ICC");
+        }
+    }
+}

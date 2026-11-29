@@ -1311,7 +1311,7 @@ mod tests {
             blend: Blend::Normal,
             opacity: 1.0,
             overprint: false,
-            fill: FillContent::Solid(SolidFill { color: [0, 0, 0] }),
+            fill: FillContent::Solid(SolidFill { color: [0, 0, 0], intensity: 0.0 }),
         };
         let cov = with_cx([0, 0], |cx| stroke_coverage(&s, &square(), cx));
         // Row 20: the square's left edge is x = 10, its right edge x = 29.
@@ -1479,7 +1479,7 @@ mod tests {
                 blend: Blend::Normal,
                 opacity: 0.75,
                 overprint: false,
-                fill: FillContent::Solid(SolidFill { color: [0, 255, 0] }),
+                fill: FillContent::Solid(SolidFill { color: [0, 255, 0], intensity: 0.0 }),
             }],
             ..style()
         };
@@ -1510,7 +1510,7 @@ mod tests {
         // past the centre square; masks and a canvas edge inside the plane.
         let stroke = Stroke {
             present: true, enabled: true, size: 2.0, position: StrokePosition::Center, blend: Blend::Normal,
-            opacity: 0.9, overprint: false, fill: FillContent::Solid(SolidFill { color: [0, 255, 0] }),
+            opacity: 0.9, overprint: false, fill: FillContent::Solid(SolidFill { color: [0, 255, 0], intensity: 0.0 }),
         };
         let st = Style {
             drop_shadows: vec![Shadow { distance: 9.0, size: 30.0, spread: 0.2, ..shadow() }],

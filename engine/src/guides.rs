@@ -371,6 +371,7 @@ impl Document {
         let vm: Option<VectorMask> = serde_json::from_str(json).map_err(|e| format!("invalid vector mask: {e}"))?;
         if let Some(v) = &vm {
             v.validate()?;
+            self.refuse_background(id, "a vector mask")?;
         }
         self.node_mut(id)?.vector_mask = vm;
         Ok(())

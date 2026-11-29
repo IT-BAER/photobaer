@@ -22,9 +22,12 @@ import { rampCss, type Gradient } from './gradients/gradient.ts';
 import { LevelsCurvesBody, type SampleCanvas } from './LevelsCurvesBody.tsx';
 import { GalleryStack, localFields } from './filters/GalleryStack.tsx';
 import type { GalleryLayer, ParamValue } from './filters/lastFilter.ts';
-import { specOf } from './filters/schema.ts';
+import { specOf, type FilterSpec } from './filters/schema.ts';
+import { LENS_TOOLS } from './filters/LensTools.tsx';
 import { engineLabel } from './filters/labels.ts';
 import { choiceLabel } from './i18n/choices.ts';
+
+type FilterParams = Record<string, ParamValue>;
 
 type Run = (label: string | null, p: () => Promise<DocInfo | null>, selectAfter?: SelectAfter) => Promise<void>;
 export type OpenGradientEditor = (g: Gradient, onOk: (g: Gradient) => void) => void;
@@ -188,9 +191,9 @@ export function filterLabel(f: SmartFilterKind): string {
 
 // Properties for a smart object (B11-4): each filter's enable checkbox and opacity slider, and the params of
 // the selected filter (top one by default) through the adjustment bodies. Every edit is a "Smart Filter" step.
-export function SmartFiltersPanel({ node, run, openGradientEditor, pickLookupFile, sampleCanvas, openLiquify, openVanishingPoint }: {
+export function SmartFiltersPanel({ node, run, openGradientEditor, pickLookupFile, sampleCanvas, openLiquify, openVanishingPoint, openFilterEdit }: {
   node: LayerNode; run: Run; openGradientEditor: OpenGradientEditor; pickLookupFile: PickLookupFile; sampleCanvas: SampleCanvas;
-  openLiquify: (filterId: number) => void; openVanishingPoint: (filterId: number) => void;
+  openLiquify: (filterId: number) => void; openVanishingPoint: (filterId: number) => void; openFilterEdit?: (filterId: number, spec: FilterSpec, params: Record<string, ParamValue>) => void;
 }) {
   const filters = node.smart!.filters;
   const [picked, setPicked] = useState<number | null>(null);
@@ -222,6 +225,8 @@ export function SmartFiltersPanel({ node, run, openGradientEditor, pickLookupFil
             ? <button type="button" onClick={() => openLiquify(current.id)}><Trans>Edit in Liquify…</Trans></button>
             : spec?.id === 'vanishing_point'
             ? <button type="button" onClick={() => openVanishingPoint(current.id)}><Trans>Edit in Vanishing Point…</Trans></button>
+            : spec && openFilterEdit && LENS_TOOLS.has(spec.id)
+            ? <button type="button" onClick={() => openFilterEdit(current.id, spec, current.filter.params as FilterParams)}>{(filter => t`Edit in ${filter}…`)(filterLabel(current.filter))}</button>
             : spec && spec.params.some(p => p.kind === 'stack')
             ? <GalleryStack key={current.id} value={(current.filter.params as Record<string, ParamValue>).stack as GalleryLayer[]}
                 onChange={v => set(current.id, { filter: { kind: spec.id, params: { ...current.filter.params, stack: v } } as SmartFilterKind }, false)} />

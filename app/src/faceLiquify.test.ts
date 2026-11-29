@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { faceAt, faceField, FACE_ZERO, fromLandmarks, setEye, type Face, type FaceSettings } from './faceLiquify.ts';
+import { dragHandle, faceAt, faceField, faceHandles, faceState, FACE_ZERO, fromLandmarks, parseFaceState, setEye, warpFace, warpPoints, type Face, type FaceSettings } from './faceLiquify.ts';
 
 // A frontal face in a 1000 x 1000 document (doc px); the oval uses indices no feature uses.
 const W = 1000, H = 1000, OVAL = Array.from({ length: 16 }, (_, i) => 400 + i);
@@ -87,4 +87,45 @@ test('Face-Aware Liquify: the face under the pointer', () => {
   assert.equal(faceAt([a], 500, 500), 0);
   assert.equal(faceAt([], 500, 500), -1);
   assert.equal(faceAt([a, b], 495, 380), 0, 'inside face a only');
+});
+
+test('Face-Aware Liquify: landmarks move where the field shows their pixels', () => {
+  assert.deepEqual(warpPoints([[123, 45]], null, COLS, ROWS, SP), [[123, 45]]);
+  // Every node samples 3 px to its left: content moves 3 px right.
+  const shift = new Float32Array(COLS * ROWS * 2).map((_, i) => (i % 2 ? 0 : -3));
+  const [[x, y]] = warpPoints([[123, 45]], shift, COLS, ROWS, SP);
+  assert.ok(Math.abs(x - 126) < 1e-3 && Math.abs(y - 45) < 1e-3, `${x} ${y}`);
+  const f = faceField([face()], [with_({ eyeWidth: [100, 100] })], COLS, ROWS, SP)!;
+  const w = warpFace(face(), f, COLS, ROWS, SP);
+  assert.ok(w.eyes[0].outer[0] < 380 - 2 && w.eyes[1].outer[0] > 620 + 2, `wider eyes: ${w.eyes[0].outer} ${w.eyes[1].outer}`);
+  assert.deepEqual(w.chin, face().chin, 'the chin is outside every term');
+});
+
+test('Face-Aware Liquify: on-canvas handles drive the sliders', () => {
+  const f = face(), hs = faceHandles(f);
+  const find = (key: string, eye?: number) => hs.find(h => h.key === key && (eye === undefined || h.eye === eye))!;
+  for (const key of ['eyeSize', 'eyeHeight', 'eyeWidth', 'eyeTilt', 'noseHeight', 'noseWidth', 'smile', 'mouthWidth', 'upperLip', 'lowerLip', 'forehead', 'chinHeight', 'jawline', 'faceWidth']) {
+    assert.ok(hs.some(h => h.key === key), key);
+  }
+  const width = find('eyeWidth', 0);
+  assert.ok(width.dir[0] < -0.99, 'the first eye widens to the left');
+  const out = dragHandle(FACE_ZERO, width, -width.span / 2, 0, false);
+  assert.deepEqual(out.eyeWidth, [50, 0]);
+  assert.deepEqual(dragHandle(FACE_ZERO, width, width.span * 3, 0, true).eyeWidth, [-100, -100], 'linked and clamped');
+  const chin = find('chinHeight');
+  assert.equal(dragHandle(with_({ chinHeight: 10 }), chin, 0, chin.span / 4, false).chinHeight, 35, 'down makes the chin taller');
+  assert.equal(dragHandle(FACE_ZERO, find('smile'), 0, -find('smile').span, false).smile, 100, 'up smiles');
+});
+
+test('Face-Aware Liquify: the smart filter keeps faces and sliders for re-editing', () => {
+  const layout = { cols: COLS, rows: ROWS, spacing: SP };
+  const settings = [with_({ eyeSize: [20, -10], smile: 40 })];
+  const st = faceState([face()], settings, layout)!;
+  const back = parseFaceState(JSON.parse(JSON.stringify(st)), layout)!;
+  assert.deepEqual(back.settings, settings);
+  assert.deepEqual(back.faces, [face()].map(f => JSON.parse(JSON.stringify(f))));
+  assert.equal(faceState([face()], [FACE_ZERO], layout), null, 'zero sliders store nothing');
+  assert.equal(parseFaceState(st, { ...layout, spacing: 16 }), null, 'another mesh layout drops the faces');
+  assert.equal(parseFaceState({ ...st, settings: [{ smile: 'x' }] }, layout), null);
+  assert.equal(parseFaceState(null, layout), null);
 });

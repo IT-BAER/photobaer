@@ -1,4 +1,5 @@
 // Filter > Last Filter (docs/M5.md section 2): the last filter applied successfully in this session.
+import type { FaceState } from '../faceLiquify.ts';
 
 export type CurvePoint = { y: number; offset: number };
 export type PathPoint = { x: number; y: number };
@@ -8,7 +9,7 @@ export interface Light {
   targetX: number; targetY: number; color: string; enabled: boolean;
 }
 export type GalleryLayer = { kind: string; enabled: boolean; params: Record<string, ParamValue> };
-export type ParamValue = number | string | boolean | PathPoint | number[] | CurvePoint[] | PathPoint[] | Light[] | Pin[] | PathPoint[][] | GalleryLayer[];
+export type ParamValue = number | string | boolean | PathPoint | number[] | CurvePoint[] | PathPoint[] | Light[] | Pin[] | PathPoint[][] | GalleryLayer[] | FaceState;
 export interface AppliedFilter { kind: string; params: Record<string, ParamValue>; label: string }
 
 let last: AppliedFilter | null = null;

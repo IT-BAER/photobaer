@@ -183,3 +183,55 @@ fn edits_upsample_smoothly_and_keep_refine_codes() {
     assert_eq!(&up[4..8], &[REFINE; 4]);
     assert_eq!(upsample_edits(&[], 2, 1, 8, 2), Vec::<u8>::new(), "no edits stay none");
 }
+
+#[test]
+fn settings_take_refine_mode_and_refine_hair() {
+    let p = Params::from_slice(&[8.0, 0.0, 0.0, 0.0, 0.0, 0.0, 1.0, 1.0]).unwrap();
+    assert!(p.object_aware && p.hair);
+    let p = Params::from_slice(&[8.0, 0.0, 0.0, 0.0, 0.0, 0.0]).unwrap();
+    assert!(!p.object_aware && !p.hair, "six settings are Color Aware without Refine Hair");
+    assert!(Params::from_slice(&[0.0; 7]).is_err());
+}
+
+#[test]
+fn object_aware_keeps_the_selection_edge_where_color_aware_snaps_to_colors() {
+    let (w, h) = (96, 24);
+    let img = two_tone(w, h, 40);
+    let sel = cols(w, h, 44, w);
+    let color = refine(&sel, &img, w, h, &Params { radius: 8.0, ..none() }, 1.0, &[]);
+    let object = refine(&sel, &img, w, h, &Params { radius: 8.0, object_aware: true, ..none() }, 1.0, &[]);
+    let at = |r: &super::Refined, x: usize| r.alpha[12 * w + x];
+    assert!(at(&color, 41) > 0.9, "color aware follows the color edge: {}", at(&color, 41));
+    assert!(at(&object, 41) < 0.5 && at(&object, 47) > 0.5, "object aware follows the mask: {} {}", at(&object, 41), at(&object, 47));
+    assert!(object.band[12 * w + 44]);
+}
+
+#[test]
+fn object_aware_softens_an_edge_the_colors_cannot_place() {
+    let (w, h) = (64, 8);
+    let img = two_tone(w, h, 0);
+    let sel = cols(w, h, 32, w);
+    let color = refine(&sel, &img, w, h, &Params { radius: 6.0, ..none() }, 1.0, &[]);
+    assert_eq!(color.alpha, sel, "one color carries no edge information");
+    let object = refine(&sel, &img, w, h, &Params { radius: 6.0, object_aware: true, ..none() }, 1.0, &[]);
+    let row: Vec<f32> = (28..36).map(|x| object.alpha[4 * w + x]).collect();
+    assert!(row.windows(2).all(|p| p[0] <= p[1]), "{row:?}");
+    assert!(row[3] > 0.0 && row[3] < 0.5 && row[4] > 0.5 && row[4] < 1.0, "{row:?}");
+}
+
+#[test]
+fn refine_hair_refines_the_boundary_band_without_a_radius() {
+    let (w, h) = (96, 24);
+    let img = two_tone(w, h, 40);
+    let sel = cols(w, h, 42, w);
+    let plain = refine(&sel, &img, w, h, &none(), 1.0, &[]);
+    assert_eq!(plain.alpha, sel);
+    let hair = refine(&sel, &img, w, h, &Params { hair: true, ..none() }, 1.0, &[]);
+    assert!(hair.alpha[12 * w + 41] > 0.9, "the band snaps to the color edge: {}", hair.alpha[12 * w + 41]);
+    assert!(hair.band[12 * w + 41] && !hair.band[12 * w + 10] && !hair.band[12 * w + 80]);
+    // Brush edits win over Refine Hair.
+    let mut keep = vec![128u8; w * h];
+    (0..h).for_each(|y| keep[y * w + 41] = KEEP_EDGE);
+    let kept = refine(&sel, &img, w, h, &Params { hair: true, ..none() }, 1.0, &keep);
+    assert_eq!(kept.alpha[12 * w + 41], 0.0);
+}

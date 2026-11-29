@@ -1,12 +1,16 @@
 // File > Scripts > Image Processor and Load Files into Stack.
 import { useImperativeHandle, useRef, useState, useSyncExternalStore, type Ref } from 'react';
-import { plural, t } from '@lingui/core/macro';
+import type { MessageDescriptor } from '@lingui/core';
+import { msg, plural, t } from '@lingui/core/macro';
 import { Trans } from '@lingui/react/macro';
 import { actions } from './app/actionsStore.ts';
 import { NumberInput } from './shell/NumberInput.tsx';
+import { i18n } from './i18n/index.ts';
+import { STACK_STATS, type StackStat } from './statistics.ts';
 
 const ACCEPT = 'image/*,.psd,.psb,.exr,.hdr,.svg,.ico';
 type DirPicker = { showDirectoryPicker?: (o: object) => Promise<FileSystemDirectoryHandle> };
+const IMAGE = /\.(png|jpe?g|webp|gif|bmp|avif|tiff?|psd|psb|exr|hdr|svg|ico)$/i;
 
 function pick(multiple: boolean, done: (files: File[]) => void) {
   const input = Object.assign(document.createElement('input'), { type: 'file', multiple, accept: ACCEPT });
@@ -18,7 +22,8 @@ const count = (n: number) => (n ? plural(n, { one: '# file', other: '# files' })
 export interface Fit { on: boolean; w: number; h: number }
 export interface ImageProcessorOptions {
   source: 'opened' | 'files'; files: File[];
-  dest: 'folder' | 'download'; folder: FileSystemDirectoryHandle | null;
+  // `same`: the type folders go into `sourceDir`, the folder the files were read from.
+  dest: 'folder' | 'download' | 'same'; folder: FileSystemDirectoryHandle | null; sourceDir: FileSystemDirectoryHandle | null;
   jpeg: { on: boolean; quality: number; srgb: boolean; fit: Fit };
   psd: { on: boolean; fit: Fit };
   tiff: { on: boolean; lzw: boolean; fit: Fit };
@@ -44,7 +49,7 @@ export function ImageProcessorDialog({ ref, start }: { ref: Ref<ScriptDialogHand
   const canFolder = !!(window as unknown as DirPicker).showDirectoryPicker;
   const fit = { on: false, w: 1024, h: 1024 };
   const [o, setO] = useState<ImageProcessorOptions>({
-    source: 'opened', files: [], dest: canFolder ? 'folder' : 'download', folder: null,
+    source: 'opened', files: [], dest: canFolder ? 'folder' : 'download', folder: null, sourceDir: null,
     jpeg: { on: true, quality: 5, srgb: true, fit }, psd: { on: false, fit }, tiff: { on: false, lzw: true, fit }, png: { on: false, fit },
     action: { on: false, setId: '', actionId: '' }, copyright: '', icc: true,
   });
@@ -53,7 +58,7 @@ export function ImageProcessorDialog({ ref, start }: { ref: Ref<ScriptDialogHand
   useImperativeHandle(ref, () => ({
     open() {
       const s = actions.set ?? actions.sets[0];
-      setO(p => ({ ...p, files: [], folder: null, action: { ...p.action, setId: s?.id ?? '', actionId: s?.actions[0]?.id ?? '' } }));
+      setO(p => ({ ...p, files: [], folder: null, sourceDir: null, dest: p.dest === 'same' ? 'folder' : p.dest, action: { ...p.action, setId: s?.id ?? '', actionId: s?.actions[0]?.id ?? '' } }));
       dialog.current?.showModal();
     },
   }));
@@ -64,7 +69,18 @@ export function ImageProcessorDialog({ ref, start }: { ref: Ref<ScriptDialogHand
     } catch { /* cancelled */ }
   }
 
-  const ready = (o.source === 'opened' || o.files.length > 0) && (o.dest !== 'folder' || !!o.folder) && (o.jpeg.on || o.psd.on || o.tiff.on || o.png.on)
+  async function pickSourceFolder() {
+    try {
+      const dir = await (window as unknown as DirPicker).showDirectoryPicker!({ mode: 'readwrite' });
+      const files: File[] = [];
+      for await (const h of (dir as unknown as { values(): AsyncIterable<FileSystemHandle> }).values()) {
+        if (h.kind === 'file' && IMAGE.test(h.name)) files.push(await (h as FileSystemFileHandle).getFile());
+      }
+      setO(p => ({ ...p, source: 'files', files, sourceDir: dir }));
+    } catch { /* cancelled */ }
+  }
+
+  const ready = (o.source === 'opened' || o.files.length > 0) && (o.dest !== 'folder' || !!o.folder) && (o.dest !== 'same' || !!o.sourceDir) && (o.jpeg.on || o.psd.on || o.tiff.on || o.png.on)
     && (!o.action.on || !!set?.actions.some(a => a.id === o.action.actionId));
   return (
     <dialog ref={dialog} className="mode-dialog batch-dialog" aria-label={t`Image Processor`}>
@@ -75,7 +91,8 @@ export function ImageProcessorDialog({ ref, start }: { ref: Ref<ScriptDialogHand
           <label className="radio"><input type="radio" name="ip-source" checked={o.source === 'opened'} onChange={() => setO({ ...o, source: 'opened' })} /> <Trans>Use Open Images</Trans></label>
           <div className="row">
             <label className="radio"><input type="radio" name="ip-source" checked={o.source === 'files'} onChange={() => setO({ ...o, source: 'files' })} /> <Trans>Files</Trans></label>
-            <button type="button" onClick={() => pick(true, files => setO(p => ({ ...p, source: 'files', files })))}><Trans>Choose…</Trans></button>
+            <button type="button" onClick={() => pick(true, files => setO(p => ({ ...p, source: 'files', files, sourceDir: null, dest: p.dest === 'same' ? 'folder' : p.dest })))}><Trans>Choose…</Trans></button>
+            {canFolder && <button type="button" onClick={() => void pickSourceFolder()}><Trans>Choose Folder…</Trans></button>}
             <span className="hint">{count(o.files.length)}</span>
           </div>
         </fieldset>
@@ -86,6 +103,7 @@ export function ImageProcessorDialog({ ref, start }: { ref: Ref<ScriptDialogHand
             <button type="button" onClick={() => void pickFolder()}><Trans>Choose…</Trans></button>
             <span className="hint">{o.folder?.name ?? ''}</span>
           </div>}
+          {canFolder && <label className="radio"><input type="radio" name="ip-dest" checked={o.dest === 'same'} disabled={!o.sourceDir} onChange={() => setO({ ...o, dest: 'same' })} /> <Trans>Save in Same Location</Trans></label>}
           <label className="radio"><input type="radio" name="ip-dest" checked={o.dest === 'download'} onChange={() => setO({ ...o, dest: 'download' })} /> <Trans>Downloads</Trans></label>
           <p className="hint"><Trans>In a folder each type goes into a subfolder named JPEG, PSD, TIFF or PNG.</Trans></p>
         </fieldset>
@@ -133,24 +151,36 @@ export function ImageProcessorDialog({ ref, start }: { ref: Ref<ScriptDialogHand
   );
 }
 
-export function LoadStackDialog({ ref, start }: { ref: Ref<ScriptDialogHandle>; start: (files: File[], align: boolean, smart: boolean) => void }) {
+type OpenFiles = { (): Thenable };
+interface Thenable { then(f: (files: File[]) => unknown): unknown }
+const STAT_NAMES: Record<StackStat, MessageDescriptor> = {
+  mean: msg`Mean`, median: msg`Median`, minimum: msg`Minimum`, maximum: msg`Maximum`, range: msg`Range`, summation: msg`Summation`,
+  standard_deviation: msg`Standard Deviation`, variance: msg`Variance`, entropy: msg`Entropy`, kurtosis: msg`Kurtosis`, skewness: msg`Skewness`,
+};
+
+// Load Files into Stack, and with `statistics` File > Scripts > Statistics (a stack mode instead of the alignment and smart object options).
+// `openFiles` gives the open documents as files.
+export function LoadStackDialog({ ref, start, openFiles, statistics }: { ref: Ref<ScriptDialogHandle>; start: (files: File[], align: boolean, smart: boolean, mode: StackStat) => void; openFiles: OpenFiles; statistics?: boolean }) {
   const dialog = useRef<HTMLDialogElement>(null);
   const [files, setFiles] = useState<File[]>([]);
   const [align, setAlign] = useState(false);
   const [smart, setSmart] = useState(false);
+  const [mode, setMode] = useState<StackStat>('mean');
   useImperativeHandle(ref, () => ({ open() { setFiles([]); dialog.current?.showModal(); } }));
   return (
-    <dialog ref={dialog} className="mode-dialog batch-dialog" aria-label={t`Load Layers`}>
-      <form onSubmit={e => { e.preventDefault(); if (!files.length) return; dialog.current?.close(); start(files, align, smart); }}>
-        <h2><Trans>Load Layers</Trans></h2>
+    <dialog ref={dialog} className="mode-dialog batch-dialog" aria-label={statistics ? t`Statistics` : t`Load Layers`}>
+      <form onSubmit={e => { e.preventDefault(); if (!files.length) return; dialog.current?.close(); start(files, align, smart, mode); }}>
+        <h2>{statistics ? <Trans>Statistics</Trans> : <Trans>Load Layers</Trans>}</h2>
+        {statistics && <label><Trans>Choose Stack Mode</Trans> <select aria-label={t`Stack Mode`} value={mode} onChange={e => setMode(e.currentTarget.value as StackStat)}>{STACK_STATS.map(m => <option key={m} value={m}>{i18n._(STAT_NAMES[m])}</option>)}</select></label>}
         <div className="row">
           <button type="button" onClick={() => pick(true, f => setFiles(p => [...p, ...f]))}><Trans>Browse…</Trans></button>
+          <button type="button" onClick={() => void openFiles().then(f => setFiles(p => [...p, ...f]))}><Trans>Add Open Files</Trans></button>
           <button type="button" disabled={!files.length} onClick={() => setFiles([])}><Trans>Remove All</Trans></button>
           <span className="hint">{count(files.length)}</span>
         </div>
         {files.length > 0 && <ol className="hint">{files.map((f, i) => <li key={i}>{f.name}</li>)}</ol>}
-        <label className="radio"><input type="checkbox" checked={align} onChange={e => setAlign(e.currentTarget.checked)} /> <Trans>Attempt to Automatically Align Source Images</Trans></label>
-        <label className="radio"><input type="checkbox" checked={smart} onChange={e => setSmart(e.currentTarget.checked)} /> <Trans>Create Smart Object after Loading Layers</Trans></label>
+        {!statistics && <label className="radio"><input type="checkbox" checked={align} onChange={e => setAlign(e.currentTarget.checked)} /> <Trans>Attempt to Automatically Align Source Images</Trans></label>}
+        {!statistics && <label className="radio"><input type="checkbox" checked={smart} onChange={e => setSmart(e.currentTarget.checked)} /> <Trans>Create Smart Object after Loading Layers</Trans></label>}
         <div className="actions">
           <button type="button" onClick={() => dialog.current?.close()}><Trans>Cancel</Trans></button>
           <button type="submit" className="primary" disabled={!files.length}><Trans>OK</Trans></button>

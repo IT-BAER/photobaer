@@ -107,6 +107,14 @@ export class History {
     }
   }
 
+  // Undoes the last `n` steps and forgets them: nothing is left to redo.
+  revert(n: number) {
+    let moved = false;
+    for (; n > 0 && this.undo(); n--) moved = true;
+    this.#free(this.#redo.splice(0));
+    return moved;
+  }
+
   undo() { return this.#move(this.#undo, this.#redo); }
   redo() { return this.#move(this.#redo, this.#undo); }
 

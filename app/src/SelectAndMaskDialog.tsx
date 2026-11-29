@@ -1,6 +1,7 @@
 // Select > Select and Mask: refines the selection against the active layer (or all layers). View modes with Show
 // Edge and Show Original, the Brush (add, subtract) and the Refine Edge Brush (expand the detection area, restore the
-// original edge), Edge Detection, Global Refinements and Output Settings with Remember Settings.
+// original edge), Select Subject and Refine Hair, Edge Detection with Refine Mode, Global Refinements and Output
+// Settings with Remember Settings.
 import { useEffect, useImperativeHandle, useRef, useState, type KeyboardEvent as ReactKeyboardEvent, type PointerEvent as ReactPointerEvent, type ReactNode, type Ref } from 'react';
 import type { MessageDescriptor } from '@lingui/core';
 import { msg, t } from '@lingui/core/macro';
@@ -31,7 +32,9 @@ const OUTPUT_LABEL: Record<RefineOutput, MessageDescriptor> = {
 const PLAIN_OUTPUTS = new Set<RefineOutput>(['selection', 'layerMask']);
 const STORE = 'photobaer.selectAndMask';
 
-type Image = { w: number; h: number; data: Uint8Array; sel: Uint8Array };
+type Image = { w: number; h: number; data: Uint8Array; alpha: Uint8Array; sel: Uint8Array };
+// The subject mask over the canvas (null: no subject, undefined: cancelled).
+export type SubjectMask = { (layer: number): Promise<{ data: Uint8Array; w: number; h: number } | null | undefined> };
 type Tool = 'brush' | 'refine';
 
 function stored(): string | null {
@@ -50,7 +53,7 @@ function Slider({ label, value, range, step = 1, unit, set }: { label: ReactNode
   );
 }
 
-export function SelectAndMaskDialog({ ref, doc, run, setError }: { ref: Ref<SelectAndMaskHandle>; doc: DocInfo | null; run: Run; setError: (e: string | null) => void }) {
+export function SelectAndMaskDialog({ ref, doc, run, setError, subjectMask }: { ref: Ref<SelectAndMaskHandle>; doc: DocInfo | null; run: Run; setError: (e: string | null) => void; subjectMask: SubjectMask }) {
   const dialog = useRef<HTMLDialogElement>(null);
   const canvas = useRef<HTMLCanvasElement>(null);
   const [layer, setLayer] = useState<{ id: number; hasMask: boolean } | null>(null);
@@ -58,7 +61,7 @@ export function SelectAndMaskDialog({ ref, doc, run, setError }: { ref: Ref<Sele
   const [prev, setPrev] = useState<{ alpha: Uint8Array; band: Uint8Array } | null>(null);
   const [rem, setRem] = useState<Remembered>(DEFAULTS), [remember, setRemember] = useState(false);
   const [base, setBase] = useState<RefineBase>({ invert: false, clear: false });
-  const [sampleAll, setSampleAll] = useState(false);
+  const [sampleAll, setSampleAll] = useState(false), [finding, setFinding] = useState(false);
   const [showEdge, setShowEdge] = useState(false), [showOriginal, setShowOriginal] = useState(false);
   const [tool, setTool] = useState<Tool | null>(null), [add, setAdd] = useState(true), [size, setSize] = useState(25);
   // Brush codes at the working size; `edited` counts finished strokes, so the preview follows them.
@@ -74,7 +77,7 @@ export function SelectAndMaskDialog({ ref, doc, run, setError }: { ref: Ref<Sele
     setImg(null); setPrev(null);
     client.call('refineImage', id, all).then(im => {
       if (opened.current !== mine) return;
-      setImg({ w: im.w, h: im.h, data: new Uint8Array(im.data), sel: new Uint8Array(im.sel) });
+      setImg({ w: im.w, h: im.h, data: new Uint8Array(im.data), alpha: new Uint8Array(im.alpha), sel: new Uint8Array(im.sel) });
       if (edits.current?.length !== im.w * im.h) edits.current = new Uint8Array(im.w * im.h).fill(EDIT.none);
     }, e => { dialog.current?.close(); setError(errorText(e)); });
   }
@@ -110,7 +113,7 @@ export function SelectAndMaskDialog({ ref, doc, run, setError }: { ref: Ref<Sele
     const ctx = c.getContext('2d');
     if (!ctx) return;
     const alpha = prev?.alpha ?? img.sel, band = prev?.band ?? new Uint8Array(img.w * img.h);
-    const o = { view: rem.view, opacity: rem.opacity[rem.view] / 100, showEdge, showOriginal };
+    const o = { view: rem.view, opacity: rem.opacity[rem.view] / 100, showEdge, showOriginal, layer: img.alpha };
     ctx.putImageData(new ImageData(refineView(img.data, img.w, alpha, band, img.sel, edits.current, o), img.w, img.h), 0, 0);
   }
   useEffect(draw, [img, prev, rem.view, rem.opacity, showEdge, showOriginal]);
@@ -143,6 +146,25 @@ export function SelectAndMaskDialog({ ref, doc, run, setError }: { ref: Ref<Sele
     setBase({ invert: false, clear: true });
     edits.current?.fill(EDIT.none);
     setEdited(0);
+  }
+
+  // Select Subject: the subject (with the model, or without it when the user picks that) replaces the working mask.
+  async function selectSubject() {
+    if (!layer || finding) return;
+    const mine = opened.current;
+    setFinding(true);
+    try {
+      const m = await subjectMask(layer.id);
+      if (m === undefined || opened.current !== mine) return;
+      if (!m || !m.data.some(v => v >= 128)) { setError(t`No subject found`); return; }
+      setBase({ invert: false, clear: false, subject: m });
+      edits.current?.fill(EDIT.none);
+      setEdited(0);
+    } catch (e) {
+      setError(errorText(e));
+    } finally {
+      setFinding(false);
+    }
   }
 
   function setDecontaminate(on: boolean) {
@@ -193,6 +215,8 @@ export function SelectAndMaskDialog({ ref, doc, run, setError }: { ref: Ref<Sele
           </div>
           <label><Trans>Size</Trans> <input type="number" min={1} max={2500} value={size} onChange={e => setSize(Math.min(2500, Math.max(1, Number(e.target.value) || 1)))} /> px</label>
           <label><input type="checkbox" checked={sampleAll} onChange={e => { setSampleAll(e.target.checked); if (layer) load(layer.id, e.target.checked); }} /> <Trans>Sample All Layers</Trans></label>
+          <button type="button" disabled={!img || finding} onClick={() => void selectSubject()}><Trans>Select Subject</Trans></button>
+          <button type="button" disabled={!img} aria-pressed={s.hair} title={t`Refine the edge along the whole selection border`} onClick={() => setS({ hair: !s.hair })}><Trans>Refine Hair</Trans></button>
         </div>
         <div className="focus-area-body select-mask-body">
           <div className="focus-area-stage">
@@ -214,6 +238,10 @@ export function SelectAndMaskDialog({ ref, doc, run, setError }: { ref: Ref<Sele
               <Slider label={<Trans>Opacity</Trans>} value={opacity} range={[0, 100]} unit="%" set={v => setRem(r => ({ ...r, opacity: { ...r.opacity, [r.view]: v } }))} />
             )}
             <h3><Trans>Edge Detection</Trans></h3>
+            <label><Trans>Refine Mode</Trans> <select value={s.object_aware ? 'object' : 'color'} onChange={e => setS({ object_aware: e.target.value === 'object' })}>
+              <option value="color">{t`Color Aware`}</option>
+              <option value="object">{t`Object Aware`}</option>
+            </select></label>
             <Slider label={<Trans>Radius</Trans>} value={s.radius} range={RANGES.radius} unit="px" set={v => setS({ radius: v })} />
             <label><input type="checkbox" checked={s.smart_radius} onChange={e => setS({ smart_radius: e.target.checked })} /> <Trans>Smart Radius</Trans></label>
             <h3><Trans>Global Refinements</Trans></h3>

@@ -7,6 +7,45 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- Window > Timeline: frame animations (frames with thumbnails, per-frame visibility, position and opacity, frame delays, looping, playback, undoable), saved as animated GIFs by Save for Web; Layer > Video Layers > New Video Layer from File… shows a time ruler with a playhead that updates the layer from the video. PSD keeps the current frame only, with a warning.
+- Color Settings: Blend RGB Colors Using Gamma (1.00 to 2.20) for layer blending in RGB documents; Profile Mismatches: Ask When Pasting with the Paste Profile Mismatch dialog; copies to the system clipboard carry the document profile and pasted images convert from their embedded profile.
+- 32 Bits/Channel: shapes and type keep the Color Picker Intensity; converting to 32-bit sets blend modes 32-bit images do not offer to Normal and says so; Apple RGB and ColorMatch RGB built-in profiles.
+- File > Open of camera raws (DNG with uncompressed or lossless JPEG Bayer or linear data; CR2 and uncompressed NEF, ARW, PEF and ORF with estimated levels and auto white balance): a Camera Raw develop dialog with preview and the Camera Raw Filter controls over the as-shot white balance; OK opens a 16-bit document.
+- Actions: Load Actions reads Photoshop .atn files (known commands become steps, others stay as disabled steps with their name); recording keeps Set Foreground/Background Color and tool option steps; Undo while recording takes back the last step; path, channel, guide and smart filter references play by name or place; strokes with a sampled tip carry the tip.
+- Batch: Save and Close destination, File Naming with up to six parts and a starting serial number, Override Action "Open" and "Save As" Commands; same-named outputs get a number instead of overwriting; Batch refuses to start while recording.
+- Auto-Align Layers and Photomerge: Collage, Cylindrical and Spherical projections (focal length estimated from the matches), Vignette Removal and Geometric Distortion Correction; Merge to HDR Pro: Browse… for image files, 16/8 Bit mode with the HDR Toning methods and a Local Adaptation toning curve.
+- Edit > Toolbar…: Customize Toolbar moves tools between toolbar groups and Extra Tools (drag or Move to), Restore Defaults, Clear Tools, Save/Load Preset; the layout is saved with the workspace and Extra Tools open from the toolbar's … button.
+- Edit > Menus… > Panel Menus: hide and colour the items of the Layers panel menu.
+- Edit > Preferences: General (Image Interpolation, Zoom with Scroll Wheel, Zoom Clicked Point to Center), Interface (Color Theme), Workspace (Large Tabs), Tools (Show Tooltips, Use Shift Key for Tool Switch), File Handling (Recent File List Contains), Export, Performance (memory the browser reports), Transparency & Gamut (grid size and colors) and Type (Use Smart Quotes).
+- File > File Info keeps every XMP property it has no field for: they survive open and save and show in Raw Data; compressed PNG iTXt XMP is read.
+- File > Generate > Image Assets: sizes ("48x48 icon@2x.png", "?x100", in/cm/mm), subfolders ("folder/name.jpg80%"), a "default" layer that adds scaled variants with folders and suffixes, and one output folder for the whole session.
+- File > Package writes a folder with the PSD and a Links folder holding a copy of each linked file (downloads each file without folder access).
+- File > Print: Color Handling (Printer or photobaer Manages Colors) with Printer Profile, Rendering Intent and Black Point Compensation, and one page per artboard.
+- File > Import > Variable Data Sets reads UTF-8, UTF-16 LE/BE and Windows Western (1252); Data Sets as Files has File Naming parts (document and data set name, number, serial letter, date).
+- Apply Data Set keeps each text run's and paragraph's style over its character range and renames a type layer still named after its text.
+- File > Scripts > Statistics…: stacks files and reduces them to one pixel layer by a stack mode (Mean, Median, Minimum, Maximum, Range, Summation, Standard Deviation, Variance, Entropy, Kurtosis, Skewness); Load Files into Stack gains Add Open Files and centers each file.
+- Image Processor: Save in Same Location (choose a source folder, the type folders are written inside it). Scripts can open, save and close documents (`app.open`, `app.save`, `app.close`).
+- File > Scripts: Flatten All Layer Effects keeps the layer mask, a disabled vector mask, the color label and the link group; Delete All Empty Layers skips locked layers, clipping bases and the last layer; the Image Processor leaves no redo entries on open documents.
+- Filter > Lens Correction…: Auto Correction tab with lens profiles imported from lensfun XML files (kept in the browser), matched on the camera data and interpolated at the focal length, with Geometric Distortion, Chromatic Aberration and Vignette; Show Grid with size and colour, and the Straighten tool (drag a line to level it). Filter > Adaptive Wide Angle…: constraint lines that follow the projection, Shift for horizontal or vertical, the focal length fitted to the arcs, kept in the smart filter.
+- Edit > Keyboard Shortcuts… and Edit > Menus…: named shortcut sets for menu commands and tools (assign, conflict warning with Accept/Undo, reserved keys refused, Use Default, Summarize), menu item visibility and colours with Show All Menu Items; saved across reloads.
+- Edit > Presets > Preset Manager… (rename, delete, reorder, load and save sets for brushes, swatches, gradients, styles, patterns, custom shapes and tool presets) and Export/Import Presets… (one versioned preset file, imports append and rename clashes).
+- View > Pixel Aspect Ratio (video presets, Custom, Delete and Reset Pixel Aspect Ratios, stored in the document and
+  in PSD), View > Pixel Aspect Ratio Correction and View > Pattern Preview (the document tiled around itself).
+- Move tool: a press whose layer lookup fails shows the error and no longer blocks every later drag.
+- A real Background layer: opaque new documents and Flatten Image create it, it stays locked at the bottom, Layer > Layer from Background… and Background from Layer convert both ways, and PSD files keep it.
+- OpenEXR: every image part of a multi-part file opens as its own layer (the first part on top), deep scanline and deep tiled files open flattened front to back, and B44/B44A channels with pLinear set decode.
+- Channels panel: Shift+click targets color and saved channels together, a brush stroke paints every targeted saved channel live, and spot and alpha channel colors from color books open as their alternate color.
+- Opaque JPEG, PNG and other raster files open as the Background layer; crop past the canvas, Rotate Canvas, Reveal All, filters that leave empty areas and Cut fill it with the background color.
+- Save for Web: Perceptual, Selective, Adaptive and Restrictive (Web) color reduction, Noise dither, Web Snap, Lossy GIF, GIF Transparency Dither, PNG-8 with partial transparency, interlaced GIF and PNG and progressive JPEG.
+- Export: WebP files carry the File Info; Layers to Files has a File Name Prefix, can export the layers of each layer comp and no longer overwrites earlier exports in the same folder (_1, _2); Artboards to PDF embeds the document color profile and can apply a layer comp; Paths to SVG asks which paths to write; Layer Comps to Files is one dialog with every file type.
+- Select and Mask: Refine Mode (Color Aware, Object Aware), Refine Hair and Select Subject inside the workspace; On Layers shows the layer over transparency.
+- Face-Aware Liquify: draggable on-canvas handles for eyes, nose, mouth and face shape, outlines that follow the warp, and face settings that reopen when a Liquify smart filter is edited again.
+- Edit > Check Spelling… for type layers (Ignore, Ignore All, Change, Change All, Add, Check All Layers) with Hunspell dictionaries you load in Edit > Preferences > Dictionaries… and a user dictionary.
+- Layer > Frame from Layers: puts each selected pixel layer or smart object into a frame (a group whose rectangle vector mask clips it); PSD saves frames as groups with a vector mask.
+- Layer effects of groups and of masked fill layers stay cached when the group or the fill layer's mask moves by whole pixels, so the moved layer draws without rendering its effects again.
+
 ## [0.6.0] - 2026-11-16
 
 ### Added
@@ -113,6 +152,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- A click with the Type tool removed the new type layer at once, because the Layers panel thumbnail refresh closed
+  the empty type session. Panel refreshes now leave the session open.
+- An edit made while the Timeline plays stops playback first, so it lands in the selected frame and stays. Before,
+  the next played frame dropped the edit while its history step remained.
+- Undo while recording an action after a Redo no longer deletes an earlier recorded step.
+- Camera raws with oversized tile tags, a one-slice CR2 layout wider than the frame, or a lossless JPEG point
+  transform at or above its precision show an error instead of stopping the worker.
 - Save As PSD and PSB keep layer pixels and layer masks outside the canvas at 8, 16 and 32 bits, and opening puts
   them back at the same position. Before, those pixels were lost without a warning.
 - Errors of Export As size estimates, of opening EXR and HDR files and of Save As ICO, and the warnings of Save As

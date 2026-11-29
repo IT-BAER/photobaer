@@ -4,6 +4,7 @@ import { i18n } from '../i18n/index.ts';
 import { keysLabel } from '../i18n/keys.ts';
 import { SLOTS, TOOLS } from '../shell/tools.ts';
 import type { Item } from './helpers.ts';
+import { effectiveToolKey, keyboardState, type KeyboardState } from './keymap.ts';
 
 export interface ShortcutRow { command: string; keys: string }
 export interface ShortcutGroup { id: string; title: string; rows: ShortcutRow[] }
@@ -27,15 +28,16 @@ const TOOL_KEY = msg`Tool Key`;
 // Shown keys: the UI language's modifier and key names.
 const shown = (keys: string) => keysLabel(keys).replace(/Space/, i18n._(SPACE)).replace('Tool Key', i18n._(TOOL_KEY));
 
-// Every menu command with a shortcut (one group per menu, `title` translates the menu name), the tools and the other keys.
-export function shortcutGroups(menus: Record<string, Item[]>, title: (menu: string) => string): ShortcutGroup[] {
+// Every menu command with a shortcut (one group per menu, `title` translates the menu name), the tools (keys of `keys`) and the other keys.
+export function shortcutGroups(menus: Record<string, Item[]>, title: (menu: string) => string, keys: KeyboardState = keyboardState()): ShortcutGroup[] {
   const strip = (label: string) => label.replace(/^✓ /, '');
   const menuRows = (items: Item[], trail: string[]): ShortcutRow[] => items.flatMap(i => [
     ...(i.keys && i.keys !== '›' ? [{ command: [...trail, strip(i.label)].join(' > '), keys: shown(i.keys) }] : []),
     ...(i.sub ? menuRows(i.sub, [...trail, strip(i.label)]) : []),
   ]);
   const groups = Object.entries(menus).map(([name, items]) => ({ id: name, title: title(name), rows: menuRows(items, []) }));
-  const tools = SLOTS.filter(s => s.key).flatMap(s => s.tools.map(id => ({ command: i18n._(TOOLS[id].label), keys: shown(s.key.toUpperCase()) })));
+  const tools = SLOTS.flatMap(s => s.tools).map(id => ({ id, key: effectiveToolKey(keys, id) })).filter(x => x.key)
+    .map(x => ({ command: i18n._(TOOLS[x.id].label), keys: shown(x.key) }));
   return [
     ...groups.filter(g => g.rows.length),
     { id: 'Tools', title: i18n._(msg`Tools`), rows: tools },

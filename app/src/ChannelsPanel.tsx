@@ -113,6 +113,7 @@ export function ChannelsPanel({ doc, run, live = 0, view, setView, setError, act
   const spotTitle = spotForm?.id == null ? t`New Spot Channel` : t`Spot Channel Options`;
   const targets = (view.alphaTargets ?? []).filter(id => doc.channels.some(c => c.id === id));
   const sel = targets[0] ?? null;
+  const withColor = !!view.withColor && targets.length > 0;
   const maskName = masked?.name ?? '';
   const maskLabel = t`${maskName} Mask`;
   const colorOn = view.rgb.every(Boolean) && view.ink == null;
@@ -171,12 +172,12 @@ export function ChannelsPanel({ doc, run, live = 0, view, setView, setError, act
     <div className="layers-panel channels-panel">
       <div className="panel-tabs"><span className="panel-tab"><Trans>Channels</Trans></span></div>
       <div className="layers-tree" role="listbox" aria-label={t`Channels`}>
-        {row('rgb', doc.mode ? COMPOSITE_NAME[doc.mode.kind] : doc.gray ? 'Gray' : 'RGB', colorOn, colorOn && !view.alpha.length && !targets.length && active?.target !== 'mask', thumbs.color[0], () => setView({ ...view, ink: null, rgb: colorOn ? [false, false, false] : [true, true, true] }), () => { setView(COMPOSITE); if (active?.target === 'mask') setActive({ id: active.id, target: 'pixels' }); }, undefined, 'Ctrl+2')}
+        {row('rgb', doc.mode ? COMPOSITE_NAME[doc.mode.kind] : doc.gray ? 'Gray' : 'RGB', colorOn, colorOn && (withColor || (!view.alpha.length && !targets.length)) && active?.target !== 'mask', thumbs.color[0], () => setView({ ...view, ink: null, rgb: colorOn ? [false, false, false] : [true, true, true] }), () => { setView(COMPOSITE); if (active?.target === 'mask') setActive({ id: active.id, target: 'pixels' }); }, undefined, 'Ctrl+2')}
         {names.map((name, i) => ink
           ? row(name, name, view.ink === i, view.ink === i, thumbs.color[i + 1],
             () => setView(view.ink === i ? COMPOSITE : { rgb: [false, false, false], alpha: [], ink: i }),
             () => setView({ rgb: [false, false, false], alpha: [], ink: i }))
-          : row(name, name, view.rgb[i], !colorOn && view.rgb[i] && !targets.length, thumbs.color[i + 1],
+          : row(name, name, view.rgb[i], !colorOn && view.rgb[i] && (withColor || !targets.length), thumbs.color[i + 1],
             () => toggleColor(i),
             shift => setView(pickChannel(view, { color: i }, shift)), undefined, `Ctrl+${i + 3}`))}
         {masked && row('mask', `${masked.name} Mask`, view.mask === masked.id, active?.target === 'mask', thumbs.mask,

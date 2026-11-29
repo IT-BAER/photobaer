@@ -13,9 +13,9 @@ import { NumberInput } from '../shell/NumberInput.tsx';
 import { ai } from '../ai/client.ts';
 import { cachedModel, FACE, type Model } from '../ai/models.ts';
 import type { ModelChoice } from '../ai/ModelDialog.tsx';
-import { EYE_KEYS, faceAt, faceField, FACE_ZERO, fromLandmarks, setEye, setSingle, type EyeKey, type Face, type FaceSettings, type Pt, type SingleKey } from '../faceLiquify.ts';
+import { dragHandle, EYE_KEYS, faceAt, faceField, faceHandles, faceState, FACE_ZERO, fromLandmarks, parseFaceState, setEye, setSingle, warpFace, warpPoints, type EyeKey, type Face, type FaceSettings, type Handle, type Pt, type SingleKey } from '../faceLiquify.ts';
 
-type View = { data: ArrayBuffer; w: number; h: number; scale: number; cols: number; rows: number; spacing: number; disp: Float32Array | null; frozen: Float32Array | null };
+type View = { data: ArrayBuffer; w: number; h: number; scale: number; cols: number; rows: number; spacing: number; disp: Float32Array | null; frozen: Float32Array | null; face?: unknown };
 export type LiquifyRequest = { id: number; filterId: number | null; width: number; height: number; guides: Guide[]; layers: { id: number; name: string }[] };
 export interface LiquifyDialogHandle { open(r: LiquifyRequest): void }
 
@@ -39,6 +39,8 @@ const FACE_GROUPS: [MessageDescriptor, [SingleKey, MessageDescriptor][]][] = [
 const FACE_SIDE = 1024;
 const LINKED: Record<EyeKey, boolean> = { eyeSize: true, eyeHeight: true, eyeWidth: true, eyeTilt: true };
 const ICON = { size: 14, strokeWidth: 1.75 };
+// Face Tool handles: drawn radius and pick distance in screen px.
+const HANDLE_R = 4, HANDLE_PICK = 8;
 const RATED = new Set<Tool>(['reconstruct', 'smooth', 'twirlClockwise', 'twirlCounterClockwise', 'pucker', 'bloat']);
 const MODES: [string, MessageDescriptor][] = [['revert', msg`Revert`], ['rigid', msg`Rigid`], ['stiff', msg`Stiff`], ['smooth', msg`Smooth`], ['loose', msg`Loose`]];
 const MESH_SIZES: [MessageDescriptor, number][] = [[msg`Fine`, 4], [msg`Medium`, 8], [msg`Coarse`, 16]];
@@ -83,9 +85,10 @@ export function LiquifyDialog({ ref, show, setError, modelReady }: {
   // Mutable state the canvas handlers read: the last view, its bitmap, the transform, queued edits.
   const st = useRef({
     view: null as View | null, img: null as ImageBitmap | null, backdrop: null as ImageBitmap | null, z: 1, ox: 0, oy: 0,
-    queue: [] as LiquifyOp[], want: false, busy: false, space: false, down: null as null | { kind: 'stroke' | 'pan'; x: number; y: number }, hold: 0 as ReturnType<typeof setInterval> | 0,
+    queue: [] as LiquifyOp[], want: false, busy: false, space: false, hold: 0 as ReturnType<typeof setInterval> | 0,
+    down: null as null | { kind: 'stroke' | 'pan'; x: number; y: number } | { kind: 'handle'; x: number; y: number; h: Handle; start: FaceSettings },
     cursor: null as null | [number, number], prefs, req: null as LiquifyRequest | null, closing: false,
-    faces: null as Face[] | null, faceIdx: 0, faceSet: [] as FaceSettings[], detecting: false,
+    faces: null as Face[] | null, faceIdx: 0, faceSet: [] as FaceSettings[], detecting: false, field: null as Float32Array | null,
   });
   st.current.prefs = prefs;
   st.current.req = req;
@@ -125,12 +128,15 @@ export function LiquifyDialog({ ref, show, setError, modelReady }: {
   }
   const send = (...ops: LiquifyOp[]) => { st.current.queue.push(...ops); st.current.want = true; pump(); };
 
-  // The face field of every face's sliders on the current mesh layout; replaces a queued one.
+  // The face field of every face's sliders on the current mesh layout; replaces a queued one (not one that takes a
+  // stored field back out of a smart filter's mesh).
   function sendFace() {
     const s = st.current, v = s.view;
     if (!v || !s.faces) return;
-    s.queue = s.queue.filter(o => o.op !== 'face');
-    send({ op: 'face', disp: faceField(s.faces, s.faceSet, v.cols, v.rows, v.spacing) });
+    s.queue = s.queue.filter(o => o.op !== 'face' || o.baked);
+    s.field = faceField(s.faces, s.faceSet, v.cols, v.rows, v.spacing);
+    send({ op: 'face', disp: s.field });
+    requestAnimationFrame(draw);
   }
 
   const setFaceIdx = (i: number) => { st.current.faceIdx = i; setFaceIdxState(i); requestAnimationFrame(draw); };
@@ -245,12 +251,12 @@ export function LiquifyDialog({ ref, show, setError, modelReady }: {
       g.stroke();
     }
     if (tool === 'face' && s.faces) {
-      // The faces' outlines; the selected face solid, the others dashed.
+      // The faces' outlines as the warp shows them; the selected face solid with its handles, the others dashed.
       const path = (ps: Pt[], close: boolean) => {
         ps.forEach(([x, y], i) => g[i ? 'lineTo' : 'moveTo'](s.ox + x * s.z, s.oy + y * s.z));
         if (close) g.closePath();
       };
-      s.faces.forEach((f, i) => {
+      s.faces.map(f => warpFace(f, s.field, v.cols, v.rows, v.spacing)).forEach((f, i) => {
         g.beginPath();
         path(f.oval, true);
         if (i === s.faceIdx) {
@@ -267,6 +273,14 @@ export function LiquifyDialog({ ref, show, setError, modelReady }: {
         g.stroke();
       });
       g.setLineDash([]);
+      for (const [x, y] of handleSpots()) {
+        g.beginPath();
+        g.arc(s.ox + x * s.z, s.oy + y * s.z, HANDLE_R, 0, Math.PI * 2);
+        g.fillStyle = '#fff';
+        g.fill();
+        g.strokeStyle = 'rgba(0, 0, 0, 0.6)';
+        g.stroke();
+      }
     }
     if (s.cursor && TOOLS.findIndex(t => t[0] === tool) < 10) {
       g.strokeStyle = '#fff';
@@ -278,10 +292,33 @@ export function LiquifyDialog({ ref, show, setError, modelReady }: {
     }
   }
 
+  // The selected face's handles and where the warp shows them (document px).
+  function handles(): Handle[] {
+    const s = st.current, f = s.faces?.[s.faceIdx];
+    return f ? faceHandles(f) : [];
+  }
+  function handleSpots(): Pt[] {
+    const s = st.current, v = s.view;
+    return v ? warpPoints(handles().map(h => h.at), s.field, v.cols, v.rows, v.spacing) : [];
+  }
+
+  // A stored smart filter's faces and sliders: the dialog shows them and the session takes their field back out of
+  // the loaded mesh, so the sliders edit it again.
+  function restoreFaces(v: View) {
+    const s = st.current, got = parseFaceState(v.face, v);
+    if (!got) return;
+    s.faces = got.faces;
+    s.faceSet = got.settings;
+    setFaces(got.faces);
+    setFaceSetState(got.settings);
+    s.field = faceField(got.faces, got.settings, v.cols, v.rows, v.spacing);
+    send({ op: 'face', disp: s.field, baked: true });
+  }
+
   useImperativeHandle(ref, () => ({
     open(r) {
       const s = st.current;
-      Object.assign(s, { req: r, view: null, queue: [], want: false, busy: false, down: null, closing: false, faces: null, faceIdx: 0, faceSet: [], detecting: false });
+      Object.assign(s, { req: r, view: null, queue: [], want: false, busy: false, down: null, closing: false, faces: null, faceIdx: 0, faceSet: [], detecting: false, field: null });
       s.backdrop?.close();
       s.backdrop = null;
       setReq(r);
@@ -296,6 +333,7 @@ export function LiquifyDialog({ ref, show, setError, modelReady }: {
           const c = canvas.current;
           if (c) { c.width = c.clientWidth; c.height = c.clientHeight; }
           s.view = v as View;
+          restoreFaces(v as View);
           if (s.prefs.pinEdges) send({ op: 'pin', on: true });
           await accept(v as View);
           fit();
@@ -335,7 +373,10 @@ export function LiquifyDialog({ ref, show, setError, modelReady }: {
     e.currentTarget.setPointerCapture(e.pointerId);
     if (tool === 'zoom') { zoomAt(e.altKey ? 0.5 : 2, q.sx, q.sy); return; }
     if (tool === 'face' && e.button === 0 && !s.space) {
-      // A click selects the face under the pointer; elsewhere it pans.
+      // A handle of the selected face drags its slider; a click selects the face under the pointer; elsewhere it pans.
+      const spots = handleSpots(), k = spots.findIndex(([x, y]) => HANDLE_PICK >= Math.hypot(s.ox + x * s.z - q.sx, s.oy + y * s.z - q.sy));
+      const start = s.faceSet[s.faceIdx];
+      if (k >= 0 && start) { s.down = { kind: 'handle', x: q.x, y: q.y, h: handles()[k], start }; return; }
       const i = s.faces ? faceAt(s.faces, q.x, q.y) : -1;
       if (i >= 0) { setFaceIdx(i); return; }
       if (!s.faces) detectFaces(true);
@@ -349,7 +390,8 @@ export function LiquifyDialog({ ref, show, setError, modelReady }: {
   function move(e: React.PointerEvent<HTMLCanvasElement>) {
     const s = st.current, q = toDoc(e);
     s.cursor = [q.sx, q.sy];
-    if (s.down?.kind === 'pan') { s.ox += q.sx - s.down.x; s.oy += q.sy - s.down.y; s.down = { ...s.down, x: q.sx, y: q.sy }; }
+    if (s.down?.kind === 'handle') { const d = s.down; updateFace(() => dragHandle(d.start, d.h, q.x - d.x, q.y - d.y, d.h.eye !== undefined && linked[d.h.key as EyeKey])); }
+    else if (s.down?.kind === 'pan') { s.ox += q.sx - s.down.x; s.oy += q.sy - s.down.y; s.down = { ...s.down, x: q.sx, y: q.sy }; }
     else if (s.down?.kind === 'stroke') send({ op: 'to', x: q.x, y: q.y });
     requestAnimationFrame(draw);
   }
@@ -382,7 +424,8 @@ export function LiquifyDialog({ ref, show, setError, modelReady }: {
     // Queued edits run before the commit: the worker queue keeps call order.
     const ops = s.queue.splice(0);
     const flush = ops.length ? client.call('liquifyEdit', r.id, ops, false) : Promise.resolve();
-    flush.then(() => (commit ? client.call('liquifyCommit', r.id, r.filterId).then(d => show(d as DocInfo)) : client.call('liquifyEnd')))
+    const v = s.view, face = v && s.faces ? faceState(s.faces, s.faceSet, v) : null;
+    flush.then(() => (commit ? client.call('liquifyCommit', r.id, r.filterId, face).then(d => show(d as DocInfo)) : client.call('liquifyEnd')))
       .catch(e => { setError((e as Error).message); return client.call('liquifyEnd'); })
       .finally(() => { s.img?.close(); s.img = null; s.view = null; setReq(null); });
   }
@@ -496,6 +539,7 @@ export function LiquifyDialog({ ref, show, setError, modelReady }: {
                 send({ op: 'restore' });
                 // Restore All clears the face field in the engine too.
                 st.current.faceSet = st.current.faceSet.map(() => FACE_ZERO);
+                st.current.field = null;
                 setFaceSetState(st.current.faceSet);
               }}><Trans>Restore All</Trans></button>
             </div>

@@ -77,10 +77,10 @@ export function ActionsPanel({ has, setError, play: playActive, menu }: {
     });
   }
   function load() {
-    const input = Object.assign(document.createElement('input'), { type: 'file', accept: '.json,application/json' });
+    const input = Object.assign(document.createElement('input'), { type: 'file', accept: '.json,application/json,.atn' });
     input.onchange = async () => {
       const f = input.files?.[0];
-      if (f) { try { actions.importSet(await f.text()); } catch (e) { const file = f.name, reason = (e as Error).message; setError(t`Could not load ${file}: ${reason}`); } }
+      if (f) { try { if (/\.atn$/i.test(f.name)) actions.importAtn(new Uint8Array(await f.arrayBuffer())); else actions.importSet(await f.text()); } catch (e) { const file = f.name, reason = (e as Error).message; setError(t`Could not load ${file}: ${reason}`); } }
     };
     input.click();
   }
@@ -158,7 +158,7 @@ export function ActionsPanel({ has, setError, play: playActive, menu }: {
         <button aria-label={t`Insert Menu Item…`} title={t`Insert Menu Item…`} disabled={!actions.action || !!recording} onClick={() => menuItem.current?.open()}><SquareMenu {...ICON} /></button>
         <button aria-label={t`Insert Conditional…`} title={t`Insert Conditional…`} disabled={!actions.action} onClick={() => conditional.current?.open()}><Split {...ICON} /></button>
         <button aria-label={t`Delete`} title={t`Delete the selected step, action or set`} disabled={!sel.set} onClick={() => attempt(() => actions.deleteSelected())}><Trash2 {...ICON} /></button>
-        <button aria-label={t`Load actions`} title={t`Load actions (.json)`} onClick={load}><FolderOpen {...ICON} /></button>
+        <button aria-label={t`Load actions`} title={t`Load actions (.json, .atn)`} onClick={load}><FolderOpen {...ICON} /></button>
         <button aria-label={t`Save the selected set`} title={t`Save the selected set`} disabled={!actions.set} onClick={save}><Save {...ICON} /></button>
         <button aria-label={buttonLabel} title={buttonLabel} onClick={() => actions.setButtonMode(!actions.buttonMode)}>
           {actions.buttonMode ? <ListTree {...ICON} /> : <LayoutGrid {...ICON} />}

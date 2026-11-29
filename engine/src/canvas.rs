@@ -259,7 +259,7 @@ fn scale_styles(nodes: &mut [Node], k: f32) {
     }
 }
 
-fn invert3(m: &[f64; 9]) -> Option<[f64; 9]> {
+pub(super) fn invert3(m: &[f64; 9]) -> Option<[f64; 9]> {
     let [a, b, c, d, e, f, g, h, i] = *m;
     let (r, s, t) = (e * i - f * h, f * g - d * i, d * h - e * g);
     let det = a * r + b * s + c * t;
@@ -870,7 +870,7 @@ impl Document {
     }
     /// Image > Canvas Size: the old canvas sits at `anchor` (-1|0|1 per axis: left/top, centre,
     /// right/bottom; an odd centred difference grows left/top, shrinks right/bottom). Pixels past
-    /// the new canvas are deleted; `fill` (straight 0..1) goes under a bottom pixel layer's added area.
+    /// the new canvas are deleted; `fill` (straight 0..1) goes under the Background's added area.
     pub fn canvas_size(&mut self, w: u32, h: u32, anchor: (i8, i8), fill: Option<[f32; 4]>) -> Result<bool, String> {
         self.check_idle()?;
         if ![anchor.0, anchor.1].iter().all(|a| (-1..=1).contains(a)) {
@@ -892,10 +892,10 @@ impl Document {
         let r = [off(anchor.0, ow, w as i32), off(anchor.1, oh, h as i32), w as i32, h as i32];
         let mut d = self.clone();
         d.crop_to(r, true)?;
-        if let (Some(c), Some(n)) = (fill, d.nodes.first()) {
-            if matches!(n.kind, Kind::Pixel(_)) {
-                d.fill_added(n.id, [-r[0], -r[1], ow, oh], c)?;
-            }
+        // Only a Background takes the extension color; other layers get transparency.
+        if let Some(id) = d.background_id() {
+            let c = fill.ok_or("a document with a Background layer needs a canvas extension color")?;
+            d.fill_added(id, [-r[0], -r[1], ow, oh], c)?;
         }
         *self = d;
         Ok(true)
@@ -1017,6 +1017,17 @@ impl Document {
             return Err("Bitmap and Indexed Color documents are 8-bit".into());
         }
         let mut d = self.clone();
+        // Photoshop offers only `hdr_mode` blends for 32-bit images; other layer modes become Normal.
+        if depth == 32 {
+            let mut ids = Vec::new();
+            collect_ids(&d.nodes, &mut ids);
+            for id in ids {
+                let n = d.node_mut(id).expect("a listed node");
+                if !crate::blend::hdr_mode(n.blend) {
+                    n.blend = crate::blend::Blend::Normal;
+                }
+            }
+        }
         let (old, new) = (max_value(d.depth) as f64, max_value(depth) as f64);
         let scale = |v: u32| (v as f64 * new / old).round() as u32;
         let mut out = Vec::new();
@@ -1079,6 +1090,18 @@ mod tests {
         assert_eq!(get_mask(&d, 1, 3, 3), 77);
         assert_eq!(d.node(1).unwrap().mask.as_ref().unwrap().default, 255);
         assert!(d.convert_depth(12).is_err());
+    }
+
+    #[test]
+    fn convert_to_32_bit_turns_blend_modes_outside_the_32_bit_list_to_normal() {
+        use crate::blend::Blend;
+        let mut d = Document::new(64, 64, 16).unwrap();
+        d.node_mut(1).unwrap().blend = Blend::Overlay;
+        assert!(d.convert_depth(32).unwrap());
+        assert_eq!(d.node(1).unwrap().blend, Blend::Normal);
+        d.node_mut(1).unwrap().blend = Blend::Multiply;
+        assert!(d.convert_depth(16).unwrap() && d.convert_depth(32).unwrap());
+        assert_eq!(d.node(1).unwrap().blend, Blend::Multiply, "32-bit modes stay");
     }
 
     #[test]
@@ -1544,8 +1567,9 @@ mod tests {
     }
 
     #[test]
-    fn canvas_size_fill_paints_only_the_added_area_of_the_bottom_pixel_layer() {
-        let base = pattern_doc(4, 4, |_, _| [10, 20, 30, 255]);
+    fn canvas_size_fill_paints_only_the_added_area_of_the_background() {
+        let mut base = pattern_doc(4, 4, |_, _| [10, 20, 30, 255]);
+        base.background_from_layer(1, [0, 0, 0]).unwrap();
         let mut d = base.clone();
         let top = d.add_layer("top", 1).unwrap();
         put_px(&mut d, top, 0, 0, [5, 5, 5, 255]);

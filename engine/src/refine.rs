@@ -4,7 +4,9 @@
 //! onto the line between the mean colors of the surely selected and surely unselected pixels nearby, trusted as
 //! far as those two colors differ. Smart Radius narrows the band where that alpha shows a clean edge. Then, in
 //! Photoshop's order: Smooth, Feather, Contrast and Shift Edge. Brush edits add, subtract, force refinement
-//! (Refine Edge Brush) or keep the original edge (its erase mode).
+//! (Refine Edge Brush) or keep the original edge (its erase mode). Refine Mode Object Aware takes the band's alpha
+//! from the starting mask itself (a model's soft output) instead of the colors; Refine Hair forces refinement along
+//! the whole boundary.
 
 #[cfg(test)]
 #[path = "refine_tests.rs"]
@@ -43,24 +45,33 @@ pub struct Params {
     pub contrast: f32,
     /// -100..100 %: a share of max(4 px, Radius).
     pub shift: f32,
+    /// Refine Mode: Object Aware (true) or Color Aware.
+    pub object_aware: bool,
+    /// Refine Hair: the Refine Edge Brush along the whole selection edge.
+    pub hair: bool,
 }
 
 impl Params {
-    /// From `[radius, smart (0 or 1), smooth, feather, contrast, shift edge]`.
+    /// From `[radius, smart (0 or 1), smooth, feather, contrast, shift edge]`, optionally followed by
+    /// `[object aware (0 or 1), refine hair (0 or 1)]`.
     pub fn from_slice(v: &[f32]) -> Result<Params, String> {
-        let [radius, smart, smooth, feather, contrast, shift] = v else {
-            return Err("Select and Mask takes 6 settings".into());
+        let [radius, smart, smooth, feather, contrast, shift, object_aware, hair] = match *v {
+            [a, b, c, d, e, f] => [a, b, c, d, e, f, 0.0, 0.0],
+            [a, b, c, d, e, f, g, h] => [a, b, c, d, e, f, g, h],
+            _ => return Err("Select and Mask takes 6 or 8 settings".into()),
         };
         let check = |v: f32, lo: f32, hi: f32, name: &str| {
             if v.is_finite() && (lo..=hi).contains(&v) { Ok(v) } else { Err(format!("{name} must be between {lo} and {hi}")) }
         };
         Ok(Params {
-            radius: check(*radius, 0.0, 250.0, "Radius")?,
-            smart: *smart != 0.0,
-            smooth: check(*smooth, 0.0, 100.0, "Smooth")?,
-            feather: check(*feather, 0.0, 1000.0, "Feather")?,
-            contrast: check(*contrast, 0.0, 100.0, "Contrast")?,
-            shift: check(*shift, -100.0, 100.0, "Shift Edge")?,
+            radius: check(radius, 0.0, 250.0, "Radius")?,
+            smart: smart != 0.0,
+            smooth: check(smooth, 0.0, 100.0, "Smooth")?,
+            feather: check(feather, 0.0, 1000.0, "Feather")?,
+            contrast: check(contrast, 0.0, 100.0, "Contrast")?,
+            shift: check(shift, -100.0, 100.0, "Shift Edge")?,
+            object_aware: object_aware != 0.0,
+            hair: hair != 0.0,
         })
     }
 }
@@ -85,7 +96,12 @@ pub fn refine(sel: &[f32], rgba: &[u8], w: usize, h: usize, p: &Params, k: f32, 
             }
         }
     }
-    let band = edges(&mut s, rgba, w, h, p.radius * k, p.smart, if edits.len() == n { edits } else { &[] });
+    let mut codes = if edits.len() == n { edits.to_vec() } else { Vec::new() };
+    if p.hair {
+        codes.resize(n, NONE);
+        hair_band(&s, w, h, (p.radius * k).max(FORCE_R).ceil() as usize, &mut codes);
+    }
+    let band = edges(&mut s, rgba, w, h, p.radius * k, p.smart, p.object_aware, &codes);
     if p.smooth > 0.0 {
         let sigma = p.smooth / 100.0 * SMOOTH_SIGMA * k;
         let hard: Vec<f32> = s.iter().map(|&v| if v >= 0.5 { 1.0 } else { 0.0 }).collect();
@@ -112,8 +128,19 @@ pub fn refine(sel: &[f32], rgba: &[u8], w: usize, h: usize, p: &Params, k: f32, 
     Refined { alpha: s, band }
 }
 
+// Refine Hair: the Refine Edge Brush code on every unedited pixel within `r` of the hard edge of `s`.
+fn hair_band(s: &[f32], w: usize, h: usize, r: usize, codes: &mut [u8]) {
+    let hard: Vec<f32> = s.iter().map(|&v| if v >= 0.5 { 1.0 } else { 0.0 }).collect();
+    for (c, m) in codes.iter_mut().zip(box_mean(&hard, w, h, r)) {
+        if *c == NONE && m > 0.0 && m < 1.0 {
+            *c = REFINE;
+        }
+    }
+}
+
 // Edge Detection over the bounding box of the edge and the forced pixels plus the reach of its windows.
-fn edges(s: &mut [f32], rgba: &[u8], w: usize, h: usize, r: f32, smart: bool, edits: &[u8]) -> Vec<bool> {
+#[allow(clippy::too_many_arguments)]
+fn edges(s: &mut [f32], rgba: &[u8], w: usize, h: usize, r: f32, smart: bool, object: bool, edits: &[u8]) -> Vec<bool> {
     let n = w * h;
     let any_force = edits.contains(&REFINE);
     let mut band = vec![false; n];
@@ -145,7 +172,7 @@ fn edges(s: &mut [f32], rgba: &[u8], w: usize, h: usize, r: f32, smart: bool, ed
             (rgba[i * 4 + c] as f32 * a + 128.0 * (1.0 - a)) / 255.0
         })
     });
-    let (alpha, weight) = edges_in(&cs, &rgb, cw, ch, r, rw, smart, &ce);
+    let (alpha, weight) = edges_in(&cs, &rgb, cw, ch, r, rw, smart, object, &ce);
     for j in 0..cw * ch {
         let i = (y0 + j / cw) * w + x0 + j % cw;
         if weight[j] > 0.0 {
@@ -156,14 +183,41 @@ fn edges(s: &mut [f32], rgba: &[u8], w: usize, h: usize, r: f32, smart: bool, ed
     band
 }
 
-// The projected alpha and its weight per pixel of a crop; `rw` is the window radius (>= r).
+// The projected alpha (Object Aware: the starting mask smoothed over half the window) and its weight per pixel
+// of a crop; `rw` is the window radius (>= r).
 #[allow(clippy::too_many_arguments)]
-fn edges_in(s: &[f32], rgb: &[Vec<f32>; 3], w: usize, h: usize, r: f32, rw: usize, smart: bool, edits: &[u8]) -> (Vec<f32>, Vec<f32>) {
+fn edges_in(s: &[f32], rgb: &[Vec<f32>; 3], w: usize, h: usize, r: f32, rw: usize, smart: bool, object: bool, edits: &[u8]) -> (Vec<f32>, Vec<f32>) {
     let n = w * h;
     let code = |i: usize| edits.get(i).copied().unwrap_or(NONE);
     let hard: Vec<f32> = s.iter().map(|&v| if v >= 0.5 { 1.0 } else { 0.0 }).collect();
     // The share of the other class in each window: 0 deep inside either class, about 1/2 at the edge.
     let other: Vec<f32> = box_mean(&hard, w, h, rw).into_iter().zip(&hard).map(|(m, &hv)| if hv > 0.0 { 1.0 - m } else { m }).collect();
+    let alpha = if object { box_mean(s, w, h, (rw / 2).max(1)) } else { color_alpha(s, rgb, w, h, rw, &hard, &other, edits) };
+    // Distance to the edge from the window share: d = rw + 1/2 - other * (2 rw + 1) on a straight edge.
+    let side = (2 * rw + 1) as f32;
+    let reach: Vec<f32> = if smart {
+        // Where the alpha is mostly 0 or 1 near a pixel the edge is clean: a quarter of the radius is enough.
+        let soft: Vec<f32> = alpha.iter().map(|a| 4.0 * a * (1.0 - a)).collect();
+        box_mean(&soft, w, h, (rw / 2).max(1)).into_iter().map(|m| r * (2.0 * m).clamp(0.25, 1.0)).collect()
+    } else {
+        vec![r; n]
+    };
+    let weight = (0..n)
+        .map(|i| match code(i) {
+            REFINE => 1.0,
+            KEEP_EDGE => 0.0,
+            _ => (reach[i] + 0.5 - (rw as f32 + 0.5 - other[i] * side)).clamp(0.0, 1.0),
+        })
+        .collect();
+    (alpha, weight)
+}
+
+// Color Aware: a pixel's color projected onto the line between the mean colors of the sure selected and sure
+// unselected pixels near it, trusted as far as those two colors differ.
+#[allow(clippy::too_many_arguments)]
+fn color_alpha(s: &[f32], rgb: &[Vec<f32>; 3], w: usize, h: usize, rw: usize, hard: &[f32], other: &[f32], edits: &[u8]) -> Vec<f32> {
+    let n = w * h;
+    let code = |i: usize| edits.get(i).copied().unwrap_or(NONE);
     let sure = |i: usize, class: f32| hard[i] == class && other[i] == 0.0 && code(i) != REFINE;
     let kf: Vec<f32> = (0..n).map(|i| sure(i, 1.0) as u8 as f32).collect();
     let kb: Vec<f32> = (0..n).map(|i| sure(i, 0.0) as u8 as f32).collect();
@@ -182,7 +236,7 @@ fn edges_in(s: &[f32], rgb: &[Vec<f32>; 3], w: usize, h: usize, r: f32, rw: usiz
             }
         }
     }
-    let alpha: Vec<f32> = (0..n)
+    (0..n)
         .map(|i| {
             // Mean colors less than one 8-bit level apart carry no information.
             if den[i] < LEVEL * LEVEL {
@@ -191,24 +245,7 @@ fn edges_in(s: &[f32], rgb: &[Vec<f32>; 3], w: usize, h: usize, r: f32, rw: usiz
             let trust = (den[i].sqrt() / SURE).min(1.0);
             (num[i] / den[i]).clamp(0.0, 1.0) * trust + s[i] * (1.0 - trust)
         })
-        .collect();
-    // Distance to the edge from the window share: d = rw + 1/2 - other * (2 rw + 1) on a straight edge.
-    let side = (2 * rw + 1) as f32;
-    let reach: Vec<f32> = if smart {
-        // Where the alpha is mostly 0 or 1 near a pixel the edge is clean: a quarter of the radius is enough.
-        let soft: Vec<f32> = alpha.iter().map(|a| 4.0 * a * (1.0 - a)).collect();
-        box_mean(&soft, w, h, (rw / 2).max(1)).into_iter().map(|m| r * (2.0 * m).clamp(0.25, 1.0)).collect()
-    } else {
-        vec![r; n]
-    };
-    let weight = (0..n)
-        .map(|i| match code(i) {
-            REFINE => 1.0,
-            KEEP_EDGE => 0.0,
-            _ => (reach[i] + 0.5 - (rw as f32 + 0.5 - other[i] * side)).clamp(0.0, 1.0),
-        })
-        .collect();
-    (alpha, weight)
+        .collect()
 }
 
 /// Mean over a (2r + 1)^2 window clipped to the image.

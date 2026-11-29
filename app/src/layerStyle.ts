@@ -262,6 +262,7 @@ export class StyleLibrary {
 
   remove(id: string) { this.#styles = this.#styles.filter(s => s.id !== id); this.#write(); }
   clear() { this.#styles = []; this.#write(); }
+  replace(list: SavedStyle[]) { this.#styles = structuredClone(list); this.#write(); }
 
   #write() { try { this.#store?.setItem(STYLES_KEY, JSON.stringify(this.#styles)); } catch { /* session-only */ } }
 

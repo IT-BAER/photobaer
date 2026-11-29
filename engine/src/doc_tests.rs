@@ -1843,13 +1843,13 @@ fn move_selected_pixels_reuses_its_lift_only_for_the_same_content() {
     let got = |e: &EngineCore| (tiles_bytes(e.doc.node(1).unwrap().pixel_tiles().unwrap()), tiles_bytes(&e.doc.selection.as_ref().unwrap().tiles));
     let mut e = EngineCore::new(soft_selection_doc(8));
     let base = e.snapshot();
-    e.move_selected_pixels(1, 5, 3, false).unwrap();
+    e.move_selected_pixels(1, 5, 3, false, None).unwrap();
     e.restore(base).unwrap();
-    e.move_selected_pixels(1, 40, 7, false).unwrap();
+    e.move_selected_pixels(1, 40, 7, false, None).unwrap();
     assert!(got(&e) == expect(&|_| {}, 40.0, 7.0), "a second step from the same base");
     e.restore(base).unwrap();
     e.doc.fill(1, Target::Pixels, 10, 20, 30, 255).unwrap();
-    e.move_selected_pixels(1, 40, 7, false).unwrap();
+    e.move_selected_pixels(1, 40, 7, false, None).unwrap();
     assert!(got(&e) == expect(&|d| d.fill(1, Target::Pixels, 10, 20, 30, 255).unwrap(), 40.0, 7.0), "changed pixels lift again");
 }
 

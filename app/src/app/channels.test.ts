@@ -84,6 +84,23 @@ test('Shift+click targets several channels: color channels toggle, saved channel
   assert.deepEqual(pickChannel(a, { alpha: 4 }, true).alphaTargets, [4], 'the last targeted channel stays');
 });
 
+test('Shift+click targets color and saved channels together; a plain click ends that', () => {
+  const red = pickChannel(COMPOSITE, { color: 0 }, false);
+  const redA = pickChannel(red, { alpha: 4 }, true);
+  assert.deepEqual([redA.rgb, redA.alpha, redA.alphaTargets, redA.withColor], [[true, false, false], [4], [4], true]);
+  assert.deepEqual(editChannels(redA), { rgb: [true, false, false], alpha: [4], withColor: true });
+  assert.deepEqual(paintColor([255, 0, 0], editChannels(redA)), [77, 77, 77], 'one color channel paints its gray');
+  assert.deepEqual(swatchColor([255, 0, 0], editChannels(pickChannel(COMPOSITE, { alpha: 4 }, true))), [255, 0, 0], 'the composite keeps the color');
+  const rgA = pickChannel(redA, { color: 1 }, true);
+  assert.deepEqual([rgA.rgb, rgA.alphaTargets, rgA.withColor], [[true, true, false], [4], true]);
+  assert.deepEqual(pickChannel(rgA, { alpha: 7 }, true).alphaTargets, [4, 7]);
+  const a = pickChannel(pickChannel(COMPOSITE, { alpha: 4 }, false), { color: 2 }, true);
+  assert.deepEqual([a.rgb, a.alphaTargets, a.withColor], [[false, false, true], [4], true], 'a color channel joins a saved one');
+  assert.equal(pickChannel(rgA, { alpha: 4 }, false).withColor, undefined);
+  assert.equal(pickChannel(rgA, { color: 0 }, false).withColor, undefined);
+  assert.equal(editChannels(pickChannel(COMPOSITE, { alpha: 4 }, false)).withColor, undefined, 'a saved channel alone');
+});
+
 test('spot ink previews multiplied over the image; solidity covers it', () => {
   const ink: [number, number, number] = [0, 153, 230];
   assert.deepEqual(spotInk(0, ink, 0), { multiply: [0, 153, 230], cover: 0 }, 'transparent ink multiplies');

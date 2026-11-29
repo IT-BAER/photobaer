@@ -1,5 +1,5 @@
 // OpenEXR, Radiance HDR and ICO codecs. Float images are straight linear RGBA (w x h x 4).
-import { halfToFloat, unpredict } from './exr/common.ts';
+import { floatToHalf, halfToFloat, unpredict } from './exr/common.ts';
 import { unDwa } from './exr/dwa.ts';
 import { unPiz } from './exr/piz.ts';
 
@@ -16,7 +16,7 @@ async function deflate(b: Uint8Array): Promise<Uint8Array> {
   return new Uint8Array(await new Response(new Blob([b as Uint8Array<ArrayBuffer>]).stream().pipeThrough(new CompressionStream('deflate'))).arrayBuffer());
 }
 
-// ---------- OpenEXR (scanline and level 0 of tiled, first part; NONE, RLE, ZIPS, ZIP, PIZ, PXR24, B44, B44A, DWAA, DWAB; HALF, FLOAT, UINT) ----------
+// ---------- OpenEXR (scanline, level 0 of tiled and deep, every part; NONE, RLE, ZIPS, ZIP, PIZ, PXR24, B44, B44A, DWAA, DWAB; HALF, FLOAT, UINT) ----------
 
 const EXR_MAGIC = 20000630;
 const COMPRESSIONS = ['NONE', 'RLE', 'ZIPS', 'ZIP', 'PIZ', 'PXR24', 'B44', 'B44A', 'DWAA', 'DWAB'];
@@ -63,6 +63,10 @@ function unPxr24(src: Uint8Array, w: number, rows: number, chans: ExrChannel[]):
   return out;
 }
 
+let logTable: Uint16Array | null = null;
+// pLinear B44 channels hold exp(v / 8); 8 ln(h) takes them back (negative and non-finite halves give 0).
+const b44Log = () => logTable ??= Uint16Array.from({ length: 65536 }, (_, h) => (h & 0x7c00) === 0x7c00 || h > 0x8000 ? 0 : floatToHalf(Math.fround(8 * Math.fround(Math.log(halfToFloat(h))))));
+
 // B44(A): each HALF channel in 4x4 blocks of 14 bytes (3 bytes for a flat B44A block); other types raw.
 function unB44(src: Uint8Array, w: number, rows: number, chans: ExrChannel[]): Uint8Array {
   const short = () => new Error('The EXR file is damaged (B44 data too short).');
@@ -75,7 +79,6 @@ function unB44(src: Uint8Array, w: number, rows: number, chans: ExrChannel[]): U
       i += n;
       return src.subarray(i - n, i);
     }
-    if (c.linear) throw new Error('B44 EXR channels with pLinear set are not supported.');
     const plane = new Uint8Array(w * rows * 2), pv = new DataView(plane.buffer);
     for (let y = 0; y < rows; y += 4) for (let x = 0; x < w; x += 4) {
       if (i + 3 > src.length) throw short();
@@ -91,6 +94,7 @@ function unB44(src: Uint8Array, w: number, rows: number, chans: ExrChannel[]): U
         i += 14;
       }
       for (let k = 0; k < 16; k++) s[k] = s[k] & 0x8000 ? s[k] & 0x7fff : ~s[k];
+      if (c.linear) { const log = b44Log(); for (let k = 0; k < 16; k++) s[k] = log[s[k]]; }
       for (let dy = 0; dy < 4 && y + dy < rows; dy++) for (let dx = 0; dx < 4 && x + dx < w; dx++) pv.setUint16(((y + dy) * w + x + dx) * 2, s[dy * 4 + dx], true);
     }
     return plane;
@@ -105,24 +109,34 @@ function unB44(src: Uint8Array, w: number, rows: number, chans: ExrChannel[]): U
   return out;
 }
 
+type ExrHeader = { channels: ExrChannel[]; compression: number; win: number[] | null; tiles: number[] | null; type: string; name: string; chunkCount: number };
+const NO_COLOR = 'The EXR file has no R, G, B or Y channel.';
+
+// The first part as one image (on the union of all parts' data windows).
 export async function decodeExr(bytes: Uint8Array): Promise<FloatImage> {
+  const { width, height, parts } = await decodeExrParts(bytes);
+  return { width, height, data: parts[0].data };
+}
+
+// Every image part (scanline, level 0 of tiled, deep flattened) on the union of the parts' data windows.
+// Parts without an R, G, B or Y channel (depth or ID passes) are left out while another part has colour.
+export async function decodeExrParts(bytes: Uint8Array): Promise<{ width: number; height: number; parts: { name: string; data: Float32Array }[] }> {
   const v = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
   if (bytes.length < 8 || v.getInt32(0, true) !== EXR_MAGIC) throw new Error('This is not an OpenEXR file.');
   const flags = v.getUint32(4, true), multi = !!(flags & 0x1000);
-  if (flags & 0x800) throw new Error('Deep OpenEXR files are not supported.');
   let p = 8;
   const str = () => { const e = bytes.indexOf(0, p); if (e < 0) throw new Error('The EXR header is damaged.'); const s = new TextDecoder().decode(bytes.subarray(p, e)); p = e + 1; return s; };
-  const header = () => {
+  const header = (): ExrHeader => {
     const channels: ExrChannel[] = [];
-    let compression = 0, win: number[] | null = null, tiles: number[] | null = null, type = '';
+    let compression = 0, win: number[] | null = null, tiles: number[] | null = null, type = '', name = '', chunkCount = 0;
     for (;;) {
-      const name = str();
-      if (!name) break;
+      const key = str();
+      if (!key) break;
       const atype = str(), size = v.getInt32(p, true);
       p += 4;
       const end = p + size;
       if (end > bytes.length) throw new Error('The EXR header is damaged.');
-      if (name === 'channels' && atype === 'chlist') {
+      if (key === 'channels' && atype === 'chlist') {
         while (bytes[p]) {
           const n = str();
           const t = v.getInt32(p, true), xs = v.getInt32(p + 8, true), ys = v.getInt32(p + 12, true);
@@ -130,44 +144,89 @@ export async function decodeExr(bytes: Uint8Array): Promise<FloatImage> {
           channels.push({ name: n, type: t, linear: !!bytes[p + 4] });
           p += 16;
         }
-      } else if (name === 'compression') compression = bytes[p];
-      else if (name === 'dataWindow') win = [0, 4, 8, 12].map(o => v.getInt32(p + o, true));
-      else if (name === 'tiles') tiles = [v.getUint32(p, true), v.getUint32(p + 4, true)];
-      else if (name === 'type') type = new TextDecoder().decode(bytes.subarray(p, end));
+      } else if (key === 'compression') compression = bytes[p];
+      else if (key === 'dataWindow') win = [0, 4, 8, 12].map(o => v.getInt32(p + o, true));
+      else if (key === 'tiles') tiles = [v.getUint32(p, true), v.getUint32(p + 4, true)];
+      else if (key === 'type') type = new TextDecoder().decode(bytes.subarray(p, end));
+      else if (key === 'name') name = new TextDecoder().decode(bytes.subarray(p, end));
+      else if (key === 'chunkCount') chunkCount = v.getInt32(p, true);
       p = end;
     }
-    return { channels, compression, win, tiles, type };
+    return { channels, compression, win, tiles, type, name, chunkCount };
   };
-  // Multi-part: the first part is read; the other headers are skipped up to the empty header.
-  const { channels, compression, win, tiles, type } = header();
-  if (multi) { while (bytes[p]) header(); p++; }
-  if (type.startsWith('deep')) throw new Error('Deep OpenEXR files are not supported.');
-  const tiled = multi ? type.startsWith('tiledimage') : !!(flags & 0x200);
+  const headers = [header()];
+  if (multi) { while (bytes[p]) headers.push(header()); p++; }
+  // One offset table per part follows the headers, in part order (chunkCount entries each in multi-part files).
+  const tables = headers.map(h => {
+    const at = p;
+    if (multi) {
+      if (h.chunkCount < 1) throw new Error('The EXR chunk table is damaged.');
+      p += h.chunkCount * 8;
+    }
+    return at;
+  });
+  const decoded: { name: string; win: number[]; img: FloatImage }[] = [];
+  let skipped: unknown = null;
+  for (let k = 0; k < headers.length; k++) {
+    const h = headers[k];
+    const type = h.type || (flags & 0x800 ? (flags & 0x200 ? 'deeptile' : 'deepscanline') : flags & 0x200 ? 'tiledimage' : 'scanlineimage');
+    try {
+      decoded.push({ name: h.name, win: h.win!, img: await decodePart(bytes, v, h, type, tables[k], multi) });
+    } catch (err) {
+      // Only a part without colour is skipped; a damaged part stops the file.
+      if (!(err instanceof Error && err.message === NO_COLOR) || headers.length === 1) throw err;
+      skipped ??= err;
+    }
+  }
+  if (!decoded.length) throw skipped;
+  const x0 = Math.min(...decoded.map(d => d.win[0])), y0 = Math.min(...decoded.map(d => d.win[1]));
+  const width = Math.max(...decoded.map(d => d.win[2])) - x0 + 1, height = Math.max(...decoded.map(d => d.win[3])) - y0 + 1;
+  if (width > 300000 || height > 300000) throw new Error('The EXR image size is out of range.');
+  const parts = decoded.map(({ name, win, img }) => {
+    if (img.width === width && img.height === height) return { name, data: img.data };
+    const data = new Float32Array(width * height * 4);
+    for (let y = 0; y < img.height; y++) data.set(img.data.subarray(y * img.width * 4, (y + 1) * img.width * 4), ((win[1] - y0 + y) * width + win[0] - x0) * 4);
+    return { name, data };
+  });
+  return { width, height, parts };
+}
+
+async function decodePart(bytes: Uint8Array, v: DataView, h: ExrHeader, type: string, table: number, multi: boolean): Promise<FloatImage> {
+  const { channels, compression, win, tiles } = h;
+  const deep = type.startsWith('deep'), tiled = type === 'tiledimage' || type === 'deeptile';
   if (!win) throw new Error('The EXR header has no dataWindow.');
   if (tiled && (!tiles || tiles[0] < 1 || tiles[1] < 1)) throw new Error('The tiled EXR header has no tile size.');
-  if (!SUPPORTED.includes(compression)) throw new Error(`EXR compression ${COMPRESSIONS[compression] ?? compression} is not supported (use NONE, RLE, ZIPS, ZIP, PIZ, PXR24, B44, B44A, DWAA or DWAB).`);
+  // Deep parts allow NONE, RLE, ZIPS and ZIP only.
+  if (!SUPPORTED.includes(compression) || deep && compression > 3) throw new Error(`EXR compression ${COMPRESSIONS[compression] ?? compression} is not supported (use NONE, RLE, ZIPS, ZIP, PIZ, PXR24, B44, B44A, DWAA or DWAB).`);
   const width = win[2] - win[0] + 1, height = win[3] - win[1] + 1;
   if (width < 1 || height < 1 || width > 300000 || height > 300000) throw new Error('The EXR image size is out of range.');
   const sizes = channels.map(c => typeSize(c.type));
   const pixBytes = sizes.reduce((a, b) => a + b, 0);
   const pick = (n: string) => channels.findIndex(c => c.name === n || c.name.endsWith('.' + n));
-  const ix = { r: pick('R'), g: pick('G'), b: pick('B'), a: pick('A'), y: pick('Y') };
-  if (ix.r < 0 && ix.y < 0) throw new Error('The EXR file has no R, G, B or Y channel.');
+  const ix = { r: pick('R'), g: pick('G'), b: pick('B'), a: pick('A'), y: pick('Y'), z: pick('Z'), zb: pick('ZBack') };
+  if (ix.r < 0 && ix.y < 0) throw new Error(NO_COLOR);
+  const dsts = channels.map((_, k) => k === ix.r || k === ix.y ? 0 : k === ix.g ? 1 : k === ix.b ? 2 : k === ix.a ? 3 : -1);
   const data = new Float32Array(width * height * 4);
   // Level 0 comes first in the offset table of ONE_LEVEL, MIPMAP and RIPMAP files; multi-part chunks start with the part number.
   const [tw, th] = tiled ? tiles! : [width, LINES[compression]];
-  const chunks = Math.ceil(width / tw) * Math.ceil(height / th), head = (multi ? 4 : 0) + (tiled ? 20 : 8);
+  const chunks = Math.ceil(width / tw) * Math.ceil(height / th), head = (multi ? 4 : 0) + (tiled ? 16 : 4) + (deep ? 24 : 4);
+  if (table + chunks * 8 > bytes.length) throw new Error('The EXR file is truncated.');
   for (let c = 0; c < chunks; c++) {
-    const off = Number(v.getBigUint64(p + c * 8, true)) + (multi ? 4 : 0);
+    const off = Number(v.getBigUint64(table + c * 8, true)) + (multi ? 4 : 0);
     if (off - (multi ? 4 : 0) + head > bytes.length) throw new Error('The EXR file is truncated.');
-    let x0 = 0, y0: number, n: number;
+    let x0 = 0, y0: number;
     if (tiled) {
       if (v.getInt32(off + 8, true) || v.getInt32(off + 12, true)) throw new Error('The EXR tile table is damaged.');
-      x0 = v.getInt32(off, true) * tw; y0 = v.getInt32(off + 4, true) * th; n = v.getInt32(off + 16, true);
-    } else { y0 = v.getInt32(off, true) - win[1]; n = v.getInt32(off + 4, true); }
+      x0 = v.getInt32(off, true) * tw; y0 = v.getInt32(off + 4, true) * th;
+    } else y0 = v.getInt32(off, true) - win[1];
     const w = Math.min(tw, width - x0), rows = Math.min(th, height - y0), raw = rows * w * pixBytes;
     if (x0 < 0 || y0 < 0 || w < 1 || rows < 1) throw new Error('The EXR chunk table is damaged.');
-    const start = off + (tiled ? 20 : 8);
+    const at = off + (tiled ? 16 : 4);
+    if (deep) {
+      await flattenDeep(bytes, v, at, w, rows, compression, channels, dsts, ix, (r, x, px) => data.set(px, ((y0 + r) * width + x0 + x) * 4));
+      continue;
+    }
+    const n = v.getInt32(at, true), start = at + 4;
     let block = bytes.subarray(start, start + n);
     if (n < raw) block = compression === 1 ? unpredict(unRle(block, raw)) : compression <= 3 ? unpredict(await inflate(block))
       : compression === 4 ? unPiz(block, w, rows, channels.map(c => (c.type === 1 ? 1 : 2)))
@@ -179,20 +238,53 @@ export async function decodeExr(bytes: Uint8Array): Promise<FloatImage> {
     for (let r = 0; r < rows; r++) {
       const row = ((y0 + r) * width + x0) * 4;
       for (let k = 0; k < channels.length; k++) {
-        const dst = k === ix.r || k === ix.y ? 0 : k === ix.g ? 1 : k === ix.b ? 2 : k === ix.a ? 3 : -1;
-        for (let x = 0; x < w; x++, q += sizes[k]) {
-          if (dst < 0) continue;
-          const t = channels[k].type;
-          data[row + x * 4 + dst] = t === 1 ? halfToFloat(bv.getUint16(q, true)) : t === 2 ? bv.getFloat32(q, true) : bv.getUint32(q, true);
-        }
+        const dst = dsts[k];
+        for (let x = 0; x < w; x++, q += sizes[k]) if (dst >= 0) data[row + x * 4 + dst] = readValue(bv, q, channels[k].type);
       }
     }
   }
   for (let i = 0; i < width * height; i++) {
     if (ix.r < 0) data[i * 4 + 1] = data[i * 4 + 2] = data[i * 4];
-    if (ix.a < 0) data[i * 4 + 3] = 1;
+    if (ix.a < 0 && !deep) data[i * 4 + 3] = 1;
   }
   return { width, height, data };
+}
+
+const readValue = (bv: DataView, q: number, t: number) => t === 1 ? halfToFloat(bv.getUint16(q, true)) : t === 2 ? bv.getFloat32(q, true) : bv.getUint32(q, true);
+
+// A deep chunk: per row cumulative sample counts, then per row and channel the samples of the row's pixels.
+// Samples are premultiplied; they composite front to back by Z (file order without Z) into straight RGBA.
+async function flattenDeep(bytes: Uint8Array, v: DataView, at: number, w: number, rows: number, compression: number, channels: ExrChannel[],
+  dsts: number[], ix: { a: number; z: number; zb: number }, put: (r: number, x: number, px: number[]) => void) {
+  const tn = Number(v.getBigUint64(at, true)), sn = Number(v.getBigUint64(at + 8, true)), un = Number(v.getBigUint64(at + 16, true));
+  const start = at + 24, tableRaw = w * rows * 4;
+  if (start + tn + sn > bytes.length) throw new Error('The EXR file is truncated.');
+  const unpack = async (b: Uint8Array, size: number) => b.length >= size ? b : compression === 1 ? unpredict(unRle(b, size)) : unpredict(await inflate(b));
+  const tb = await unpack(bytes.subarray(start, start + tn), tableRaw), sb = await unpack(bytes.subarray(start + tn, start + tn + sn), un);
+  if (tb.length < tableRaw || sb.length < un) throw new Error('The EXR file is truncated.');
+  const tv = new DataView(tb.buffer, tb.byteOffset, tb.byteLength), sv = new DataView(sb.buffer, sb.byteOffset, sb.byteLength);
+  const sizes = channels.map(c => typeSize(c.type));
+  let q = 0;
+  for (let r = 0; r < rows; r++) {
+    const cum = Array.from({ length: w }, (_, x) => tv.getInt32((r * w + x) * 4, true));
+    if (cum.some((n, x) => n < (x ? cum[x - 1] : 0))) throw new Error('The EXR chunk table is damaged.');
+    const bases = sizes.map(s => { const b = q; q += cum[w - 1] * s; return b; });
+    if (q > sb.length) throw new Error('The EXR file is truncated.');
+    const val = (k: number, s: number) => readValue(sv, bases[k] + s * sizes[k], channels[k].type);
+    for (let x = 0; x < w; x++) {
+      const from = x ? cum[x - 1] : 0, order = Array.from({ length: cum[x] - from }, (_, i) => from + i);
+      if (ix.z >= 0) order.sort((s, t) => val(ix.z, s) - val(ix.z, t) || (ix.zb >= 0 ? val(ix.zb, s) - val(ix.zb, t) : 0));
+      const px = [0, 0, 0, 0];
+      for (const s of order) {
+        const t = 1 - px[3];
+        for (let k = 0; k < channels.length; k++) if (dsts[k] >= 0) px[dsts[k]] += t * val(k, s);
+        if (ix.a < 0) px[3] = 1;
+        if (px[3] >= 1) break;
+      }
+      if (px[3] > 0) for (let ch = 0; ch < 3; ch++) px[ch] /= px[3];
+      put(r, x, px);
+    }
+  }
 }
 
 // FLOAT channels A, B, G, R (sorted), ZIP compression, increasing Y.

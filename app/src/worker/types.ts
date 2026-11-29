@@ -6,6 +6,8 @@ import type { Live, ShapeStroke } from '../shell/shapetools.ts';
 import type { TextJson } from '../psd/text.ts';
 import type { ParamValue } from '../filters/lastFilter.ts';
 
+// Edit > Auto-Align Layers and Photomerge layouts.
+export type AlignProjection = 'auto' | 'perspective' | 'collage' | 'cylindrical' | 'spherical' | 'reposition';
 export type AlignMode = `${'align' | 'distribute'}-${'top' | 'vcenter' | 'bottom' | 'left' | 'hcenter' | 'right'}`;
 
 // A fill layer's content (docs/M3.md section 4); field names match the engine JSON verbatim.
@@ -16,7 +18,7 @@ export interface GradientDef {
   opacity_stops: { position: number; opacity: number; midpoint: number }[];
 }
 export type FillContent =
-  | { type: 'solid'; color: [number, number, number] }
+  | { type: 'solid'; color: [number, number, number]; intensity?: number }
   | {
       type: 'gradient'; gradient: GradientDef; style: 'linear' | 'radial' | 'angle' | 'reflected' | 'diamond';
       angle: number; scale: number; reverse: boolean; dither: boolean; align_with_layer: boolean; offset: [number, number];
@@ -50,7 +52,7 @@ export type Adjustment =
 type ToneRange = { amount: number; tone: number; radius: number };
 export type DestructiveAdjustment =
   | { kind: 'shadows_highlights'; params: { shadows: ToneRange; highlights: ToneRange; color_correction: number; midtone_contrast: number; black_clip: number; white_clip: number } }
-  | { kind: 'hdr_toning'; params: { method: 'local_adaptation' | 'exposure_gamma' | 'highlight_compression' | 'equalize_histogram'; radius: number; strength: number; detail: number; shadow: number; highlight: number; exposure: number; gamma: number; vibrance: number; saturation: number } }
+  | { kind: 'hdr_toning'; params: { method: 'local_adaptation' | 'exposure_gamma' | 'highlight_compression' | 'equalize_histogram'; radius: number; strength: number; detail: number; shadow: number; highlight: number; exposure: number; gamma: number; vibrance: number; saturation: number; curve?: [number, number][] } }
   | { kind: 'desaturate'; params: Record<string, never> }
   | { kind: 'match_color'; params: { luminance: number; color_intensity: number; fade: number; neutralize: boolean } }
   | { kind: 'replace_color'; params: { target_color: [number, number, number]; fuzziness: number; range: number; localized: boolean; hue: number; saturation: number; lightness: number } }
@@ -69,7 +71,8 @@ export type LiquifyOp =
   | { op: 'mask'; source: 'selection' | 'transparency' | null; mode: string } | { op: 'reconstruct'; amount: number } | { op: 'restore' }
   | { op: 'spacing'; spacing: number } | { op: 'pin'; on: boolean }
   // Face-Aware Liquify: (dx, dy) per mesh node in document px on top of the brush mesh; null clears it.
-  | { op: 'face'; disp: Float32Array | null };
+  // `baked`: the field is already in the loaded smart filter mesh and comes back out of it.
+  | { op: 'face'; disp: Float32Array | null; baked?: boolean };
 // Vanishing Point (docs/M5.md section 7): plane corners in document px, dabs in plane UV.
 export interface VanishingPlane { id: string; corners: [number, number][]; parentId?: string; hingeEdge?: 'top' | 'right' | 'bottom' | 'left'; angleDegrees?: number }
 export interface VanishingDab { planeId?: string; from: [number, number]; to: [number, number]; radius: number; opacity: number; hardness: number }
@@ -94,6 +97,8 @@ export interface LayerNode {
   mask: { enabled: boolean; default: number; linked?: boolean } | null;
   // Absent: no color, not linked (Layer > Link Layers group id).
   color?: LayerColor; link?: number;
+  // The Background layer (only ever the bottom root layer); absent otherwise.
+  background?: boolean;
   content?: FillContent;
   adjustment?: Adjustment;
   smart?: SmartInfo;
@@ -104,6 +109,8 @@ export interface LayerNode {
   // `rect` is `[left, top, right, bottom]` (engine/src/path.rs `Artboard`); present on a `group`
   // layer promoted to an artboard.
   artboard?: { rect: [number, number, number, number]; background: ArtboardBackground; preset_name: string; guide_ids: number[] } | null;
+  // A group that is a frame (Layer > Frame from Layers): its vector mask clips the content.
+  frame?: 'rect' | 'ellipse';
   style: LayerStyle | null;
   blending: Blending;
   children?: LayerNode[];
@@ -160,6 +167,9 @@ export interface DocInfo {
   channels: { id: number; name: string; spot: Spot | null }[];
   patterns: { id: string; name: string }[];
   layerComps: { id: number; name: string; layerCount: number }[];
+  // Window > Timeline: frame delays in seconds (null: no frame animation), the selected frame, the loop count
+  // (0 Forever) and the session's video layers with the time they show.
+  timeline: { frames: number[] | null; current: number; loop: number; videos: { id: number; name: string; duration: number; time: number }[] };
   globalLight: GlobalLight;
   // Edit Contents (D6): the names of the documents this one is nested in, outermost first.
   parents: string[];
@@ -178,13 +188,15 @@ export interface DocInfo {
   artboardsLocked: boolean;
   // Notes, slices, count marks and color samplers (app/measure.ts).
   annotations: Annotations;
+  // View > Pixel Aspect Ratio: pixel width / height (1 = square).
+  pixelAspect: number;
 }
 export interface GlobalLight { angle: number; altitude: number }
 export type SelectShape = { kind: 'rect' | 'ellipse' | 'polygon'; x?: number; y?: number; w?: number; h?: number; points?: number[] };
 export type OpenResult = DocInfo & { warnings: string[] };
 export type AutosaveState = 'off' | 'other-tab' | 'idle' | 'saving' | 'saved' | 'error';
 export type WorkerEvent = { event: 'autosave'; state: AutosaveState; detail?: string } | { event: 'transformCancelled'; doc: DocInfo | null }
-  | { event: 'typeCommitted'; doc: DocInfo } | { event: 'actionStep'; step: ActionStep };
+  | { event: 'typeCommitted'; doc: DocInfo } | { event: 'actionStep'; step: ActionStep } | { event: 'actionUndo' };
 export interface StrokeParams {
   rgba: [number, number, number, number]; mode: string; size: number;
   opacity?: number; flow?: number; hardness?: number; spacing?: number; angle?: number; roundness?: number;
@@ -206,8 +218,10 @@ export interface FillParams {
 }
 export interface ContentAwareOpts { mode: string; opacity: number; preserveTransparency: boolean }
 // Select and Mask: Edge Detection and Global Refinements (px, %), and the starting selection.
-export interface RefineSettings { radius: number; smart_radius: boolean; smooth: number; feather: number; contrast: number; shift_edge: number }
-export interface RefineBase { invert: boolean; clear: boolean }
+// `object_aware` is Refine Mode (Object Aware, else Color Aware); `hair` is Refine Hair.
+export interface RefineSettings { radius: number; smart_radius: boolean; smooth: number; feather: number; contrast: number; shift_edge: number; object_aware: boolean; hair: boolean }
+// `subject` is the workspace's Select Subject mask (w x h over the canvas, 0..255); it replaces the selection.
+export interface RefineBase { invert: boolean; clear: boolean; subject?: { data: Uint8Array; w: number; h: number } | null }
 export interface StrokeSelectionParams {
   width: number; rgba: Rgba; location: 'inside' | 'center' | 'outside'; mode: string; opacity: number; preserveTransparency: boolean;
 }

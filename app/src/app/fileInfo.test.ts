@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { crc32, deflateSync } from 'node:zlib';
-import { applyTemplate, embedInfo, parseXmp, rawXmpInfo, readInfo, xmpPacket, type FileInfo } from './fileInfo.ts';
+import { applyTemplate, embedInfo, emptyInfo, parseXmp, rawXmpInfo, readInfo, xmpPacket, type FileInfo } from './fileInfo.ts';
 
 const INFO: FileInfo = {
   title: 'Sunset & <Sea>', author: 'Ann "B" Muster', description: 'Line 1\nLine 2', keywords: ['beach', 'evening sky'],
@@ -101,7 +101,7 @@ test('Raw XMP: an edited packet is read back, Camera Data outside XMP is kept, m
   assert.equal(rawXmpInfo('<x:xmpmeta xmlns:x="adobe:ns:meta/"><rdf:RDF xmlns:rdf="r"/></x:xmpmeta>', cur)?.title, '', 'an empty RDF is valid');
 });
 
-test('PNG: iTXt XML:com.adobe.xmp after IHDR, replaced on a second embed, read back', () => {
+test('PNG: iTXt XML:com.adobe.xmp after IHDR, replaced on a second embed, read back', async () => {
   const once = embedInfo(png(), 'image/png', { ...INFO, title: 'old' });
   const b = embedInfo(once, 'image/png', INFO);
   const c = chunks(b);
@@ -110,11 +110,11 @@ test('PNG: iTXt XML:com.adobe.xmp after IHDR, replaced on a second embed, read b
   assert.equal(t.toString('latin1', 0, 18), 'XML:com.adobe.xmp\0');
   assert.deepEqual([...t.subarray(18, 22)], [0, 0, 0, 0], 'uncompressed, no language or translated keyword');
   assert.deepEqual(parseXmp(t.subarray(22).toString('utf8')), INFO);
-  assert.deepEqual(readInfo(b), INFO);
-  assert.equal(readInfo(png()), null);
+  assert.deepEqual(await readInfo(b), INFO);
+  assert.equal(await readInfo(png()), null);
 });
 
-test('JPEG: one APP1 XMP segment after APP0, old one replaced, scan data kept', () => {
+test('JPEG: one APP1 XMP segment after APP0, old one replaced, scan data kept', async () => {
   const app0 = [0xff, 0xe0, 0, 4, 1, 2];
   const dqt = [0xff, 0xdb, 0, 3, 7];
   const jpg = Uint8Array.from([0xff, 0xd8, ...app0, ...dqt, 0xff, 0xda, 0, 2, 9, 9, 9, 0xff, 0xd9]);
@@ -128,10 +128,10 @@ test('JPEG: one APP1 XMP segment after APP0, old one replaced, scan data kept', 
   assert.equal(segs[1][1].toString('latin1', 0, ns.length), ns);
   assert.deepEqual(parseXmp(segs[1][1].subarray(ns.length).toString('utf8')), INFO);
   assert.deepEqual([...buf.subarray(o)], [0xff, 0xda, 0, 2, 9, 9, 9, 0xff, 0xd9]);
-  assert.deepEqual(readInfo(b), INFO);
+  assert.deepEqual(await readInfo(b), INFO);
 });
 
-test('PSD: image resource 1060 holds the XMP, other resources and the rest kept', () => {
+test('PSD: image resource 1060 holds the XMP, other resources and the rest kept', async () => {
   const res = (id: number, data: number[]) => [0x38, 0x42, 0x49, 0x4d, id >> 8, id & 255, 0, 0, 0, 0, 0, data.length, ...data, ...(data.length & 1 ? [0] : [])];
   const blocks = [...res(1005, [1, 2, 3]), ...res(1060, [60, 120])];
   const head = [...Buffer.from('8BPS'), 0, 1, 0, 0, 0, 0, 0, 0, 0, 3, 0, 0, 0, 1, 0, 0, 0, 1, 0, 8, 0, 3];
@@ -150,7 +150,31 @@ test('PSD: image resource 1060 holds the XMP, other resources and the rest kept'
   assert.deepEqual(ids, [1005, 1060]);
   assert.deepEqual(parseXmp(xmp), INFO);
   assert.deepEqual([...b.subarray(34 + len)], [0xaa, 0xbb]);
-  assert.deepEqual(readInfo(b), INFO);
+  assert.deepEqual(await readInfo(b), INFO);
+});
+
+test('WebP: an XMP chunk after the image data, the VP8X XMP flag set, an old packet replaced', async () => {
+  const riff = (chunks: [string, number[]][]) => {
+    const body = [...Buffer.from('WEBP')];
+    for (const [t, d] of chunks) body.push(...Buffer.from(t), d.length & 255, d.length >> 8, 0, 0, ...d, ...(d.length & 1 ? [0] : []));
+    return Uint8Array.from([...Buffer.from('RIFF'), body.length & 255, body.length >> 8, 0, 0, ...body]);
+  };
+  const list = (b: Buffer) => {
+    const out: string[] = [];
+    for (let o = 12; o + 8 <= b.length;) { const n = b.readUInt32LE(o + 4); out.push(b.toString('latin1', o, o + 4)); o += 8 + n + (n & 1); }
+    return out;
+  };
+  // Lossy 640 x 480: frame tag, start code 9d 01 2a, 14-bit width and height.
+  const simple = riff([['VP8 ', [0x10, 0x02, 0x00, 0x9d, 0x01, 0x2a, 0x80, 0x02, 0xe0, 0x01, 9]]]);
+  const a = Buffer.from(embedInfo(simple, 'image/webp', INFO));
+  assert.deepEqual(list(a), ['VP8X', 'VP8 ', 'XMP ']);
+  assert.deepEqual([...a.subarray(20, 30)], [0x04, 0, 0, 0, 127, 2, 0, 223, 1, 0]);
+  assert.equal(a.readUInt32LE(4), a.length - 8);
+  assert.deepEqual(await readInfo(a), INFO);
+  const ext = riff([['VP8X', [0x20, 0, 0, 0, 9, 0, 0, 9, 0, 0]], ['ICCP', [1, 2]], ['VP8 ', [6, 6]], ['XMP ', [...Buffer.from('<x/>')]]]);
+  const b = Buffer.from(embedInfo(ext, 'image/webp', INFO));
+  assert.deepEqual([list(b), b[20]], [['VP8X', 'ICCP', 'VP8 ', 'XMP '], 0x24]);
+  assert.deepEqual(await readInfo(b), INFO);
 });
 
 const xmp = (body: string) => `<x:xmpmeta xmlns:x="adobe:ns:meta/"><rdf:RDF xmlns:rdf="http://www.w3.org/1999/02/22-rdf-syntax-ns#"><rdf:Description rdf:about="" xmlns:dc="http://purl.org/dc/elements/1.1/" xmlns:photoshop="http://ns.adobe.com/photoshop/1.0/">${body}</rdf:Description></rdf:RDF></x:xmpmeta>`;
@@ -190,4 +214,37 @@ test('rawXmpInfo reports a cut once, and nothing for a packet within the limits'
   assert.equal(cuts, 1);
   rawXmpInfo(xmpPacket(INFO), { ...INFO }, () => { cuts++; });
   assert.equal(cuts, 1);
+});
+
+const FOREIGN = `<x:xmpmeta xmlns:x="adobe:ns:meta/"><rdf:RDF xmlns:rdf="http://www.w3.org/1999/02/22-rdf-syntax-ns#">
+  <rdf:Description rdf:about="" xmlns:dc="http://purl.org/dc/elements/1.1/" xmlns:xmp="http://ns.adobe.com/xap/1.0/"
+    xmlns:xmpMM="http://ns.adobe.com/xap/1.0/mm/" xmlns:stEvt="http://ns.adobe.com/xap/1.0/sType/ResourceEvent#"
+    xmp:CreatorTool="Camera 1.0" xmpMM:DocumentID="xmp.did:42">
+   <dc:title><rdf:Alt><rdf:li xml:lang="x-default">T</rdf:li></rdf:Alt></dc:title>
+   <xmpMM:History><rdf:Seq><rdf:li stEvt:action="created" stEvt:when="2026-01-02"/></rdf:Seq></xmpMM:History>
+  </rdf:Description></rdf:RDF></x:xmpmeta>`;
+
+test('XMP: properties outside the File Info fields are kept with their namespaces and written back', () => {
+  const i = parseXmp(FOREIGN)!;
+  assert.equal(i.title, 'T');
+  assert.match(i.rest!, /<xmp:CreatorTool xmlns:xmp="http:\/\/ns.adobe.com\/xap\/1.0\/">Camera 1.0<\/xmp:CreatorTool>/);
+  assert.match(i.rest!, /<xmpMM:DocumentID xmlns:xmpMM="[^"]+">xmp.did:42<\/xmpMM:DocumentID>/);
+  assert.match(i.rest!, /<xmpMM:History xmlns:xmpMM="http:\/\/ns.adobe.com\/xap\/1.0\/mm\/" xmlns:stEvt="[^"]+"><rdf:Seq><rdf:li stEvt:action="created"/);
+  assert.doesNotMatch(i.rest!, /dc:title/);
+  const x = xmpPacket(i);
+  assert.ok(x.includes(i.rest!), 'Raw Data shows them');
+  assert.deepEqual(parseXmp(x), i, 'stable over a second open and save');
+  assert.equal(rawXmpInfo(x.replace('Camera 1.0', 'Cam 2'), i)!.rest, i.rest!.replace('Camera 1.0', 'Cam 2'), 'edited in Raw Data');
+  assert.deepEqual(parseXmp(xmp('<photoshop:ColorMode>3</photoshop:ColorMode>')), { ...emptyInfo(), rest: '<photoshop:ColorMode xmlns:photoshop="http://ns.adobe.com/photoshop/1.0/">3</photoshop:ColorMode>' }, 'a packet with only unknown properties');
+});
+
+test('PNG: a zlib-compressed iTXt XMP packet is read', async () => {
+  const x = Buffer.from(xmpPacket(INFO), 'utf8');
+  const data = Buffer.concat([Buffer.from('XML:com.adobe.xmp ', 'latin1'), Buffer.from([1, 0, 0, 0]), deflateSync(x)]);
+  const len = Buffer.alloc(4); len.writeUInt32BE(data.length);
+  const td = Buffer.concat([Buffer.from('iTXt', 'latin1'), data]);
+  const crc = Buffer.alloc(4); crc.writeUInt32BE(crc32(td));
+  const p = png();
+  const b = new Uint8Array(Buffer.concat([p.subarray(0, 33), len, td, crc, p.subarray(33)]));
+  assert.deepEqual(await readInfo(b), INFO);
 });

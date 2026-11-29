@@ -176,7 +176,7 @@ impl Document {
         if path.subpaths.is_empty() {
             return Err("There is no path to convert.".into());
         }
-        let shape = ShapeData { path, live: None, fill: Some(FillContent::Solid(SolidFill { color: rgb })), stroke: None };
+        let shape = ShapeData { path, live: None, fill: Some(FillContent::Solid(SolidFill { color: rgb, intensity: 0.0 })), stroke: None };
         self.add_node("Shape", 0, Kind::Shape(Box::new(shape)))
     }
 }

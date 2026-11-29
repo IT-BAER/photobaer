@@ -149,3 +149,19 @@ test('Image > Trap is one undo step in a CMYK document and refuses RGB', async (
   await call('undo');
   assert.deepEqual(await call<number[]>('sample', 8, 1, 1, null), before, 'undo restores the edge');
 });
+
+test('Layer > Frame from Layers puts the layer into a rectangle frame in one step', async () => {
+  const d0 = await fresh();
+  const bg = d0.layers[0].id;
+  const dup = await call<DocInfo & { created: number }>('duplicateNode', bg);
+  await assert.rejects(call('frameFromLayers', [bg]), /pixel layers and smart objects/, 'the Background layer');
+  const d = await call<DocInfo & { created: number }>('frameFromLayers', [dup.created]);
+  assert.equal(d.undoLabel, 'Frame from Layers');
+  const f = d.layers.find(n => n.id === d.created)!;
+  assert.equal(f.frame, 'rect');
+  assert.equal(f.kind, 'group');
+  assert.deepEqual(f.children?.map(n => n.id), [dup.created]);
+  assert.ok(f.vector_mask?.enabled);
+  const u = await call('undo');
+  assert.ok(!u.layers.some(n => n.frame));
+});

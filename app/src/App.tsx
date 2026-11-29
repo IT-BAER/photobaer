@@ -13,10 +13,12 @@ import { Viewer, type ToolPointerEvent } from './viewer.ts';
 import { createRenderer } from './render/renderer.ts';
 import { makeTileSource, gpuTestHook } from './render/tiles.ts';
 import { perfTestHook, type PerfProbe } from './render/perf.ts';
-import { flatNodes, nodeById } from './layers.ts';
+import { flatNodes, hdrBlendLost, nodeById } from './layers.ts';
 import { LayersPanel, type Active } from './LayersPanel.tsx';
 import { HistoryPanel } from './HistoryPanel.tsx';
 import { LayerCompsPanel } from './LayerCompsPanel.tsx';
+import { TimelinePanel } from './TimelinePanel.tsx';
+import { keepVideo, loadVideo, videoRgba } from './app/videoSession.ts';
 import { ChannelsPanel } from './ChannelsPanel.tsx';
 import { ActionsPanel } from './ActionsPanel.tsx';
 import { StepDialog, type MenuCapture, type StepDialogHandle } from './ActionDialogs.tsx';
@@ -27,14 +29,17 @@ import { ModelDialog, type ModelDialogHandle } from './ai/ModelDialog.tsx';
 import { FocusAreaDialog, type FocusAreaHandle } from './FocusAreaDialog.tsx';
 import { SelectAndMaskDialog, type SelectAndMaskHandle } from './SelectAndMaskDialog.tsx';
 import { BatchDialog, type BatchDialogHandle, type BatchOptions } from './BatchDialog.tsx';
-import { assetOptions, canFolder, EXT, ExportAsDialog, exportPrefs, ExportPrefsDialog, FilesExportDialog, SaveForWebDialog, sizingOptions, webOptions, type ExportDialogHandle, type ExportRow, type ExportSizing, type ExportTarget, type FilesDialogHandle, type FilesOptions, type WebOptions } from './ExportDialogs.tsx';
-import { assetSpecs, fileStem, pathsSvg } from './app/webExport.ts';
+import { assetOptions, canFolder, EXT, ExportAsDialog, exportPrefs, ExportPrefsDialog, FilesExportDialog, PathsSvgDialog, SaveForWebDialog, sizingOptions, webOptions, type ExportDialogHandle, type PathsDialogHandle, type ExportRow, type ExportSizing, type ExportTarget, type FilesDialogHandle, type FilesOptions, type WebOptions } from './ExportDialogs.tsx';
+import { assetSpecs, fileStem, layerFileName, pathsSvg, takenStems } from './app/webExport.ts';
 import { FileInfoDialog, PrintDialog, type FileInfoHandle, type PrintHandle } from './FileDialogs.tsx';
 import { ApplyDataSetDialog, ImportDataSetsDialog, VariablesDialog, type ApplySetHandle, type ImportSetsHandle, type VariablesHandle } from './VariablesDialogs.tsx';
-import { exportCsv, type Variables } from './app/variables.ts';
-import { defaultPrint, printHtml, printLayout, printPage, type PrintSettings } from './app/print.ts';
+import { dataSetFileName, exportCsv, type Variables } from './app/variables.ts';
+import { defaultPrint, printLayout, printPage, printPages, type PrintSettings } from './app/print.ts';
+import type { StackStat } from './statistics.ts';
 import { ImageProcessorDialog, LoadStackDialog, type ImageProcessorOptions, type ScriptDialogHandle } from './ScriptDialogs.tsx';
 import { WorkspaceDialog, type WorkspaceDialogAction, type WorkspaceDialogHandle } from './WorkspaceDialog.tsx';
+import { PresetManagerDialog, PresetTransferDialog, type PresetDialogHandle } from './PresetManagerDialog.tsx';
+import type { PresetSourceProvider } from './app/presetManager.ts';
 import { AnalysisDialogs, type AnalysisDialogHandle } from './AnalysisDialogs.tsx';
 import { ShortcutsDialog, SystemInfoDialog } from './HelpDialogs.tsx';
 import { StatusInfoField } from './StatusInfoField.tsx';
@@ -42,8 +47,10 @@ import { RecentFiles } from './RecentFiles.tsx';
 import { NewDocumentDialog, type NewDocSpec } from './NewDocumentDialog.tsx';
 import { nextScreenMode, type ScreenMode } from './app/screenMode.ts';
 import { loadViewShow, saveViewShow, type ShowKey } from './app/viewShow.ts';
+import { addCustomAspect, deleteCustomAspect, loadCustomAspects, saveCustomAspects, type CustomAspect } from './app/pixelAspect.ts';
 import { DuplicateDialog, TrapDialog, type DuplicateHandle, type TrapHandle } from './DocumentDialogs.tsx';
 import { FindReplaceDialog, type FindReplaceHandle } from './FindReplaceDialog.tsx';
+import { CheckSpellingDialog, DictionariesDialog, type DialogHandle } from './CheckSpellingDialog.tsx';
 import { DocumentArrangement } from './DocumentArrangement.tsx';
 import { HistogramPanel, InfoPanel } from './InspectionPanels.tsx';
 import { ToolPresetsPanel } from './ToolPresetsPanel.tsx';
@@ -54,7 +61,8 @@ import { DOCK_DEFAULT_ORDER, SHOWN_KEYS, frameOf, type FrameKey, type WorkspaceD
 import { loadOrder, moveItem, saveOrder } from './app/panelOrder.ts';
 import { matchDocumentViews, type ArrangeMode, type MatchKind } from './app/arrange.ts';
 import { addToolPreset, applyToolPreset, deleteToolPreset, exportToolPresets, importToolPresets, loadToolPresets, renameToolPreset, saveToolPresets, snapshotToolPreset, validateBrushPresetAssets, validateToolOptionAssets } from './app/toolPresets.ts';
-import { conditionHolds, playSteps, type ActionSet, type ActionStep, type PlayHooks } from './actions.ts';
+import { conditionHolds, playSteps, type ActionSet, type ActionStep, type PlayHooks, type UiState } from './actions.ts';
+import { batchName, uniqueName } from './app/batchNaming.ts';
 import { DROPLET_EXT, dropletText, readDroplet } from './app/droplets.ts';
 import { actions } from './app/actionsStore.ts';
 import { ImageCalcDialog, type ImageCalcHandle } from './ImageCalcDialog.tsx';
@@ -62,6 +70,8 @@ import { ModeDialog, type ModeDialogHandle } from './ModeDialog.tsx';
 import { ColorDialog, type ColorDialogHandle } from './ColorDialog.tsx';
 import { PdfDialog, type PdfDialogHandle, type PdfMode } from './PdfDialog.tsx';
 import { SvgDialog, type SvgDialogHandle } from './SvgDialog.tsx';
+import { RawDialog, type RawDialogHandle } from './RawDialog.tsx';
+import { isRaw } from './app/files.ts';
 import type { OpenAction } from './app/colorSettings.ts';
 import { COMPOSITE, editChannels, GRAY_MATRIX, paintColor, swatchColor, viewState, type ChannelView } from './app/channels.ts';
 import { PathsPanel } from './PathsPanel.tsx';
@@ -87,7 +97,10 @@ import { grayOf, inGray, rgbOfGray, type Convert } from './shell/colorModes.ts';
 import type { DigitState } from './shell/brushKeys.ts';
 import { HANDLE_CURSORS, SelectionOverlay, boxHandles } from './shell/SelectionOverlay.ts';
 import { Rulers, hitGuide, rulerDragToDoc, type DragGuide } from './shell/rulers.ts';
-import { loadPreferences, savePreferences } from './shell/preferences.ts';
+import { getPreferences, setPreferences } from './shell/preferences.ts';
+import { PreferencesDialog, type PreferencesDialogHandle } from './shell/PreferencesDialog.tsx';
+import { CustomizeToolbarDialog, type CustomizeToolbarHandle } from './shell/CustomizeToolbarDialog.tsx';
+import { defaultLayout, layoutSlots, type ToolbarLayout } from './shell/toolbarLayout.ts';
 import { setGridShown, setSnapSettings, snapAxis, snapGrid, snapSettings, type AxisLock, type Rect, type SnapSettings } from './shell/snapping.ts';
 import { MODES, TransformBar, TransformBarStore } from './shell/TransformBar.tsx';
 import type { Mat3 } from './transform/matrix.ts';
@@ -136,6 +149,9 @@ import { useCloneOverlay, useRetouchTools } from './app/retouchTools.ts';
 import { CloneSourcePanel } from './CloneSourcePanel.tsx';
 import { NavigatorPanel } from './NavigatorPanel.tsx';
 import { useShortcuts } from './app/shortcuts.ts';
+import { useSyncExternalStore } from 'react';
+import { keyboardState, menuColor, subscribeKeyboard, visibleItems, type MenuColor } from './app/keymap.ts';
+import { KeyboardDialog, MENU_TINT, type KeyboardDialogHandle } from './shell/KeyboardDialog.tsx';
 import { layerStep, type LayerStep } from './app/layerNav.ts';
 import { FilterDialog, runFilter, type FilterDialogHandle } from './filters/FilterDialog.tsx';
 import { LiquifyDialog, type LiquifyDialogHandle } from './filters/LiquifyDialog.tsx';
@@ -148,7 +164,8 @@ import { schema, setColorSource, setSchema, type FilterSpec } from './filters/sc
 import {
   AdjustDialog, ColorRangeDialog, ContentAwareFillDialog, FeatherDialog, FillContentDialog, FillDialog, FilterBlendDialog, GlobalLightDialog,
   LoadSelectionDialog, ModifyDialog, ArtboardDialog, CursorPrefsDialog, NewGuideDialog, NewGuideLayoutDialog, CloseDialog, type CloseChoice, MergeDialog, type MergeChoice, AboutDialog, AgentDialog, DonateDialog, SearchDialog, type ArtboardMode, type AutomateKind, RotateDialog, SaveSelectionDialog,
-  AutomateDialog, ColorDecontaminateDialog, DefringeDialog, LockLayersDialog, DefineDialog, type DefineKind, ScaleEffectsDialog, StrokeDialog, TrimDialog, CanvasSizeDialog, ImageSizeDialog,
+  AutomateDialog, ColorDecontaminateDialog, DefringeDialog, LockLayersDialog, LayerFromBackgroundDialog, DefineDialog, type DefineKind, ScaleEffectsDialog, StrokeDialog, TrimDialog, CanvasSizeDialog, ImageSizeDialog,
+  PixelAspectDialog,
 } from './app/Dialogs.tsx';
 
 // Set by vite.config.ts from CHANGELOG.md.
@@ -212,7 +229,9 @@ export function App() {
   const pixelGridCanvas = useRef<HTMLCanvasElement>(null);
   const inkCanvas = useRef<HTMLCanvasElement>(null);
   const rulersRef = useRef<Rulers | null>(null);
-  const prefs = useRef(loadPreferences());
+  const prefs = useRef(getPreferences());
+  const prefsDialog = useRef<PreferencesDialogHandle>(null);
+  const toolbarDialog = useRef<CustomizeToolbarHandle>(null);
   const dragGuideRef = useRef<DragGuide | null>(null);
   const newGuideDialog = useRef<HTMLDialogElement>(null);
   const cursorPrefsDialog = useRef<HTMLDialogElement>(null);
@@ -222,6 +241,15 @@ export function App() {
   const viewShowRef = useRef(viewShow);
   viewShowRef.current = viewShow;
   const toggleShow = (k: ShowKey) => setViewShow(s => { const n = { ...s, [k]: !s[k] }; saveViewShow(n); return n; });
+  // View > Pixel Aspect Ratio's custom entries, Pixel Aspect Ratio Correction and Pattern Preview.
+  const [customAspects, setCustomAspects] = useState(loadCustomAspects);
+  const storeAspects = (list: CustomAspect[]) => { saveCustomAspects(list); setCustomAspects(list); };
+  const [aspectCorrection, setAspectCorrection] = useState(true);
+  const [patternPreview, setPatternPreview] = useState(false);
+  const aspectDialog = useRef<HTMLDialogElement>(null);
+  const [aspectMode, setAspectMode] = useState<'custom' | 'delete'>('custom');
+  const openAspectDialog = (mode: 'custom' | 'delete') => { setMenu(null); setAspectMode(mode); aspectDialog.current?.showModal(); };
+  const resetAspects = () => { setMenu(null); if (confirm(t`Replace the custom pixel aspect ratios with the defaults?`)) storeAspects([]); };
   const [screenMode, setScreenModeState] = useState<ScreenMode>('standard');
   const screenModeRef = useRef(screenMode);
   screenModeRef.current = screenMode;
@@ -263,6 +291,10 @@ export function App() {
   const donateDialog = useRef<HTMLDialogElement>(null);
   const agentDialog = useRef<HTMLDialogElement>(null);
   const shortcutsDialog = useRef<HTMLDialogElement>(null);
+  const keyboardDialog = useRef<KeyboardDialogHandle>(null);
+  // Edit > Keyboard Shortcuts and Menus: a change rebuilds the menus; `showAllMenu` is the menu showing its hidden items.
+  const keyboard = useSyncExternalStore(subscribeKeyboard, keyboardState);
+  const [showAllMenu, setShowAllMenu] = useState<string | null>(null);
   const systemInfoDialog = useRef<HTMLDialogElement>(null);
   const featherDialog = useRef<HTMLDialogElement>(null);
   const modifyDialog = useRef<HTMLDialogElement>(null);
@@ -275,6 +307,8 @@ export function App() {
   const rotateDialog = useRef<HTMLDialogElement>(null);
   const automateDialog = useRef<HTMLDialogElement>(null);
   const workspaceDialog = useRef<WorkspaceDialogHandle>(null);
+  const presetManagerDialog = useRef<PresetDialogHandle>(null);
+  const presetTransferDialog = useRef<PresetDialogHandle>(null);
   const [automate, setAutomate] = useState<AutomateKind>('align');
   const colorRangeCanvas = useRef<HTMLCanvasElement>(null);
   const picker = useRef<ColorPickerHandle>(null);
@@ -358,6 +392,7 @@ export function App() {
   const [showHistogram, setShowHistogram] = useState(workspace.settings.histogram);
   const [showInfo, setShowInfo] = useState(workspace.settings.info);
   const [showToolPresets, setShowToolPresets] = useState(workspace.settings.toolPresets);
+  const [showTimeline, setShowTimeline] = useState(workspace.settings.timeline);
   const [showNotes, setShowNotes] = useState(workspace.settings.notes);
   const [showMeasurementLog, setShowMeasurementLog] = useState(workspace.settings.measurementLog);
   const [typePanels, setTypePanels] = useState<Record<TypePanel, boolean>>({
@@ -365,6 +400,9 @@ export function App() {
     characterStyles: workspace.settings.characterStyles, paragraphStyles: workspace.settings.paragraphStyles, glyphs: workspace.settings.glyphs,
   });
   const [frame, setFrame] = useState(() => frameOf(workspace.settings));
+  const [toolbar, setToolbar] = useState<ToolbarLayout | undefined>(workspace.settings.toolbar);
+  const toolbarLayout = useMemo(() => toolbar ?? defaultLayout(), [toolbar]);
+  const toolbarSlots = useMemo(() => layoutSlots(toolbarLayout), [toolbarLayout]);
   const workspaceLockedRef = useRef(workspace.locked);
   workspaceLockedRef.current = workspace.locked;
   const currentWorkspaceSettings = (): WorkspaceSettings => ({
@@ -372,7 +410,8 @@ export function App() {
     layerComps: showLayerComps, paths: showPaths, properties: showProperties, styles: showStyles, patterns: showPatterns,
     gradients: showGradients, shapes: showShapes, character: typePanels.character, paragraph: typePanels.paragraph,
     characterStyles: typePanels.characterStyles, paragraphStyles: typePanels.paragraphStyles, glyphs: typePanels.glyphs,
-    histogram: showHistogram, info: showInfo, toolPresets: showToolPresets, notes: showNotes, measurementLog: showMeasurementLog, dockTab, dock, ...frame,
+    histogram: showHistogram, info: showInfo, toolPresets: showToolPresets, notes: showNotes, measurementLog: showMeasurementLog, timeline: showTimeline, dockTab, dock, ...frame,
+    ...(toolbar ? { toolbar } : {}),
   });
   const storeWorkspace = (next: WorkspaceState) => {
     setWorkspace(next);
@@ -386,8 +425,10 @@ export function App() {
     setShowNavigator(s.navigator); setShowLayerComps(s.layerComps); setShowPaths(s.paths); setShowProperties(s.properties);
     setShowStyles(s.styles); setShowPatterns(s.patterns); setShowGradients(s.gradients); setShowShapes(s.shapes); setDockTab(s.dockTab); setDock(s.dock);
     setShowHistogram(s.histogram); setShowInfo(s.info); setShowToolPresets(s.toolPresets); setShowNotes(s.notes); setShowMeasurementLog(s.measurementLog);
+    setShowTimeline(s.timeline);
     setTypePanels({ character: s.character, paragraph: s.paragraph, characterStyles: s.characterStyles, paragraphStyles: s.paragraphStyles, glyphs: s.glyphs });
     setFrame(frameOf(s));
+    setToolbar(s.toolbar);
   };
   const toggleFrame = (k: FrameKey) => { if (!workspaceLockedRef.current) setFrame(f => ({ ...f, [k]: !f[k] })); };
   // Window > Color, Swatches, Brushes, Brush Settings: shows the group on that tab, or hides the group when it is in front.
@@ -436,9 +477,9 @@ export function App() {
   useEffect(() => {
     const settings = currentWorkspaceSettings();
     if (workspace.settings.dockTab === settings.dockTab && JSON.stringify(workspace.settings.dock) === JSON.stringify(settings.dock)
-      && SHOWN_KEYS.every(key => workspace.settings[key] === settings[key])) return;
+      && SHOWN_KEYS.every(key => workspace.settings[key] === settings[key]) && JSON.stringify(workspace.settings.toolbar) === JSON.stringify(settings.toolbar)) return;
     storeWorkspace({ ...workspace, settings });
-  }, [dockTab, dock, showActions, showAdjustments, showChannels, showCloneSource, showNavigator, showLayerComps, showPaths, showProperties, showStyles, showPatterns, showGradients, showShapes, showHistogram, showInfo, showToolPresets, showNotes, showMeasurementLog, typePanels, frame]);
+  }, [toolbar, dockTab, dock, showActions, showAdjustments, showChannels, showCloneSource, showNavigator, showLayerComps, showPaths, showProperties, showStyles, showPatterns, showGradients, showShapes, showHistogram, showInfo, showToolPresets, showNotes, showMeasurementLog, showTimeline, typePanels, frame]);
   const [typePrefs, setTypePrefs] = useState(loadTypePrefs);
   // Changes with the type session and its selection, so the type panels re-read it.
   const [, setTypeSel] = useState('');
@@ -526,6 +567,7 @@ export function App() {
   const globalLightDialog = useRef<HTMLDialogElement>(null);
   const scaleEffectsDialog = useRef<HTMLDialogElement>(null);
   const lockLayersDialog = useRef<HTMLDialogElement>(null);
+  const layerFromBgDialog = useRef<HTMLDialogElement>(null);
   // Edit > Define Brush Preset / Pattern / Custom Shape: the kind and default name the name dialog shows.
   const defineDialog = useRef<HTMLDialogElement>(null);
   const [define, setDefine] = useState<{ kind: DefineKind; name: string }>({ kind: 'brush', name: '' });
@@ -538,6 +580,7 @@ export function App() {
   const colorDialog = useRef<ColorDialogHandle>(null);
   const pdfDialog = useRef<PdfDialogHandle>(null);
   const svgDialog = useRef<SvgDialogHandle>(null);
+  const rawDialog = useRef<RawDialogHandle>(null);
   const batchDialog = useRef<BatchDialogHandle>(null);
   const stepDialog = useRef<StepDialogHandle>(null);
   const modelDialog = useRef<ModelDialogHandle>(null);
@@ -547,6 +590,17 @@ export function App() {
   const uiWork = useRef(0);
   const actionKeyRef = useRef<(key: string) => boolean>(() => false);
   const playingAction = useRef(false);
+  // Recording: color, tool and tool option changes become tool-only steps (the store merges them in a row).
+  const recUi = useRef({ fg, bg, tool, opts: JSON.stringify(toolOptions) });
+  useEffect(() => {
+    const p = recUi.current, opts = JSON.stringify(toolOptions);
+    recUi.current = { fg, bg, tool, opts };
+    if (!actions.recording || playingAction.current) return;
+    const add = (label: string, ui: UiState) => actions.addStep({ id: crypto.randomUUID(), label, enabled: true, calls: [], ui });
+    if (p.fg !== fg) add('Set Foreground Color', { fg: [fg[0], fg[1], fg[2]] });
+    if (p.bg !== bg) add('Set Background Color', { bg: [bg[0], bg[1], bg[2]] });
+    if (p.tool !== tool || p.opts !== opts) add('Set Current Tool', { tool: { id: tool, options: JSON.parse(opts) as Record<string, unknown> } });
+  }, [fg, bg, tool, toolOptions]);
   const menuCapture: MenuCapture = useRef(null);
   // A menu item by its English id path (menu title first) and the path as shown in the UI language.
   function menuAt(path: string[]): Item | undefined {
@@ -569,14 +623,18 @@ export function App() {
   }
   const imageProcessorDialog = useRef<ScriptDialogHandle>(null);
   const loadStackDialog = useRef<ScriptDialogHandle>(null);
+  const statisticsDialog = useRef<ScriptDialogHandle>(null);
   const exportAsDialog = useRef<ExportDialogHandle>(null);
   const saveForWebDialog = useRef<ExportDialogHandle>(null);
   const exportPrefsDialog = useRef<ExportDialogHandle>(null);
   const filesExportDialog = useRef<FilesDialogHandle>(null);
+  const pathsSvgDialog = useRef<PathsDialogHandle>(null);
   const fileInfoDialog = useRef<FileInfoHandle>(null);
   const duplicateDialog = useRef<DuplicateHandle>(null);
   const trapDialog = useRef<TrapHandle>(null);
   const findReplaceDialog = useRef<FindReplaceHandle>(null);
+  const checkSpellingDialog = useRef<DialogHandle>(null);
+  const dictionariesDialog = useRef<DialogHandle>(null);
   const variablesDialog = useRef<VariablesHandle>(null);
   const analysisDialog = useRef<AnalysisDialogHandle>(null);
   const importSetsDialog = useRef<ImportSetsHandle>(null);
@@ -584,7 +642,7 @@ export function App() {
   const printDialog = useRef<PrintHandle>(null);
   const printSettings = useRef<PrintSettings>(defaultPrint());
   const [assetsOn, setAssetsOn] = useState(() => { try { return localStorage.getItem(ASSETS_KEY) === '1'; } catch { return false; } });
-  const assetDirs = useRef(new Map<string, FileSystemDirectoryHandle>());
+  const assetDir = useRef<FileSystemDirectoryHandle | null>(null);
   const [script, setScript] = useState<AbortController | null>(null);
   const liquifyDialog = useRef<LiquifyDialogHandle>(null);
   const vpDialog = useRef<VanishingPointDialogHandle>(null);
@@ -775,8 +833,22 @@ export function App() {
       ppi = r.ppi;
       raster = { size: r.size, ppi: r.ppi };
     }
-    let action: OpenAction | undefined;
-    try {
+    let action: OpenAction | undefined, develop: Record<string, number> | undefined;
+    if (isRaw(f.name)) {
+      // The develop dialog opens once the raw is decoded (the worker keeps it for the previews).
+      setBusy(t`Opening ${f.name}…`);
+      try {
+        await client.call('rawOpen', f);
+      } catch (e) {
+        setError((e as Error).message);
+        return false;
+      } finally {
+        setBusy(null);
+      }
+      const r = await rawDialog.current?.ask(f);
+      if (!r) return false;
+      develop = r;
+    } else try {
       const q = await client.call('openProfileQuestion', f);
       if (q.action === 'ask') {
         const a = await colorDialog.current?.ask(f.name, q.embedded, q.space);
@@ -786,7 +858,7 @@ export function App() {
     } catch { /* unreadable profile: the policy decides in openFile */ }
     setBusy(t`Opening ${f.name}…`);
     try {
-      const d = await client.call('openFile', f, action, ppi, convert);
+      const d = await client.call('openFile', f, action, ppi, convert, develop);
       if (handle) {
         origins.current.set(d.key, { handle, kind: kindOf(f.name), warned: d.warnings.length > 0, ...(raster ? { raster } : {}) });
         remember(handle);
@@ -962,11 +1034,21 @@ export function App() {
       if (o.kind === 'datasets') {
         const files = await client.call('exportDataSets', o.setFormat, o.quality / 100);
         const used = new Set<string>(), ext = o.setFormat === 'jpeg' ? 'jpg' : o.setFormat;
-        for (const f of files) await saveOut(o.dest, o.folder, `${fileStem(`${d.name}_${f.name}`, used)}.${ext}`, f.blob);
+        const now = new Date();
+        for (const [k, f] of files.entries()) await saveOut(o.dest, o.folder, `${fileStem(dataSetFileName(o.naming, d.name, f.name, k, now), used)}.${ext}`, f.blob);
         return;
       }
       if (o.kind === 'pdf') {
-        await saveBlob(await client.call('artboardsPdf', o.quality / 100), `${d.name}.pdf`, 'application/pdf', 'pdf');
+        await saveBlob(await client.call('artboardsPdf', o.quality / 100, o.comp ?? undefined), `${d.name}.pdf`, 'application/pdf', 'pdf');
+        return;
+      }
+      // Names already in the folder count as used, so a second run adds _1, _2 instead of overwriting.
+      const used = o.dest === 'folder' && o.folder ? takenStems(await folderNames(o.folder), EXT[o.format]) : new Set<string>();
+      if (o.kind === 'comps') {
+        for (const c of d.layerComps) {
+          const { blob } = await client.call('exportAsset', assetOptions(o.format, o.scale, o.quality, { comp: c.id }));
+          await saveOut(o.dest, o.folder, `${fileStem(c.name, used, true)}.${EXT[o.format]}`, blob);
+        }
         return;
       }
       const nodes: LayerNode[] = [];
@@ -979,35 +1061,50 @@ export function App() {
       };
       if (o.kind === 'artboards') nodes.push(...[...d.layers].reverse().filter(n => n.artboard));
       else walk(d.layers);
-      const used = new Set<string>(), skipped: string[] = [];
+      const skipped: string[] = [], layers = o.kind === 'layers';
+      const comps: ({ id: number; name: string } | null)[] = layers && o.perComp && d.layerComps.length ? d.layerComps : [null];
+      const total = nodes.length * comps.length;
       let n = 0;
-      for (const node of nodes) {
+      for (const comp of comps) for (const node of nodes) {
         n++;
-        setBusy(t`Exporting ${n} of ${nodes.length}: ${node.name}…`);
-        const target = o.kind === 'artboards' ? { artboard: node.id, reveal: true } : { layer: node.id, trim: o.trim, reveal: true };
+        const name = node.name;
+        setBusy(t`Exporting ${n} of ${total}: ${name}…`);
+        const target = o.kind === 'artboards' ? { artboard: node.id, reveal: true } : { layer: node.id, trim: o.trim, reveal: true, comp: comp?.id };
         try {
           const { blob } = await client.call('exportAsset', assetOptions(o.format, o.scale, o.quality, target));
-          await saveOut(o.dest, o.folder, `${fileStem(node.name, used)}.${EXT[o.format]}`, blob);
+          const stem = layers ? fileStem(layerFileName(o.prefix, comp?.name ?? null, node.name), used, true) : fileStem(node.name, used);
+          await saveOut(o.dest, o.folder, `${stem}.${EXT[o.format]}`, blob);
         } catch (e) {
           skipped.push(`${node.name} (${errorText(e)})`);
         }
       }
-      if (skipped.length) { const count = skipped.length, total = nodes.length, list = skipped.join(', '); setError(t`Skipped ${count} of ${total}: ${list}`); }
+      if (skipped.length) { const count = skipped.length, list = skipped.join(', '); setError(t`Skipped ${count} of ${total}: ${list}`); }
     });
   }
-  // File > Package: a PSD copy with every linked Smart Object embedded.
+  // File > Package: a folder named after the document with the PSD and a Links folder holding a copy of each
+  // linked file; without folder access every file downloads.
   function packageDoc() {
     void exporting(async d => {
-      const { blob, warnings, embedded } = await client.call('packagePsd');
-      if (!await saveBlob(blob, `${d.name}.psd`, 'image/vnd.adobe.photoshop', 'psd')) return;
-      const file = `${d.name}.psd`, list = warningList(warnings);
-      const done = plural(embedded, { one: `Packaged ${file} with # linked file embedded.`, other: `Packaged ${file} with # linked files embedded.` });
+      const { psd, links, missing } = await client.call('packageFiles');
+      const stem = fileStem(d.name, new Set()), file = `${stem}.psd`;
+      let dir: FileSystemDirectoryHandle | null = null;
+      if (canFolder()) {
+        try { dir = await (window as unknown as { showDirectoryPicker(o: object): Promise<FileSystemDirectoryHandle> }).showDirectoryPicker({ mode: 'readwrite' }); }
+        catch { return; }
+        dir = await dir.getDirectoryHandle(stem, { create: true });
+      }
+      const linkDir = dir && links.length ? await dir.getDirectoryHandle('Links', { create: true }) : null;
+      await saveOut(dir ? 'folder' : 'download', dir, file, psd.blob);
+      for (const l of links) await saveOut(linkDir ? 'folder' : 'download', linkDir, fileStem(l.name, new Set()), l.blob);
+      const missed = missing.join(', ');
+      const warnings = [...psd.warnings, ...(missing.length ? [t`Linked files that could not be read: ${missed}`] : [])], list = warningList(warnings);
+      const done = plural(links.length, { one: `Packaged ${file} with # linked file in Links.`, other: `Packaged ${file} with # linked files in Links.` });
       setError(warnings.length ? `${done} ${t`Warnings: ${list}`}` : done);
     });
   }
 
   // File > Generate > Image Assets: while on, every save writes the layers named like files ("200% icon.png")
-  // into <folder>/<document>-assets; the folder is asked once per document (downloads without folder access).
+  // into <folder>/<document>-assets; the folder is asked once per session (downloads without folder access).
   function toggleImageAssets() {
     setMenu(null);
     const on = !assetsOn;
@@ -1022,17 +1119,22 @@ export function App() {
     const d = docRef.current;
     if (!d) return;
     if (!flatNodes(d.layers).some(n => assetSpecs(n.name).length)) { if (!quiet) setError(t`No layer names look like assets (try naming a layer "banner.png").`); return; }
-    let dir = assetDirs.current.get(d.key) ?? null;
+    let dir = assetDir.current;
     if (!dir && canFolder()) {
       try { dir = await (window as unknown as { showDirectoryPicker(o: object): Promise<FileSystemDirectoryHandle> }).showDirectoryPicker({ mode: 'readwrite' }); }
       catch { setError(t`Image Assets: no folder was chosen. Turn File > Generate > Image Assets off and on to choose one.`); return; }
-      assetDirs.current.set(d.key, dir);
+      assetDir.current = dir;
     }
     await exporting(async () => {
       const { files, errors } = await client.call('imageAssets', exportPrefs().icc);
       const folder = `${fileStem(d.name, new Set())}-assets`;
       const out = dir ? await dir.getDirectoryHandle(folder, { create: true }) : null;
-      for (const f of files) await saveOut(out ? 'folder' : 'download', out, f.name, f.blob);
+      for (const f of files) {
+        const parts = f.name.split('/');
+        let at = out;
+        for (const p of parts.slice(0, -1)) at = at && await at.getDirectoryHandle(p, { create: true });
+        await saveOut(at ? 'folder' : 'download', at, at ? parts.at(-1)! : parts.join('_'), f.blob);
+      }
       const count = files.length, failed = errors.length, list = errors.map(errorLabel).join('; ');
       setError(errors.length ? t`Generated ${count} asset(s); ${failed} failed: ${list}` : out ? t`Generated ${count} asset(s) into ${folder}.` : t`Generated ${count} asset(s).`);
     });
@@ -1070,36 +1172,67 @@ export function App() {
   function openPrint() {
     setMenu(null);
     const d = docRef.current;
-    if (d) printDialog.current?.open({ width: d.width, height: d.height, resolution: d.resolution });
+    if (d) printDialog.current?.open({ width: d.width, height: d.height, resolution: d.resolution, artboards: d.layers.filter(n => n.artboard).length });
   }
   async function printDoc(s: PrintSettings) {
     setMenu(null);
     printSettings.current = s;
     const d = docRef.current;
     if (!d) return;
-    let url = '';
+    const urls: string[] = [];
     setBusy(t`Preparing to print…`);
     try {
-      const l = printLayout(d.width, d.height, d.resolution, s);
-      const scale = Math.min(1, l.widthMm / 25.4 * 300 / d.width);
-      const { blob } = await client.call('exportAsset', { format: 'png', quality: 1, scale, colors: 256, dither: 'none', icc: true });
-      url = URL.createObjectURL(blob);
+      // One page per artboard (when asked), else the document; Photobaer Manages Colors prints converted pixels.
+      const boards = s.artboards ? d.layers.filter(n => n.artboard) : [];
+      const parts = boards.length ? boards.map(n => { const r = n.artboard!.rect; return { id: n.id as number | null, w: r[2] - r[0], h: r[3] - r[1], label: n.name }; })
+        : [{ id: null, w: d.width, h: d.height, label: d.name }];
+      const pages = [];
+      for (const p of parts) {
+        const l = printLayout(p.w, p.h, d.resolution, s);
+        const scale = Math.min(1, l.widthMm / 25.4 * 300 / p.w);
+        const blob = s.color === 'photobaer' && s.profile
+          ? await pngOf(await client.call('printPixels', p.id, { profile: s.profile, intent: s.intent, bpc: s.bpc }), scale)
+          : (await client.call('exportAsset', { format: 'png', quality: 1, scale, colors: 256, dither: 'none', icc: true, ...(p.id !== null ? { artboard: p.id, reveal: true } : {}) })).blob;
+        urls.push(URL.createObjectURL(blob));
+        pages.push({ l, src: urls.at(-1)!, label: p.label });
+      }
       setBusy(null);
-      await printPage(printHtml(l, s, url, d.name));
+      await printPage(printPages(pages, s));
     } catch (e) {
       const reason = errorText(e);
       setError(t`The document could not be printed: ${reason}`);
     } finally {
       setBusy(null);
-      if (url) setTimeout(() => URL.revokeObjectURL(url), 1000);
+      setTimeout(() => urls.forEach(u => URL.revokeObjectURL(u)), 1000);
     }
+  }
+  // Straight RGBA scaled by `scale` as an untagged PNG, so its numbers reach the printer as they are.
+  async function pngOf(img: { data: Uint8ClampedArray; w: number; h: number }, scale: number) {
+    const c = new OffscreenCanvas(img.w, img.h);
+    c.getContext('2d')!.putImageData(new ImageData(img.data as Uint8ClampedArray<ArrayBuffer>, img.w, img.h), 0, 0);
+    const w = Math.max(1, Math.round(img.w * scale)), h = Math.max(1, Math.round(img.h * scale)), o = new OffscreenCanvas(w, h), x = o.getContext('2d')!;
+    x.imageSmoothingQuality = 'high';
+    x.drawImage(c, 0, 0, w, h);
+    return o.convertToBlob({ type: 'image/png' });
   }
 
   function pathsToSvg() {
+    setMenu(null);
+    const d = docRef.current;
+    if (d) pathsSvgDialog.current?.open(d.paths.map(p => (p.work ? t`Work Path` : p.name)));
+  }
+  // `picked`: indexes into the document's paths, as listed by pathsToSvg.
+  function runPathsSvg(picked: number[]) {
     void exporting(async d => {
-      const svg = pathsSvg(d.width, d.height, d.paths.map(p => ({ name: p.work ? 'Work Path' : p.name, path: p.path })));
+      const svg = pathsSvg(d.width, d.height, picked.flatMap(i => (d.paths[i] ? [{ name: d.paths[i].work ? 'Work Path' : d.paths[i].name, path: d.paths[i].path }] : [])));
       await saveBlob(new Blob([svg], { type: 'image/svg+xml' }), `${d.name}.svg`, 'image/svg+xml', 'svg');
     });
+  }
+  // The file names in `dir` (empty when it cannot be listed).
+  async function folderNames(dir: FileSystemDirectoryHandle): Promise<string[]> {
+    const out: string[] = [];
+    try { for await (const name of (dir as unknown as { keys(): AsyncIterable<string> }).keys()) out.push(name); } catch { /* not listable: in-run names only */ }
+    return out;
   }
 
   // A browser download with no picker: the batch runs long after the click, so no user gesture is left.
@@ -1125,7 +1258,8 @@ export function App() {
         if (!it.key) opened = d.key;
         show(d);
         const go = await body(d);
-        if (opened) { show(await client.call('closeDoc', opened)); opened = null; }
+        // Calls the UI still makes for this document would be refused once it is closed.
+        if (opened) { await uiIdle(); show(await client.call('closeDoc', opened)); opened = null; }
         if (!go) break;
       } catch (e) {
         const m = `${it.name}: ${errorText(e)}`;
@@ -1161,6 +1295,11 @@ export function App() {
         return true;
       },
       holds: c => !!docRef.current && conditionHolds(c, docRef.current, activeRef.current?.id ?? null),
+      ui(u) {
+        if (u.fg) setFg(u.fg);
+        if (u.bg) setBg(u.bg);
+        if (u.tool && TOOLS[u.tool.id]) { setTool(u.tool.id); setOptionsByTool(o => ({ ...o, [u.tool!.id]: { ...(o[u.tool!.id] ?? loadToolOptions(TOOLS[u.tool!.id])), ...u.tool!.options } as ToolOptions })); }
+      },
       action: name => set?.actions.find(a => a.name === name)?.steps.filter(x => x.enabled),
     };
   }
@@ -1197,9 +1336,16 @@ export function App() {
   };
   // Plays the enabled steps of action `actionId` of `set` on the active document `d` with its top layer as the target;
   // false when a stop ended it.
-  async function playOn(d: DocInfo, set: ActionSet | undefined, actionId: string) {
-    const a = set?.actions.find(x => x.id === actionId), top = d.layers.at(-1)?.id ?? null;
-    return playSteps(a?.steps.filter(s => s.enabled) ?? [], { ...actionHooks(set), play: async (seg, resume) => { d = await client.call('playAction', seg, top, resume) ?? d; show(d); return true; } }, a ? [a.name] : []);
+  // `over`: Batch's Override Action "Open" (skip its File > Open) and "Save As" (save there with the Batch naming).
+  async function playOn(d: DocInfo, set: ActionSet | undefined, actionId: string, over?: { open: boolean; saveAs: (() => unknown) | null }) {
+    const a = set?.actions.find(x => x.id === actionId), top = d.layers.at(-1)?.id ?? null, hooks = actionHooks(set);
+    const menu = async (s: ActionStep) => {
+      const path = s.menu!.path.join('>');
+      if (over?.open && path === 'File>Open…') return true;
+      if (over?.saveAs && path === 'File>Save As…') { await over.saveAs(); return true; }
+      return hooks.menu!(s);
+    };
+    return playSteps(a?.steps.filter(s => s.enabled) ?? [], { ...hooks, menu, play: async (seg, resume) => { d = await client.call('playAction', seg, top, resume) ?? d; show(d); return true; } }, a ? [a.name] : []);
   }
   async function saveOut(dest: 'folder' | 'download', dir: FileSystemDirectoryHandle | null, file: string, blob: Blob) {
     if (dest === 'folder') await writeFile(await dir!.getFileHandle(file, { create: true }), blob);
@@ -1212,7 +1358,7 @@ export function App() {
       const set = actions.sets.find(s => s.id === o.setId);
       if (!set) throw new Error(t`Select an action for the droplet.`);
       const name = set.actions.find(a => a.id === o.actionId)?.name ?? 'Droplet';
-      downloadBlob(new Blob([dropletText(set, o.actionId, { dest: o.dest, format: o.format, errors: o.errors })], { type: 'application/json' }), `${name}${DROPLET_EXT}`);
+      downloadBlob(new Blob([dropletText(set, o.actionId, { dest: o.dest === 'save' ? 'none' : o.dest, format: o.format, errors: o.errors })], { type: 'application/json' }), `${name}${DROPLET_EXT}`);
     } catch (e) {
       setError(errorText(e));
     }
@@ -1237,14 +1383,27 @@ export function App() {
 
   // File > Automate > Batch, and a droplet run with the droplet's own set.
   async function runBatch(o: BatchOptions, set = actions.sets.find(s => s.id === o.setId)) {
+    if (actions.recording) { setError(t`Stop recording first.`); return; }
     const ext = o.format === 'jpeg' ? 'jpg' : o.format, mime = o.format === 'psd' ? 'image/vnd.adobe.photoshop' : `image/${o.format}`;
-    await eachDoc(t`Batch`, o.source, o.files, o.errors === 'stop', async d => {
-      if (!await playOn(d, set, o.actionId)) return false;
-      if (o.dest === 'none') return true;
+    // Outputs of one run never overwrite each other: a repeated name gets a number.
+    const used = new Set<string>(), date = new Date();
+    let serial = o.serial;
+    async function write(d: DocInfo) {
+      if (o.dest !== 'folder' && o.dest !== 'download') return;
       let blob: Blob;
       if (o.format === 'psd') { blob = (await client.call('savePsd')).blob; show(await client.call('saveEnd', false)); }
       else blob = await client.call('exportImage', mime as 'image/png' | 'image/jpeg', 0.92);
-      await saveOut(o.dest, o.folder, `${docRef.current?.name ?? d.name}.${ext}`, blob);
+      const name = uniqueName(batchName(o.naming, { name: docRef.current?.name ?? d.name, serial: serial++, date, ext }), used);
+      await saveOut(o.dest, o.folder, name, blob);
+    }
+    await eachDoc(t`Batch`, o.source, o.files, o.errors === 'stop', async d => {
+      // With Override Action "Save As", the action's Save As steps save; Batch does not save at the end.
+      if (!await playOn(d, set, o.actionId, { open: o.overrideOpen, saveAs: o.overrideSaveAs ? () => write(docRef.current ?? d) : null })) return false;
+      if (o.dest === 'save') {
+        if (!await save()) throw new Error(t`The document was not saved.`);
+        await uiIdle();
+        show(await client.call('closeDoc', d.key));
+      } else if (!o.overrideSaveAs) await write(d);
       return true;
     });
   }
@@ -1254,7 +1413,8 @@ export function App() {
   async function runImageProcessor(o: ImageProcessorOptions) {
     const types = [['JPEG', 'jpg', o.jpeg], ['PSD', 'psd', o.psd], ['TIFF', 'tif', o.tiff], ['PNG', 'png', o.png]] as const;
     const dirs = new Map<string, FileSystemDirectoryHandle>();
-    for (const [name, , t] of types) if (t.on && o.dest === 'folder') dirs.set(name, await o.folder!.getDirectoryHandle(name, { create: true }));
+    const base = o.dest === 'same' ? o.sourceDir : o.folder, dest = o.dest === 'download' ? 'download' : 'folder';
+    for (const [name, , t] of types) if (t.on && dest === 'folder') dirs.set(name, await base!.getDirectoryHandle(name, { create: true }));
     await eachDoc(t`Image Processor`, o.source, o.files, false, async d => {
       if (o.action.on && !await playOn(d, actions.sets.find(s => s.id === o.action.setId), o.action.actionId)) return false;
       for (const [name, ext, t] of types) {
@@ -1278,9 +1438,9 @@ export function App() {
             blob = await flat('jpeg', o.jpeg.quality / 12);
           } else if (name === 'PSD') { blob = (await client.call('savePsd')).blob; show(await client.call('saveEnd', false)); }
           else blob = await flat(name === 'TIFF' ? 'tiff' : 'png', 1);
-          await saveOut(o.dest, dirs.get(name) ?? null, `${cur.name}.${ext}`, blob);
+          await saveOut(dest, dirs.get(name) ?? null, `${cur.name}.${ext}`, blob);
         } finally {
-          for (; undo > 0; undo--) show(await client.call('undo'));
+          if (undo > 0) show(await client.call('revertSteps', undo));
         }
       }
       return true;
@@ -1294,6 +1454,28 @@ export function App() {
       if (d.warnings.length) setError(d.warnings.join('; '));
       return d;
     });
+  }
+
+  // File > Scripts > Statistics.
+  async function statisticsStack(files: File[], mode: StackStat) {
+    await run(t`Calculating statistics…`, async () => client.call('statisticsStack', await Promise.all(files.map(f => rasterSvg(f))), mode));
+  }
+
+  // Add Open Files: each open document as a flattened PNG file; the active tab stays active.
+  async function openDocFiles() {
+    const d0 = docRef.current, out: File[] = [];
+    if (!d0) return out;
+    try {
+      for (const tab of d0.docs) {
+        if (tab.key !== docRef.current?.key) show(await client.call('switchDoc', tab.key));
+        out.push(new File([await client.call('exportImage', 'image/png')], `${tab.name}.png`, { type: 'image/png' }));
+      }
+    } catch (e) {
+      setError(errorText(e));
+    } finally {
+      if (docRef.current?.key !== d0.key) show(await client.call('switchDoc', d0.key));
+    }
+    return out;
   }
 
   // File > Scripts > Browse: runs a picked .js file; a second click while it runs stops it.
@@ -1316,6 +1498,14 @@ export function App() {
           },
           alert: m => alert(m),
           download: async (name, type, quality) => downloadBlob(await client.call('exportImage', type as 'image/png', quality), name),
+          open: async (name, bytes) => { const d = await client.call('openFile', await rasterSvg(new File([bytes as BlobPart], name))); show(d); return d; },
+          save: async name => {
+            const file = saveFormat(name) ? name : `${name}.psd`;
+            const { blob } = await encode(saveFormat(file) ?? 'psd');
+            downloadBlob(blob, file);
+            show(await client.call('saveEnd', true));
+          },
+          close: async () => { show(await client.call('closeDoc', docRef.current!.key)); return docRef.current; },
         }, stop.signal);
       } catch (e) {
         setError(`${f.name}: ${errorText(e)}`);
@@ -1324,22 +1514,6 @@ export function App() {
       }
     };
     input.click();
-  }
-
-  // File > Export > Layer Comps to Files: one flattened image per comp; TIFF is not available in the browser encoder.
-  async function exportLayerComps(mime: 'image/png' | 'image/jpeg' | 'image/webp', ext: string) {
-    setMenu(null);
-    const d = docRef.current;
-    if (!d) return;
-    setBusy(t`Exporting…`);
-    try {
-      const files = await client.call('exportLayerCompsToFiles', mime, 0.92);
-      for (const f of files) await saveBlob(f.blob, `${f.name}.${ext}`, mime, ext);
-    } catch (e) {
-      setError((e as Error).message);
-    } finally {
-      setBusy(null);
-    }
   }
 
   // Serializes the active document (PSD/PSB mark it saved); every call is followed by saveEnd.
@@ -1463,7 +1637,8 @@ export function App() {
 
   // A picked saved channel is painted through the selection target, as in quick mask.
   const alphaTargets = (channelView.alphaTargets ?? []).filter(id => doc?.channels.some(c => c.id === id));
-  const alphaEdit = alphaTargets.length > 0;
+  // Saved channels targeted with color channels take pixel strokes as well (the engine paints them too).
+  const alphaEdit = alphaTargets.length > 0 && !channelView.withColor;
   const selEdit = quickMask || alphaEdit;
   // The channels edits change, for handlers declared before it is computed below.
   const paintTarget = useRef(editChannels(COMPOSITE));
@@ -1653,7 +1828,7 @@ export function App() {
     if (!active) return;
     const a = active;
     if (transformRef.current) endTransform(false);
-    repeatLastFilter(f => client.call('applyFilter', a.id, editTarget(a), { kind: f.kind, params: f.params }, f.label).then(d => show(d)), m => setError(m))
+    repeatLastFilter(f => client.call('applyFilter', a.id, editTarget(a), { kind: f.kind, params: f.params }, f.label, false, [], 1, bgRef.current).then(d => show(d)), m => setError(m))
       .catch(e => setError((e as Error).message));
   }
 
@@ -1691,6 +1866,13 @@ export function App() {
   async function convertDepth(depth: 8 | 16 | 32) {
     setMenu(null);
     const layers = doc?.layers ?? [];
+    if (depth === 32 && doc && doc.depth !== 32) {
+      const names = hdrBlendLost(layers).map(n => n.name).join(', ');
+      let done = false;
+      await run(t`Converting…`, async () => { const d = await client.call('convertDepth', depth); done = true; return d; });
+      if (done && names) setError(t`32-bit images do not offer these layers' blend modes, so they were set to Normal: ${names}`);
+      return;
+    }
     if (doc?.depth !== 32 || depth === 32 || !layers.length) { run(t`Converting…`, () => client.call('convertDepth', depth)); return; }
     const merge = layers.length > 1 || layers[0].kind !== 'pixel';
     if (merge) {
@@ -1869,6 +2051,16 @@ export function App() {
     return ai.segment(s.data, SEGMENTATION.side);
   }
 
+  // Select and Mask's Select Subject: the model's mask over the canvas, or the model-free one at the working size;
+  // undefined when the user cancels the model question.
+  async function refineSubjectMask(id: number) {
+    const d = docRef.current;
+    const use = await modelDialog.current?.ready(t`Select Subject`, true);
+    if (!use || !d) return undefined;
+    if (use === 'classic') return client.call('refineSubject', id);
+    return { data: await subjectMask(id, d), w: SEGMENTATION.side, h: SEGMENTATION.side };
+  }
+
   // Properties > Quick Actions > Remove Background: the subject becomes the layer's mask in one step.
   function removeBackground() {
     return modelCommand(t`Remove Background`, t`Removing background…`, async (use, id, d) =>
@@ -1926,6 +2118,25 @@ export function App() {
 
   const newLayer = () => doc && run(t`New layer`, () => client.call('addLayer', active?.id ?? 0), selectCreated);
   const newGroup = () => doc && run(t`New group`, () => client.call('addGroup', active?.id ?? 0), selectCreated);
+  // Layer > Video Layers > New Video Layer from File: the clip stays in this session; the Timeline shows its ruler.
+  function openVideoLayer() {
+    setMenu(null);
+    const d = doc;
+    if (!d) return;
+    const input = Object.assign(document.createElement('input'), { type: 'file', accept: 'video/*' });
+    input.onchange = () => {
+      const f = input.files?.[0];
+      if (!f) return;
+      void run(t`Opening video…`, async () => {
+        const v = await loadVideo(f);
+        const r = await client.call('newVideoLayer', active?.id ?? 0, f.name.replace(/\.[^.]+$/, ''), v.duration, await videoRgba(v, 0, d.width, d.height));
+        keepVideo(d.key, r.created, v);
+        setShowTimeline(true);
+        return r;
+      }, selectCreated);
+    };
+    input.click();
+  }
   const duplicateLayer = () => active && run(t`Duplicate layer`, () => client.call('duplicateNode', active.id), selectCreated);
   const deleteLayer = () => doc && active && run(t`Delete layer`, () => client.call('deleteNode', active.id), selectAfterDelete(doc, active.id));
   const groupLayers = () => active && run(t`Group layers`, () => client.call('groupNodes', [active.id]), selectCreated);
@@ -2066,7 +2277,7 @@ export function App() {
   const menus = buildMenus({
     setMenu, newDialog, aboutDialog, agentDialog, shortcutsDialog, systemInfoDialog, openFiles, placeFile, has, active, save, saveAs: () => void saveAs(), saveCopy: () => void saveAs(true),
     revert, revertOff: !doc || !origins.current.has(doc.key) || !doc.dirty || doc.parents.length > 0,
-    recent: fsAccess() ? recent : null, openRecent, clearRecent: () => { setMenu(null); updateRecent(() => []); }, quickExport: () => quickExport(), quickExportLayer, openLayerExport, openExport, pathsToSvg, exportLayerComps, doc, closeTab, closeTabs, renameLayer: () => setRenameTick(n => n + 1), run,
+    recent: fsAccess() ? recent : null, openRecent, clearRecent: () => { setMenu(null); updateRecent(() => []); }, quickExport: () => quickExport(), quickExportLayer, openLayerExport, openExport, pathsToSvg, doc, closeTab, closeTabs, renameLayer: () => setRenameTick(n => n + 1), run,
     openPreviewDialog, contentAwareFill, quickFill, fg, bg, quickMask, selEdit, startTransform, transformAgain, transformStore, transformMode, warping, warpMenuSplit,
     transformRemap, newLayer, newGroup, duplicateLayer, deleteLayer, deleteDisabled, groupLayers, ungroupLayers, node, toggleClipping, addMask,
     deleteMask, toggleMaskEnabled, openNewFillLayer, newAdjustmentLayer, openLayerContentOptions, smart, editContents, replaceContents,
@@ -2078,6 +2289,7 @@ export function App() {
     openCreateDroplet: () => { setMenu(null); batchDialog.current?.open({ mode: 'droplet' }); },
     openImageProcessor: () => { setMenu(null); imageProcessorDialog.current?.open(); },
     openLoadStack: () => { setMenu(null); loadStackDialog.current?.open(); },
+    openStatistics: () => { setMenu(null); statisticsDialog.current?.open(); },
     assetsOn, toggleImageAssets, packageDoc, openVariables, openApplyDataSet, openImportSets, openFileInfo: () => void openFileInfo(), openPrint, printOneCopy: () => void printDoc(printSettings.current),
     openAnalysis: kind => { setMenu(null); analysisDialog.current?.open(kind); },
     recordMeasurements: () => void measure.record(),
@@ -2093,11 +2305,13 @@ export function App() {
       const ids = selectedNodes.map(n => n.id);
       client.call('layersBounds', ids).then(b => { if (b) viewer.current?.fitRect(b[0], b[1], b[2], b[3]); }, e => setError((e as Error).message));
     },
+    openPresetManager: () => presetManagerDialog.current?.open(), openPresetTransfer: () => presetTransferDialog.current?.open(),
     newGuideDialog, newGuideLayoutDialog, cursorPrefsDialog, snap, setSnap, filterSpecs, openFilter, openLiquify: () => openLiquify(), openVanishingPoint: () => openVanishingPoint(), openContentAwareScale, startDeform: k => void startDeform(k), lastFilter, openFade, openSearch: () => setSearchOpen(true),
     openArtboard: mode => { setMenu(null); setArtboardMode(mode); artboardDialog.current?.showModal(); }, activeArtboard,
     frame, toggleFrame, dockTab, showDockTab, typePanels, toggleTypePanel: k => typeCtx.togglePanel(k),
     selectedNodes, showShapes, setShowShapes, showCloneSource, setShowCloneSource, showNavigator, setShowNavigator, typeItems: typeMenuItems(typeCtx),
     showHistogram, setShowHistogram, showInfo, setShowInfo, showToolPresets, setShowToolPresets, showNotes, setShowNotes, showMeasurementLog, setShowMeasurementLog,
+    showTimeline, setShowTimeline, openVideoLayer,
     workspace, chooseWorkspace, openWorkspaceDialog, resetCurrentWorkspace, toggleWorkspaceLock,
     arrangeMode, chooseArrangement, matchArrangement,
     openDefine: kind => {
@@ -2116,6 +2330,7 @@ export function App() {
       void run(null, () => client.call('purge', what));
     },
     openLockLayers: () => { setMenu(null); lockLayersDialog.current?.showModal(); },
+    openLayerFromBackground: () => { setMenu(null); layerFromBgDialog.current?.showModal(); },
     openFocusArea: () => { setMenu(null); if (active && node) focusAreaDialog.current?.open(active.id, !!node.mask); },
     openSelectAndMask,
     selectAllLayers: () => {
@@ -2136,7 +2351,13 @@ export function App() {
     openDuplicate: () => doc && duplicateDialog.current?.open(doc.name, flatNodes(doc.layers).length),
     openTrap: () => trapDialog.current?.open(doc?.resolution ?? 72),
     openFindReplace: () => findReplaceDialog.current?.open(),
+    openCheckSpelling: () => checkSpellingDialog.current?.open(),
+    openDictionaries: () => dictionariesDialog.current?.open(),
     screenMode, setScreenMode, viewShow, toggleShow,
+    openKeyboard: tab => keyboardDialog.current?.open(tab),
+    openToolbar: () => toolbarDialog.current?.open(), openPreferences: page => prefsDialog.current?.open(page),
+    customAspects, openAspectDialog, resetAspects, aspectCorrection, toggleAspectCorrection: () => setAspectCorrection(v => !v),
+    patternPreview, togglePatternPreview: () => setPatternPreview(v => !v),
   });
   const menusRef = useRef(menus);
   menusRef.current = menus;
@@ -2155,7 +2376,7 @@ export function App() {
       const a = activeRef.current;
       if (!a) return Promise.reject(new Error(t`No active layer`));
       if (transformRef.current) endTransform(false);
-      return applyFilter(async f => show(await client.call('applyFilter', a.id, editTarget(a), { kind: f.kind, params: f.params }, f.label)),
+      return applyFilter(async f => show(await client.call('applyFilter', a.id, editTarget(a), { kind: f.kind, params: f.params }, f.label, false, [], 1, bgRef.current)),
         { kind: id, params, label: filterSpecs.find(s => s.id === id)?.label ?? id });
     },
     async openFile(f: File) {
@@ -2219,6 +2440,7 @@ export function App() {
       else if (e.event === 'transformCancelled' && closeTransform()) show(e.doc);
       else if (e.event === 'typeCommitted') { if (typeRef.current) typeRef.current.ended(e.doc); else show(e.doc); }
       else if (e.event === 'actionStep') actions.addStep(e.step);
+      else if (e.event === 'actionUndo') actions.undoStep();
     };
     (async () => {
       try {
@@ -2386,7 +2608,7 @@ export function App() {
     });
     return () => { alive = false; };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [doc?.docId, doc?.version, channelState.alpha?.id, channelState.alpha?.mode, channelState.alpha?.layer, inkView, antsLevelValue, selEdit ? liveTick : 0]);
+  }, [doc?.docId, doc?.version, channelState.alpha?.id, channelState.alpha?.mode, channelState.alpha?.layer, inkView, antsLevelValue, selEdit || chTarget.alpha.length ? liveTick : 0]);
 
   useEffect(() => {
     const overlay = overlayRef.current;
@@ -2447,6 +2669,7 @@ export function App() {
     selectPath: id => setPathSel({ selected: id, cleared: false }), setError, penKeysRef, redrawRef: penRedrawRef, viewShowRef,
   });
   useEffect(() => { penRedrawRef.current?.(); }, [doc?.version, active?.id, pathSel, viewShow.targetPath]);
+  useEffect(() => { viewer.current?.setCorrection(aspectCorrection); viewer.current?.setPattern(patternPreview); }, [aspectCorrection, patternPreview, renderer]);
   const typeKeysRef = useRef<((e: KeyboardEvent) => boolean) | null>(null);
   const [typeEditing, setTypeEditing] = useState(false);
   useTypeTools({
@@ -2597,7 +2820,7 @@ export function App() {
   const resetColors = () => { setFg([0, 0, 0]); setBg([255, 255, 255]); };
 
   function selectByKey(key: string, shift: boolean): boolean {
-    const id = keyToTool(key, shift, toolRef.current, lastUsedRef.current);
+    const id = keyToTool(key, shift, toolRef.current, lastUsedRef.current, getPreferences().shiftToolSwitch);
     if (!id) return false;
     const slot = slotForKey(key)!;
     setLastUsed(u => ({ ...u, [slot.id]: id }));
@@ -2620,6 +2843,7 @@ export function App() {
     toolRef, toolOptionsRef, patchToolOptions, flowDigitRef, opacityDigitRef, moveKeysRef, selectByKey, open: openAll, penKeysRef, typeKeysRef, setChannelView, actionKeyRef,
     cycleScreenMode: back => setScreenMode(nextScreenMode(screenModeRef.current, back)),
     stepLayer,
+    chooseTool: id => { const slot = SLOTS.find(s => s.tools.includes(id)); if (slot) setLastUsed(u => ({ ...u, [slot.id]: id })); setTool(id); },
   });
 
   // Brush presets: the selected preset (with a protected texture carried over) and the Brushes/Brush Settings panels.
@@ -2696,6 +2920,13 @@ export function App() {
     try { saveToolPresets(localStorage, next); }
     catch (e) { const reason = errorText(e); setError(t`Tool presets could not be saved: ${reason}`); }
   }
+  const toolPresetsNow = useRef(toolPresetLibrary);
+  toolPresetsNow.current = toolPresetLibrary;
+  const presetSources: PresetSourceProvider = () => ({
+    brushes: brushLib.current?.library ?? null, gradients: gradLib.current!, styles: styleLib.current!, shapes: shapeLibrary(),
+    tools: { get: () => toolPresetsNow.current, set: next => { toolPresetsNow.current = next; storeToolPresetLibrary(next); } },
+    abr: bytes => parseAbrOffThread(bytes.slice().buffer), changed: bumpLib,
+  });
   function createToolPreset(name: string, includeColors: boolean) {
     try {
       const snapshot = snapshotToolPreset(name, tool, toolOptions, PAINT_TOOLS.has(tool) ? selectedPresetId : null,
@@ -2833,10 +3064,11 @@ export function App() {
     </span>
   );
   // `path` holds the English ids from the menu title down; with Insert Menu Item open, a click records the item instead.
-  const menuItems = (items: Item[], path: string[]): ReactNode => items.map(i => (
+  useEffect(() => setShowAllMenu(null), [menu]);
+  const menuItems = (all: Item[], path: string[]): ReactNode => [...visibleItems(all, path, keyboard.menus, showAllMenu === path[0]).items.map(i => (
     <Fragment key={itemId(i)}>
       {i.sep && <li role="separator" className="menu-sep" />}
-      <li className={i.sub ? 'has-sub' : undefined} onMouseEnter={i.sub ? e => placeSubmenu(e.currentTarget) : undefined} onFocus={i.sub ? e => placeSubmenu(e.currentTarget) : undefined}>
+      <li className={i.sub ? 'has-sub' : undefined} style={tint(menuColor(keyboard.menus, [...path, itemId(i)]))} onMouseEnter={i.sub ? e => placeSubmenu(e.currentTarget) : undefined} onFocus={i.sub ? e => placeSubmenu(e.currentTarget) : undefined}>
         <button role="menuitem" aria-haspopup={i.sub ? 'menu' : undefined} disabled={i.off} onClick={() => {
           if (!i.sub) setMenu(null);
           if (!i.sub && menuCapture.current) menuCapture.current([...path, itemId(i)]);
@@ -2845,7 +3077,13 @@ export function App() {
         {i.sub && !i.off && <ul role="menu" aria-label={i.label}>{menuItems(i.sub, [...path, itemId(i)])}</ul>}
       </li>
     </Fragment>
-  ));
+  )), path.length === 1 && showAllMenu !== path[0] && keyboard.menus.hidden.some(h => h.startsWith(`${path[0]}>`)) && (
+    <Fragment key="show-all">
+      <li role="separator" className="menu-sep" />
+      <li><button role="menuitem" onClick={() => setShowAllMenu(path[0])}><span><Trans>Show All Menu Items</Trans></span><kbd /></button></li>
+    </Fragment>
+  )];
+  const tint = (c: MenuColor | undefined): CSSProperties | undefined => (c ? { background: MENU_TINT[c], borderRadius: 4 } : undefined);
   const toolName = i18n._(activeTool.label);
   const hintText = SELECT_TOOLS.includes(tool) ? t`drag to select, Shift add, Alt subtract` : t`${toolName}: drag to use, Space to pan, wheel to zoom`;
   return (
@@ -2926,6 +3164,7 @@ export function App() {
           active={tool} setActive={setTool} lastUsed={lastUsed} setLastUsed={setLastUsed}
           fg={swatchColor(fg, chTarget)} bg={swatchColor(bg, chTarget)} openPicker={openPicker} swap={swapColors} reset={resetColors}
           quickMask={quickMask} setQuickMask={setQuickMask}
+          layout={toolbarSlots} extra={toolbarLayout.extra} customize={() => toolbarDialog.current?.open()}
         />}
         <div className="stage-column">
           {deform ? <DeformSession req={deform} viewer={viewer} show={d => show(d)} setError={m => setError(m)} onEnd={() => setDeform(null)} showMesh={viewShow.mesh} setShowMesh={on => { if (on !== viewShow.mesh) toggleShow('mesh'); }} /> : !frame.options ? null : transformStore ? (
@@ -3075,7 +3314,8 @@ export function App() {
                 <QuickActions node={node} removeBackground={() => void removeBackground()} selectSubject={() => void selectSubject()} selectBackground={() => void selectBackground()} />
               )}
               {node?.kind === 'smart' && node.smart && (
-                <SmartFiltersPanel key={node.id} node={node} run={run} openGradientEditor={(g, ok) => gradEditor.current?.open(g, ok)} pickLookupFile={pickLookupFile} sampleCanvas={sampleCanvas} openLiquify={openLiquify} openVanishingPoint={openVanishingPoint} />
+                <SmartFiltersPanel key={node.id} node={node} run={run} openGradientEditor={(g, ok) => gradEditor.current?.open(g, ok)} pickLookupFile={pickLookupFile} sampleCanvas={sampleCanvas} openLiquify={openLiquify} openVanishingPoint={openVanishingPoint}
+                  openFilterEdit={(fid, spec, params) => filterDialog.current?.open({ type: 'filter', spec, id: node.id, target: 'pixels', fid, init: params })} />
               )}
               {!(node && ((node.kind === 'adjustment' && node.adjustment) || (node.kind === 'text' && node.text) || node.artboard || (node.kind === 'shape' && node.shape) || node.vector_mask || (node.kind === 'smart' && node.smart) || node.kind === 'pixel'))
                 && <p className="panel-empty"><Trans>No properties</Trans></p>}
@@ -3096,14 +3336,15 @@ export function App() {
                 selected={selectedNodes.map(n => n.id)} setPicked={setPicked}
                 contextItems={(n, nodes) => [...typeContextItems(n, { ...typeCtx, selected: nodes }), ...layerRowItems(menus, [...layerContextItems(n, nodes, run, setError),
                   ...colorItems(doc.layers, nodes.map(x => x.id), (ids, color) => run(null, () => client.call('setPropsMany', ids.map((id): [number, { color: typeof color }] => [id, { color }]), 'Layer Color')))])]}
-                newLayer={newLayer} newGroup={newGroup}
+                newLayer={newLayer} newGroup={newGroup} layerFromBackground={() => layerFromBgDialog.current?.showModal()}
                 deleteLayer={deleteLayer} deleteDisabled={deleteDisabled} addMask={addMask}
                 openProperties={() => setShowProperties(true)} renameTick={renameTick} findTick={findTick} isolated={isolated}
                 openLayerStyle={(id, page) => openLayerStyle(page, id)} collapsedRef={collapsedRef}
               /></DockSection>}
               {frame.history && <DockSection {...sec('history', msg`History`)}><HistoryPanel history={doc.history} goto={n => run(null, () => client.call('historyGoto', n))} /></DockSection>}
-              {showChannels && <DockSection {...sec('channels', msg`Channels`)}><ChannelsPanel doc={doc} run={run} live={selEdit ? liveTick : 0} view={channelView} setView={setChannelView} setError={setError} active={active} setActive={setActive} /></DockSection>}
+              {showChannels && <DockSection {...sec('channels', msg`Channels`)}><ChannelsPanel doc={doc} run={run} live={selEdit || chTarget.alpha.length ? liveTick : 0} view={channelView} setView={setChannelView} setError={setError} active={active} setActive={setActive} /></DockSection>}
               {showLayerComps && <DockSection {...sec('layerComps', msg`Layer Comps`)}><LayerCompsPanel doc={doc} run={run} /></DockSection>}
+              {showTimeline && <DockSection {...sec('timeline', msg`Timeline`)}><TimelinePanel doc={doc} run={run} /></DockSection>}
               {showActions && <DockSection {...sec('actions', msg`Actions`)}><ActionsPanel has setError={setError} play={playActive} menu={{ capture: menuCapture, text: menuText }} /></DockSection>}
               {showPaths && <DockSection {...sec('paths', msg`Paths`)}><PathsPanel doc={doc} node={node ?? null} fg={fg} run={run} selected={pathSel.selected} setSelected={(id, cleared = false) => setPathSel({ selected: id, cleared })} /></DockSection>}
             </>
@@ -3114,7 +3355,7 @@ export function App() {
         <span>{formatPercent(view.zoom * 100, 1)}</span>
         {doc ? <StatusInfoField doc={doc} toolName={toolName} unit={rulerUnit} setUnit={u => {
           prefs.current = { ...prefs.current, rulerUnit: u };
-          savePreferences(prefs.current);
+          setPreferences(prefs.current);
           setRulerUnit(u);
           redrawRulers();
         }} /> : <span>{t`No document`}</span>}
@@ -3168,9 +3409,20 @@ export function App() {
       <DonateDialog donateDialog={donateDialog} />
       <AgentDialog agentDialog={agentDialog} />
       <ShortcutsDialog dialog={shortcutsDialog} menus={menus} title={menuTitle} download={downloadBlob} />
+      <KeyboardDialog ref={keyboardDialog} menus={menus} title={menuTitle} download={downloadBlob} />
+      <CustomizeToolbarDialog ref={toolbarDialog} layout={toolbarLayout} download={downloadBlob} onError={setError}
+        save={l => { if (!workspaceLockedRef.current) setToolbar(l); }} />
+      <PreferencesDialog ref={prefsDialog} save={p => {
+        prefs.current = p;
+        setPreferences(p);
+        viewer.current?.redraw();
+        setCursorRev(r => r + 1);
+      }} />
       <SystemInfoDialog dialog={systemInfoDialog} renderer={renderer} />
       <DuplicateDialog ref={duplicateDialog} duplicate={(name, merged) => void run(t`Duplicating…`, () => client.call('duplicateDoc', name, merged))} />
       <FindReplaceDialog ref={findReplaceDialog} activeId={active?.id ?? null} select={id => { setPicked([]); setActive({ id, target: 'pixels' }); }} run={run} />
+      <CheckSpellingDialog ref={checkSpellingDialog} activeId={active?.id ?? null} select={id => { setPicked([]); setActive({ id, target: 'pixels' }); }} run={run} openDictionaries={() => dictionariesDialog.current?.open()} />
+      <DictionariesDialog ref={dictionariesDialog} />
       <TrapDialog ref={trapDialog} trap={px => { if (active) void run(t`Trapping…`, () => client.call('trap', active.id, px)); }} />
       <FeatherDialog featherDialog={featherDialog} run={run} />
       <ContentAwareFillDialog dialog={contentAwareDialog} submit={(structure, color) => {
@@ -3187,7 +3439,7 @@ export function App() {
       <NewGuideDialog newGuideDialog={newGuideDialog} run={run} doc={doc} rulerUnit={prefs.current.rulerUnit} />
       <CursorPrefsDialog key={cursorRev} dialog={cursorPrefsDialog} prefs={prefs.current} save={p => {
         prefs.current = { ...prefs.current, ...p };
-        savePreferences(prefs.current);
+        setPreferences(prefs.current);
         setCursorRev(r => r + 1);
       }} />
       <NewGuideLayoutDialog newGuideLayoutDialog={newGuideLayoutDialog} run={run} doc={doc} />
@@ -3207,6 +3459,7 @@ export function App() {
       <ColorDialog ref={colorDialog} doc={doc} show={d => show(d)} setError={m => setError(m)} />
       <PdfDialog ref={pdfDialog} setError={m => setError(m)} />
       <SvgDialog ref={svgDialog} setError={m => setError(m)} />
+      <RawDialog ref={rawDialog} spec={filterSpecs.find(s => s.id === 'tool.camera_raw')} setError={m => setError(m)} />
       <BatchDialog ref={batchDialog} start={(o, m) => {
         if (m.mode === 'droplet') createDroplet(o);
         else void runBatch(o, m.mode === 'run' ? m.set : undefined);
@@ -3214,14 +3467,18 @@ export function App() {
       <StepDialog ref={stepDialog} />
       <ModelDialog ref={modelDialog} setBusy={setBusy} />
       <FocusAreaDialog ref={focusAreaDialog} doc={doc} run={run} setError={setError} selectAndMask={(id, hasMask) => selectMaskDialog.current?.open(id, hasMask)} />
-      <SelectAndMaskDialog ref={selectMaskDialog} doc={doc} run={run} setError={setError} />
+      <SelectAndMaskDialog ref={selectMaskDialog} doc={doc} run={run} setError={setError} subjectMask={refineSubjectMask} />
       <ImageProcessorDialog ref={imageProcessorDialog} start={o => void runImageProcessor(o)} />
-      <LoadStackDialog ref={loadStackDialog} start={(f, a, sm) => void loadStack(f, a, sm)} />
+      <LoadStackDialog ref={loadStackDialog} start={(f, a, sm) => void loadStack(f, a, sm)} openFiles={openDocFiles} />
+      <LoadStackDialog ref={statisticsDialog} statistics start={(f, _a, _s, m) => void statisticsStack(f, m)} openFiles={openDocFiles} />
       <WorkspaceDialog ref={workspaceDialog} act={workspaceAction} />
+      <PresetManagerDialog ref={presetManagerDialog} sources={presetSources} />
+      <PresetTransferDialog ref={presetTransferDialog} sources={presetSources} />
       <ExportAsDialog ref={exportAsDialog} start={(rows, target, sizing) => void runExportAs(rows, target, sizing)} />
       <SaveForWebDialog ref={saveForWebDialog} size={[doc?.width ?? 1, doc?.height ?? 1]} start={runSaveForWeb} />
       <ExportPrefsDialog ref={exportPrefsDialog} />
-      <FilesExportDialog ref={filesExportDialog} start={runFilesExport} />
+      <FilesExportDialog ref={filesExportDialog} start={runFilesExport} comps={doc?.layerComps ?? []} />
+      <PathsSvgDialog ref={pathsSvgDialog} start={runPathsSvg} />
       <FileInfoDialog ref={fileInfoDialog} commit={i => run(null, () => client.call('setFileInfo', i))} />
       <VariablesDialog ref={variablesDialog} commit={commitVariables} importInto={importInto} exportCsv={saveSetsCsv} />
       <AnalysisDialogs ref={analysisDialog} annotations={doc?.annotations ?? null} size={doc ? [doc.width, doc.height] : null} rulerLength={measure.rulerLength}
@@ -3240,7 +3497,12 @@ export function App() {
       <DefringeDialog dialog={defringeDialog} node={node} run={run} />
       <ColorDecontaminateDialog dialog={decontaminateDialog} node={node} run={run} />
       <DefineDialog dialog={defineDialog} kind={define.kind} name={define.name} ok={defineNamed} />
+      <PixelAspectDialog dialog={aspectDialog} mode={aspectMode} custom={customAspects} remove={name => storeAspects(deleteCustomAspect(customAspects, name))} save={(name, ratio) => {
+        try { storeAspects(addCustomAspect(customAspects, name, ratio)); } catch (e) { setError((e as Error).message); return; }
+        void run(null, () => client.call('setPixelAspectRatio', ratio));
+      }} />
       <LockLayersDialog lockLayersDialog={lockLayersDialog} node={node} ids={selectedNodes.map(n => n.id)} run={run} />
+      <LayerFromBackgroundDialog dialog={layerFromBgDialog} doc={doc} node={node} run={run} />
       <RotateDialog rotateDialog={rotateDialog} run={run} />
       <AutomateDialog dialog={automateDialog} kind={automate} ids={selectedNodes.filter(n => n.kind === 'pixel').map(n => n.id)} docCount={doc?.docs.length ?? 0} run={run} />
       <ColorRangeDialog

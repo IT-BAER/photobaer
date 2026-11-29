@@ -16,6 +16,11 @@ use the network and the site's browser storage, so run only scripts you trust. T
 | `await app.call(op, ...args)` | Runs one editor command on the active document and returns its result (usually the new `DocInfo`). |
 | `await app.alert(message)` | Shows a message box and waits until it is closed. |
 | `await app.download(name, type?, quality?)` | Downloads the flattened active document. `type`: `image/png` (default), `image/jpeg` or `image/webp`; `quality` 0..1 for JPEG and WebP (default 0.92). |
+| `await app.open(source, name?)` | Opens a document and returns it (`DocInfo`). `source`: a URL the script fetches, or bytes (`Uint8Array`/`ArrayBuffer`) with `name` for the file name. |
+| `await app.save(name)` | Saves the active document as a download; the extension picks the format (PSD when there is none) and marks it saved. |
+| `await app.close()` | Closes the active document without asking; returns the document that is active after, or `null`. |
+
+ExtendScript and UXP scripts are not supported (not planned): scripts use this `app` object only.
 
 ## Commands
 

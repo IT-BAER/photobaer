@@ -193,6 +193,28 @@ test('alpha and spot channels save in the composite and reopen with name, kind, 
   assert.equal(tileOf(importPsd(flipped).engine, inv.tiles)![5], 255 - 5);
 });
 
+test('a spot channel color from a color book opens as its alternate (resource 1067) color', () => {
+  const e = new Engine(8, 8, 8);
+  e.new_channel('Mask A');
+  e.new_spot_channel('PANTONE X', Uint8Array.of(0, 128, 255), 0.4);
+  const { bytes } = exportPsd(e);
+  const [, , , di] = [...psdResources(bytes)].find(([id]) => id === 1077)!;
+  const book = bytes.slice();
+  new DataView(book.buffer).setUint16(di + 4 + 13, 3); // the spot's display color is in a book (PANTONE)
+  assert.deepEqual(readPsdChannels(book).warnings, ['spot and alpha channel colors from color books were imported as black']);
+  // Image resources: append 1067 (version 1, one channel: id 4 = RGB's fourth channel, Lab 50 / 20 / -30).
+  const v = new DataView(book.buffer), at = 26 + 4 + v.getUint32(26), len = v.getUint32(at);
+  const data = new Uint8Array(18), dv = new DataView(data.buffer);
+  dv.setUint16(0, 1); dv.setUint16(2, 1); dv.setUint32(4, 4); dv.setInt16(8, 7); dv.setUint16(10, 5000); dv.setInt16(12, 2000); dv.setInt16(14, -3000);
+  const res = new Uint8Array([...new TextEncoder().encode('8BIM'), 0x04, 0x2b, 0, 0, 0, 0, 0, 18, ...data]);
+  const out = new Uint8Array(book.length + res.length);
+  out.set(book.subarray(0, at + 4 + len)); out.set(res, at + 4 + len); out.set(book.subarray(at + 4 + len), at + 4 + len + res.length);
+  new DataView(out.buffer).setUint32(at, len + res.length);
+  const read = readPsdChannels(out);
+  assert.deepEqual(read.warnings, []);
+  assert.deepEqual(read.channels.map(c => [c.name, c.color]), [['Mask A', [255, 0, 0]], ['PANTONE X', labToRgb([50, 20, -30])]]);
+});
+
 test('real Photoshop 16-bit and 32-bit files open at their depth with their values', t => {
   const b16 = fixture('16bit5x5.psd'), b32 = fixture('32bit5x5.psd'), psb = fixture('16bit5x5.psb');
   if (!b16 || !b32 || !psb) { t.skip('psd-tools fixtures are not in tests/corpus/psd-tools-b5'); return; }

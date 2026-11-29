@@ -379,7 +379,25 @@ fn warp(mesh: &Mesh, src: &[f32], w: usize, h: usize, o: (i32, i32), s: f32, out
     }
 }
 
-/// The registry entry `liquify`: params `mesh` (blob id) and `reach` (the longest offset).
+/// The `face` param: the app's JSON object of faces and sliders, numbers in objects and arrays only, at most
+/// 256 KiB; the app checks its shape when it reads it back.
+pub fn check_face(v: &serde_json::Value) -> Result<serde_json::Value, String> {
+    use serde_json::Value;
+    fn plain(v: &Value, depth: u32) -> bool {
+        match v {
+            Value::Number(_) => true,
+            Value::Array(a) => depth > 0 && a.iter().all(|x| plain(x, depth - 1)),
+            Value::Object(o) => depth > 0 && o.values().all(|x| plain(x, depth - 1)),
+            _ => false,
+        }
+    }
+    if !v.is_object() || !plain(v, 6) || v.to_string().len() > 1 << 18 {
+        return Err("Liquify: face must be an object of numbers of at most 256 KiB".into());
+    }
+    Ok(v.clone())
+}
+
+/// The registry entry `liquify`: params `mesh` (blob id), `reach` (the longest offset) and the optional `face`.
 pub fn apply(p: &mut Plane, f: &Filter, ctx: &Ctx) -> Result<(), String> {
     let id = f.blob().ok_or("Liquify needs a mesh")?;
     let mesh = Mesh::from_bytes(ctx.blobs.get(&id).ok_or_else(|| format!("unknown blob {id}"))?)?;
@@ -436,6 +454,15 @@ impl Liquify {
             return Err("the face field has invalid values".into());
         }
         self.face = disp.to_vec();
+        Ok(())
+    }
+
+    pub(crate) fn take_face(&mut self, disp: &[f32]) -> Result<(), String> {
+        self.put_face(disp)?;
+        for ((d, f), k) in self.mesh.disp.chunks_exact_mut(2).zip(self.face.chunks_exact(2)).zip(&self.mesh.frozen) {
+            d[0] -= f[0] * (1.0 - k);
+            d[1] -= f[1] * (1.0 - k);
+        }
         Ok(())
     }
 
@@ -550,6 +577,12 @@ impl Liquify {
     /// Size clears it too.
     pub fn set_face(&mut self, disp: &[f32]) -> Result<(), JsError> {
         self.put_face(disp).map_err(|e| JsError::new(&e))
+    }
+
+    /// Re-editing a Liquify smart filter: takes the stored face field `disp` back out of the loaded mesh and keeps
+    /// it as the face field, so the sliders can change it.
+    pub fn unbake_face(&mut self, disp: &[f32]) -> Result<(), JsError> {
+        self.take_face(disp).map_err(|e| JsError::new(&e))
     }
 
     pub fn identity(&self) -> bool {
@@ -704,6 +737,37 @@ mod tests {
         s.put_face(&vec![1.0; s.mesh().disp.len()]).unwrap();
         s.put_face(&[]).unwrap();
         assert!(s.identity(), "an empty field clears it");
+    }
+
+    #[test]
+    fn the_face_param_is_optional_and_holds_only_numbers() {
+        let f = Filter::parse(r#"{"kind":"liquify","params":{"mesh":7}}"#).unwrap();
+        assert!(!f.params.contains_key("face"), "a missing face stays missing");
+        let f = Filter::parse(r#"{"kind":"liquify","params":{"mesh":7,"face":{"cols":3,"faces":[{"chin":[1.5,2]}],"settings":[{"smile":40,"eyeSize":[1,2]}]}}}"#).unwrap();
+        assert_eq!(f.params["face"]["settings"][0]["smile"], 40);
+        assert!(Filter::parse(r#"{"kind":"liquify","params":{"mesh":7,"face":{"x":"text"}}}"#).is_err());
+        assert!(Filter::parse(r#"{"kind":"liquify","params":{"mesh":7,"face":[1]}}"#).is_err());
+    }
+
+    #[test]
+    fn a_committed_face_field_comes_back_out_of_the_mesh_for_re_editing() {
+        let mut s = Liquify::new(Mesh::new(64, 64, 8), vec![], 0, 0, 1.0);
+        warped(s.mesh_mut());
+        s.mesh_mut().frozen[10] = 0.5;
+        let brush = s.mesh().clone();
+        let field: Vec<f32> = (0..brush.disp.len()).map(|i| (i % 7) as f32 * 0.5).collect();
+        s.put_face(&field).unwrap();
+        let committed = s.bytes();
+        let mut again = Liquify::new(Mesh::from_bytes(&committed).unwrap(), vec![], 0, 0, 1.0);
+        again.take_face(&field).unwrap();
+        for (a, b) in again.mesh().disp.iter().zip(&brush.disp) {
+            assert!((a - b).abs() < 1e-4, "the brush mesh is back: {a} {b}");
+        }
+        assert_eq!(Mesh::from_bytes(&again.bytes()).unwrap().disp.len(), brush.disp.len());
+        for (a, b) in Mesh::from_bytes(&again.bytes()).unwrap().disp.iter().zip(&Mesh::from_bytes(&committed).unwrap().disp) {
+            assert!((a - b).abs() < 1e-4, "the image is unchanged until a slider moves");
+        }
+        assert!(again.take_face(&[0.0; 3]).is_err());
     }
 
     #[test]

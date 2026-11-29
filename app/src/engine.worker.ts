@@ -1,6 +1,9 @@
-import init, { Engine, Fonts, HdrMerge, convert_color, filter_schema, type ImageTiles, fit_path, icc_builtins, icc_describe, live_path, puppet_geometry, transform_pixel_limit, vanishing_connected, vanishing_render, type Liquify } from './engine-pkg/photobaer_engine.js';
+import init, { Engine, Fonts, HdrMerge, convert_color, filter_schema, type ImageTiles, fit_path, icc_builtins, icc_describe, live_path, puppet_geometry, set_blend_gamma, transform_pixel_limit, vanishing_connected, vanishing_render, type Liquify } from './engine-pkg/photobaer_engine.js';
+import { RawImage } from './engine-pkg/photobaer_engine.js';
+import { isRaw } from './app/files.ts';
 import { FontStore } from './fonts/store.ts';
-import { History } from './history.ts';
+import { History, type Snapshots } from './history.ts';
+import { addFrame, createAnimation, deleteFrame, frameOps, nextAfterDelete, setDelay, setLoop, syncAnimation, type Animation, type FrameOp, type LayerLook } from './app/timeline.ts';
 import { Autosave } from './autosave.ts';
 import { tileIds } from './project.ts';
 import { importPsd, exportPsd, compositeRgba, grayIcc, isPsdBytes, psdIcc } from './psd.ts';
@@ -11,16 +14,17 @@ import { defaultBlending, effectRows, patternRefs, type Blending, type LayerStyl
 import type { PatternRecord } from './brushes/preset.ts';
 import { DESTRUCTIVE_KINDS } from './adjustments.ts';
 import { layerCss, pngSvg, shapeSvg } from './app/svgcss.ts';
-import { makePdf, type PdfPage } from './app/webExport.ts';
+import { joinGifs, makePdf, type PdfPage } from './app/webExport.ts';
 import { BOOL_LABEL } from './shell/shapetools.ts';
 import { layerName } from './shell/typesession.ts';
 import { flatNodes, locate, nodeById } from './layers.ts';
 import { toParagraphText, toPointText } from './shell/typecommands.ts';
 import type { TextJson } from './psd/text.ts';
-import type { LayerColor, Spot, AlignMode, Adjustment, ColorMode, ModeSpec, IccProfile, FaceInfo, LiquifyOp, VanishingPlane, VanishingState, AutosaveState, Box, ContentAwareOpts, RefineBase, RefineSettings, DestructiveAdjustment, DocInfo, FillContent, FillParams, GlobalLight, GradientParams, ArtboardBackground, BoolOp, Guide, LayerNode, OpenResult, PathRole, SavedPathInfo, SelectShape, SmartFilterInfo, SmartFilterKind, SmartLink, StrokeParams, StrokeSelectionParams, TransformKind, TransformOp, VectorMaskInfo, VectorPath, WorkerEvent } from './worker/types.ts';
+import type { FaceState } from './faceLiquify.ts';
+import type { LayerColor, Spot, AlignMode, AlignProjection, Adjustment, ColorMode, ModeSpec, IccProfile, FaceInfo, LiquifyOp, VanishingPlane, VanishingState, AutosaveState, Box, ContentAwareOpts, RefineBase, RefineSettings, DestructiveAdjustment, DocInfo, FillContent, FillParams, GlobalLight, GradientParams, ArtboardBackground, BoolOp, Guide, LayerNode, OpenResult, PathRole, SavedPathInfo, SelectShape, SmartFilterInfo, SmartFilterKind, SmartLink, StrokeParams, StrokeSelectionParams, TransformKind, TransformOp, VectorMaskInfo, VectorPath, WorkerEvent } from './worker/types.ts';
 import { boxScale, thumbSize } from './app/navigator.ts';
 import { inkGray } from './app/channels.ts';
-import { CMYK_SPACES, DEFAULT_COLOR_SETTINGS, RGB_SPACES, openAction, type ColorSettings, type OpenAction } from './app/colorSettings.ts';
+import { CMYK_SPACES, DEFAULT_COLOR_SETTINGS, RGB_SPACES, openAction, pasteAction, type ColorSettings, type OpenAction } from './app/colorSettings.ts';
 import { openProfileStore, type ProfileStore } from './app/profileStore.ts';
 import { DEFAULT_VIEW, engineView, proofLabel, sanitizeHdr, type ViewState } from './app/proof.ts';
 import { grayFile, isPsd, psdResources, psdWithIcc, psdWithResource, readIcc } from './app/iccFiles.ts';
@@ -32,11 +36,12 @@ import {
 } from './app/variables.ts';
 import { spliceText } from './app/findReplace.ts';
 import { linkedIds } from './app/layerLinks.ts';
-import { assetSpecs } from './app/webExport.ts';
+import { assetDefaults, assetFile, assetSize, assetSpecs } from './app/webExport.ts';
 import { TILE, levelFor } from './view.ts';
-import { NO_RECORD, decodeCall, encodeCall, hot, newIds, recordable, type ActionStep, type Call, type Layers } from './actions.ts';
-import { decodeExr, decodeHdr, encodeExr, encodeHdr, encodeIco, fromLinear, toLinear, type FloatImage } from './formats.ts';
-import { applyTransform, renderRgba, collectPixelIds, decodeSource, displayRegion, displayTiers, shiftedRegion, docInfo, docPatterns, encodeFlattened, exportAsset, type ExportOptions, ensurePatterns, extOf, icoEntries, findNode, gather, intersect, layerPng, layerTile, liftPreview, loadEngine, loadSources, nodeTiles, normLight, presetPatterns, propsLabel, putRgba, RASTER, readLinked, resampleRgba, sameOp, saveRaster, smartOf, smartWarpStart, sourceBytes, tierLevel, tileLoop, tileThumb, topLevelAncestor, unavailable, uuid, visibleTopDown, WARP_LAYER_ONLY, writeHandle } from './worker/helpers.ts';
+import { STACK_STATS, stackStatistics, type StackStat } from './statistics.ts';
+import { NO_RECORD, decodeCall, embedTips, encodeCall, hot, newIds, recordable, restoreTips, type ActionStep, type Call, type Layers, type Obj } from './actions.ts';
+import { decodeExrParts, decodeHdr, encodeExr, encodeHdr, encodeIco, fromLinear, toLinear, type FloatImage } from './formats.ts';
+import { applyTransform, renderRgba, encodeRgba, collectPixelIds, decodeSource, displayRegion, displayTiers, shiftedRegion, docInfo, docPatterns, encodeFlattened, exportAsset, type ExportOptions, ensurePatterns, extOf, icoEntries, findNode, gather, intersect, layerPng, layerTile, liftPreview, loadEngine, loadSources, nodeTiles, normLight, presetPatterns, propsLabel, putRgba, RASTER, readLinked, resampleRgba, sameOp, saveRaster, smartOf, smartWarpStart, sourceBytes, tierLevel, tileLoop, tileThumb, topLevelAncestor, unavailable, uuid, visibleTopDown, WARP_LAYER_ONLY, writeHandle } from './worker/helpers.ts';
 
 export type { GradientDef, FillContent, LevelsRecord, Hsl, HueRange, Adjustment, DestructiveAdjustment, SmartLink, SmartWarp, SmartFilterKind, SmartFilterInfo, SmartInfo, LayerNode, DocInfo, GlobalLight, ArtboardBackground, Guide, PathRole, SavedPathInfo, VectorPath, SelectShape, OpenResult, AutosaveState, WorkerEvent, StrokeParams, FillParams, StrokeSelectionParams, GradientParams } from './worker/types.ts';
 
@@ -75,7 +80,7 @@ let vp: { data: Uint8Array; w: number; h: number; scale: number } | null = null;
 // `linked`: the layers linked to the target, moved along; `maskOnly`: an unlinked mask moved on its own.
 let moveSession: {
   liveBase: number; targetId: number; duplicated: boolean; lastDx: number; lastDy: number; pixels: boolean; floating: boolean; level?: number;
-  linked?: number[]; maskOnly?: boolean;
+  linked?: number[]; maskOnly?: boolean; hole?: number[];
   patch?: (moved: Box | null, above: Box | null) => { moved: ReturnType<typeof liftPreview> | null; above: ReturnType<typeof liftPreview> | null };
   base?: () => { moved: ReturnType<typeof shiftedRegion>; above: ReturnType<typeof shiftedRegion> };
   reveal?: () => () => void;
@@ -164,7 +169,7 @@ function moveSplit(e: Engine, s: NonNullable<typeof moveSession>, tree: LayerNod
 // Type edit session (docs/M4.md section 10): one open history step ("Edit Type Layer", or "Type Mask"
 // holding the temporary layer); each update replaces the model and re-renders the layer.
 let typeSession: { id: number; isNew: boolean; mask: boolean; changed: boolean; empty: boolean } | null = null;
-let transformSession: { id: number; kind: TransformKind; hidden: number; refined: TransformOp | null; base: number | null; label: string | null } | null = null;
+let transformSession: { id: number; kind: TransformKind; hidden: number; refined: TransformOp | null; base: number | null; label: string | null; hole: number[] } | null = null;
 // Copy Layer Style's clipboard: the style JSON only (never blending options), kept across documents.
 let styleClipboard: string | null = null;
 // Edit > Copy / Cut / Copy Merged clipboard: straight RGBA8 with its document origin and the profile of
@@ -183,18 +188,68 @@ let fontStore: Promise<FontStore | null> | null = null;
 // Open live-preview session (Fill/Stroke dialogs): one history step, rerun from its start on every change.
 let previewOpen = false;
 // Actions: an open recording buffers the calls of the step in progress; playback suspends it.
-let rec: { doc: number; last: Layers; created: number[]; buf: Call[] } | null = null;
+// `marks`: one flag per history step landed while recording, true for a redo; a redone step is not in the action,
+// so undoing it takes no step back.
+let rec: { doc: number; last: Layers; created: number[]; buf: Call[]; marks: boolean[] } | null = null;
 let playing = false;
 let playState: { created: number[]; last: Layers } | null = null;
 let previewError: string | null = null;
 
-const historyOf = (e: Engine) => new History({
-  snapshot: () => e.snapshot(),
-  restore: id => e.restore(id),
-  drop: id => e.drop_snapshot(id),
-  settle: () => e.settle_smart(),
-});
-let history = new History({ snapshot: () => need().snapshot(), restore: id => need().restore(id), drop: id => need().drop_snapshot(id), settle: () => need().settle_smart() });
+// Window > Timeline frame animations per engine; each history snapshot keeps the animation it was taken with.
+const anims = new WeakMap<Engine, Animation>();
+const animSnaps = new WeakMap<Engine, Map<number, Animation | undefined>>();
+// Video layers (session only): the clip length and the time its pixels show, per layer id.
+const videos = new WeakMap<Engine, Map<number, { name: string; duration: number; time: number }>>();
+const snapsOf = (get: () => Engine): Snapshots => {
+  const map = (e: Engine) => { let m = animSnaps.get(e); if (!m) animSnaps.set(e, m = new Map()); return m; };
+  return {
+    snapshot: () => { const e = get(), id = e.snapshot(); map(e).set(id, anims.get(e)); return id; },
+    restore: id => { const e = get(); e.restore(id); const a = map(e).get(id); if (a) anims.set(e, a); else anims.delete(e); },
+    drop: id => { const e = get(); e.drop_snapshot(id); map(e).delete(id); },
+    settle: () => { const e = get(); e.settle_smart(); const a = anims.get(e); if (a) anims.set(e, syncAnimation(a, looksOf(e))); },
+  };
+};
+const historyOf = (e: Engine) => new History(snapsOf(() => e));
+let history = new History(snapsOf(need));
+
+// Frame properties of every layer; only pixel layers without a position lock move per frame.
+function looksOf(e: Engine): LayerLook[] {
+  return flatNodes(JSON.parse(e.layers_json()) as LayerNode[]).map(n => {
+    const movable = n.kind === 'pixel' && !n.background && !n.locks.position;
+    return { id: n.id, visible: n.visible, opacity: n.opacity, movable, box: movable ? e.layer_bounds(n.id) as LayerLook['box'] : null };
+  });
+}
+function applyOps(e: Engine, ops: FrameOp[]) {
+  for (const o of ops) {
+    if (o.visible !== undefined || o.opacity !== undefined) e.set_props(o.id, JSON.stringify({ visible: o.visible, opacity: o.opacity }));
+    if (o.dx || o.dy) e.offset_layer(o.id, o.dx, o.dy);
+  }
+}
+// Shows frame `i` of `a` on `e` and makes it the current frame.
+function showFrame(e: Engine, a: Animation, i: number): Animation {
+  applyOps(e, frameOps(a, i, looksOf(e)));
+  const next = { ...a, current: i, boxes: Object.fromEntries(looksOf(e).map(l => [l.id, l.box])) };
+  anims.set(e, next);
+  return next;
+}
+// Renders every frame on a copy of `e`, in frame order.
+async function eachFrame<T>(e: Engine, a: Animation, fn: (c: Engine) => Promise<T> | T): Promise<T[]> {
+  const c = loadEngine(e.manifest(), t => e.tile_bytes(BigInt(t))), out: T[] = [];
+  try {
+    let shown = a;
+    for (let i = 0; i < a.frames.length; i++) {
+      applyOps(c, frameOps(shown, i, looksOf(c)));
+      shown = { ...shown, current: i };
+      out.push(await fn(c));
+    }
+  } finally {
+    c.free();
+  }
+  return out;
+}
+const liveVideos = (e: Engine) => [...videos.get(e) ?? []].filter(([id]) => findNode(e, id));
+// Play shows frames on top of a snapshot of the selected frame; playStop puts it back.
+let playSnap: { e: Engine; snap: number } | null = null;
 // Edit Contents sessions (D6): each open source document's parent, innermost last. `id` is the smart object
 // being edited in the parent, `saved` the nested document's version at its last write-back.
 interface Parent { eng: Engine; history: History; name: string; id: number; saved: number }
@@ -293,11 +348,12 @@ function info(): DocInfo | null {
   };
   const vec = JSON.parse(eng.vector_json()) as {
     resolution: number; guides: Guide[]; grid: { spacing_x: number; spacing_y: number }; gray?: boolean; mode?: ColorMode;
-    guides_locked: boolean; artboards_locked: boolean; paths: SavedPathInfo[]; annotations?: Annotations;
+    guides_locked: boolean; artboards_locked: boolean; paths: SavedPathInfo[]; annotations?: Annotations; pixel_aspect?: number;
   };
   return {
     resolution: vec.resolution, guides: vec.guides, paths: vec.paths, grid: vec.grid, gray: vec.gray ?? false, mode: vec.mode ?? null, profile: JSON.parse(eng.profile_json()), view: viewOf(eng),
     guidesLocked: vec.guides_locked, artboardsLocked: vec.artboards_locked, annotations: vec.annotations ?? emptyAnnotations(),
+    pixelAspect: vec.pixel_aspect ?? 1,
     docId, version, name,
     width: eng.width(), height: eng.height(), depth: eng.depth(), maxLevel: eng.max_level(),
     undoLabel: history.undoLabel, redoLabel: history.redoLabel, toggleRedo: toggleRedo(), hasClipboard: clipboard !== null,
@@ -310,6 +366,7 @@ function info(): DocInfo | null {
     channels: ch.channels,
     patterns: ch.patterns,
     layerComps: ch.layer_comps.map(c => ({ id: c.id, name: c.name, layerCount: c.layer_count })),
+    timeline: { frames: anims.get(eng)?.frames.map(f => f.delay) ?? null, current: anims.get(eng)?.current ?? 0, loop: anims.get(eng)?.loop ?? 0, videos: liveVideos(eng).map(([id, v]) => ({ id, ...v })) },
     globalLight: ch.global_light,
     parents: parents.map(p => p.name),
     key: docs[active].key,
@@ -337,6 +394,13 @@ async function embeddedProfile(b: Uint8Array): Promise<Embedded> {
     return { name: null, icc: null, space, warning: 'The embedded color profile could not be read and was ignored.' };
   }
 }
+
+// The name in ICC bytes, null when unreadable.
+function iccName(icc: Uint8Array): string | null {
+  try { return (JSON.parse(icc_describe(icc)) as { name: string }).name; } catch { return null; }
+}
+// The profile of `e`'s stored numbers for pixels copied out of it; none when `e` is untagged.
+const copiedIcc = (e: Engine) => (JSON.parse(e.profile_json()) ? e.pixels_profile_icc() : undefined);
 
 // Tags, converts or drops the embedded profile `p` of a just-opened engine (no history step).
 function applyOpenProfile(e: Engine, p: Embedded, action: OpenAction, s: ColorSettings) {
@@ -398,10 +462,14 @@ function nextCompName(): string {
 }
 
 function nextName(prefix: string): string {
+  return nextNameIn(need(), prefix);
+}
+
+function nextNameIn(e: Engine, prefix: string): string {
   prefix = baseName(prefix);
   const used = new Set<string>();
   const walk = (nodes: LayerNode[]) => { for (const n of nodes) { used.add(n.name); if (n.children) walk(n.children); } };
-  walk(JSON.parse(need().layers_json()));
+  walk(JSON.parse(e.layers_json()));
   for (let i = 1; ; i++) if (!used.has(`${prefix} ${i}`)) return `${prefix} ${i}`;
 }
 
@@ -490,6 +558,8 @@ function adopt(e: Engine, n: string, key?: string) {
 // The PSD (or PSB) file of `e` with its color profile and File Info.
 function psdFile(e: Engine, psb = false): { blob: Blob; warnings: string[] } {
   const { bytes, warnings } = exportPsd(e, { psb });
+  if ((anims.get(e)?.frames.length ?? 0) > 1) warnings.push('frame animations are not stored in PSD; the current frame is saved');
+  if (liveVideos(e).length) warnings.push('video layers are saved as pixel layers of the current frame');
   const icc = psdIcc(e), i = docInfo(e);
   let b: Uint8Array = icc.length ? psdWithIcc(bytes, icc) : bytes;
   if (hasInfo(i)) b = embedInfo(b, 'image/vnd.adobe.photoshop', i);
@@ -505,6 +575,20 @@ function markSaved() {
   saved = history.top;
 }
 
+function playStop() {
+  if (!playSnap) return;
+  const { e, snap } = playSnap;
+  playSnap = null;
+  e.restore(snap);
+  e.drop_snapshot(snap);
+}
+
+function animOf(e: Engine) {
+  const a = anims.get(e);
+  if (!a) throw new Error('The document has no frame animation.');
+  return a;
+}
+
 function changed() {
   version++;
   if (eng && eng.depth() === 32 && viewOf(eng).hdr.method === 'highlightCompression') eng.refresh_hdr_max();
@@ -517,10 +601,12 @@ function changed() {
 // Layer > Flatten Image: root nodes not drawn are deleted, the rest merges onto a white Background.
 function flattenImage(e: Engine, tree: LayerNode[]) {
   const visible = drawnRoots(tree);
+  const old = e.background_id();
+  if (old) e.layer_from_background(old, '');
   const bg = e.add_special(0, JSON.stringify({ name: 'Background', content: { type: 'solid', color: [255, 255, 255] } }));
   e.move_node(bg, 0, 0);
   for (const n of tree) if (!visible.includes(n.id)) e.delete_node(n.id);
-  e.merge_nodes(Uint32Array.of(bg, ...visible), false, true);
+  e.background_from_layer(e.merge_nodes(Uint32Array.of(bg, ...visible), false, true), 255, 255, 255);
 }
 
 // Sibling layers `ids` into one smart object named `name`; its source bytes are a PSB of the layers (D5).
@@ -533,17 +619,36 @@ function toSmart(e: Engine, ids: number[], name: string) {
   return e.convert_to_smart(Uint32Array.from(ids), JSON.stringify({ name, link_id: uuid(), source_blob: blob }));
 }
 
+// The decoded files of Load Files into Stack and Statistics, named after the files.
+async function decodeStack(files: File[]) {
+  if (!files.length) throw new Error('Choose at least one file.');
+  const srcs = [];
+  for (const f of files) srcs.push({ name: f.name.replace(/\.[^.]+$/, ''), ...await decodeSource(new Uint8Array(await f.arrayBuffer())) });
+  return srcs;
+}
+
+const statsName = (mode: StackStat) => mode.split('_').map(w => w[0]!.toUpperCase() + w.slice(1)).join(' ');
+
 // Replaces `n` by a pixel layer of itself alone (mask applied; effects and fill baked unless `keepStyle`)
-// and gives it back its own settings. A disabled layer mask is applied too.
-function bakeLayer(e: Engine, n: LayerNode, keepStyle: boolean) {
-  const { name, visible, opacity, fill, blend, clipping, locks, blending, style } = n;
-  e.set_props(n.id, JSON.stringify({ visible: true, opacity: 1, blend: 'normal', clipping: false, ...(keepStyle ? { fill: 1 } : {}), ...(n.mask ? { mask_enabled: true } : {}) }));
+// and gives it back its own settings, color label and link group. A disabled layer mask is applied too, unless
+// `keepMask`: then the layer mask (as it is, so effects outside it are clipped by it again) and a disabled vector mask come back on the new layer.
+function bakeLayer(e: Engine, n: LayerNode, keepStyle: boolean, keepMask = false) {
+  const { name, visible, opacity, fill, blend, clipping, locks, blending, style, color, link, mask, vector_mask } = n;
+  const tiles: [number, number, Uint8Array][] = [];
+  if (keepMask && mask) tileLoop(e.width(), e.height(), (tx, ty) => { const t = e.layer_mask_tile(n.id, 0, tx, ty) as Uint8Array | null; if (t) tiles.push([tx, ty, t.slice()]); });
+  e.set_props(n.id, JSON.stringify({ visible: true, opacity: 1, blend: 'normal', clipping: false, ...(keepStyle ? { fill: 1 } : {}), ...(mask && !keepMask ? { mask_enabled: true } : {}) }));
   e.set_blending(n.id, JSON.stringify(defaultBlending()));
   if (keepStyle) e.set_style(n.id, 'null');
   const id = e.merge_nodes(Uint32Array.of(n.id), false, false);
-  e.set_props(id, JSON.stringify({ name, visible, opacity, blend, clipping, locks, ...(keepStyle ? { fill } : {}) }));
+  e.set_props(id, JSON.stringify({ name, visible, opacity, blend, clipping, locks, color: color ?? 'none', link: link ?? 0, ...(keepStyle ? { fill } : {}) }));
   e.set_blending(id, JSON.stringify(blending));
   if (keepStyle) e.set_style(id, JSON.stringify(style));
+  if (keepMask && mask) {
+    e.add_mask(id, mask.default > 0);
+    for (const [tx, ty, t] of tiles) e.set_mask_tile8(id, tx, ty, t);
+    e.set_props(id, JSON.stringify({ mask_enabled: mask.enabled, mask_linked: mask.linked ?? true }));
+  }
+  if (keepMask && vector_mask && !vector_mask.enabled) e.set_vector_mask(id, JSON.stringify(vector_mask));
 }
 
 // Drawn root nodes: a clipped node is skipped with its hidden base, as the compositor does.
@@ -552,9 +657,15 @@ function drawnRoots(tree: LayerNode[]) {
   return tree.filter((n, i) => { if (i === 0 || !n.clipping) baseShown = n.visible; return n.visible && baseShown; }).map(n => n.id);
 }
 
-// The engine's Select and Mask settings: [radius, smart radius, smooth, feather, contrast, shift edge].
+// The engine's Select and Mask settings: [radius, smart radius, smooth, feather, contrast, shift edge, object aware,
+// refine hair].
 function refineParams(s: RefineSettings) {
-  return Float32Array.of(s.radius, s.smart_radius ? 1 : 0, s.smooth, s.feather, s.contrast, s.shift_edge);
+  return Float32Array.of(s.radius, s.smart_radius ? 1 : 0, s.smooth, s.feather, s.contrast, s.shift_edge, s.object_aware ? 1 : 0, s.hair ? 1 : 0);
+}
+
+// Select and Mask's Select Subject mask as the engine takes it: bytes, width, height (empty for none).
+function refineSubject(b: RefineBase) {
+  return [b.subject?.data ?? new Uint8Array(0), b.subject?.w ?? 0, b.subject?.h ?? 0] as const;
 }
 
 // Focus Area's and Select and Mask's brush edits; edits recorded on a document of another working size (action
@@ -648,7 +759,10 @@ function applyDataSet(e: Engine, name: string, images: Map<string, Decoded>): st
   const variables = m.variables.map(b => b.pixels && !b.pixels.box && boxes.has(b.layer) ? { ...b, pixels: { ...b.pixels, box: boxes.get(b.layer)! } } : b);
   for (const [id, visible] of plan.visible) e.set_props(id, JSON.stringify({ visible }));
   for (const [id, text] of plan.text) {
-    e.set_text(id, JSON.stringify(replaceText(findNode(e, id)!.text as TextJson, text)));
+    // A layer still named after its text follows the new text.
+    const n = findNode(e, id)!, old = n.text as TextJson;
+    e.set_text(id, JSON.stringify(replaceText(old, text)));
+    if (n.name === layerName(old.text)) e.set_props(id, JSON.stringify({ name: layerName(text) }));
     e.render_text(id, fontReg(), resolution(e));
   }
   for (const [id, file, o] of plan.pixels) {
@@ -699,11 +813,13 @@ function sampleDocument(e: Engine, x: number, y: number, size: number, layerId: 
 }
 
 // One step for an engine canvas op; a false result (nothing to change) records none.
-function canvasEdit(label: string, fn: () => boolean) {
+// `bg`: area an op adds to or uncovers on the Background takes this color, so it stays opaque.
+function canvasEdit(label: string, fn: () => boolean, bg?: [number, number, number]) {
   history.begin(label);
   let done: boolean;
   try {
     done = fn();
+    if (done && bg) need().fill_background(...bg);
   } catch (err) {
     history.restoreOpen();
     history.abort();
@@ -819,12 +935,19 @@ function removeAsset(id: number) {
   }
 }
 
+// Edit > Clear and Cut: the Background has no transparency, so its pixels take the background color.
+function clearOrFill(e: Engine, id: number, target: 'pixels' | 'mask' | 'selection', bg = [255, 255, 255]) {
+  if (target === 'pixels' && e.background_id() === id) e.fill(id, 'pixels', bg[0], bg[1], bg[2], 255);
+  else e.clear(id, target);
+}
+// The color that fills what moved or transformed selected pixels leave behind: `bg` on the Background, none elsewhere.
+const holeColor = (e: Engine, id: number, bg: number[]) => (e.background_id() === id ? bg : []);
+
 const previewEngine = () => eng ?? (scratch ??= new Engine(1, 1, 8));
 
 // A 32-bit document from linear float pixels, one Background layer.
-function floatEngine(img: FloatImage) {
+function floatEngine(img: FloatImage, e = new Engine(img.width, img.height, 32), id = BACKGROUND) {
   const { width: w, height: h, data } = img;
-  const e = new Engine(w, h, 32);
   const t = new Float32Array(TILE * TILE * 4);
   tileLoop(w, h, (tx, ty) => {
     t.fill(0);
@@ -833,8 +956,18 @@ function floatEngine(img: FloatImage) {
       for (let c = 0; c < 3; c++) t[d + c] = fromLinear(Math.max(0, data[o + c]));
       t[d + 3] = data[o + 3];
     }
-    e.set_tile_f32(BACKGROUND, tx, ty, t);
+    e.set_tile_f32(id, tx, ty, t);
   });
+  return e;
+}
+
+// Multi-part EXR: one layer per image part, the first part on top.
+function exrEngine({ width, height, parts }: Awaited<ReturnType<typeof decodeExrParts>>) {
+  const e = floatEngine({ width, height, data: parts.at(-1)!.data });
+  if (parts.length === 1) return e;
+  e.set_props(BACKGROUND, JSON.stringify({ name: parts.at(-1)!.name }));
+  let below = BACKGROUND;
+  for (const p of parts.slice(0, -1).reverse()) floatEngine({ width, height, data: p.data }, e, below = e.add_layer(p.name, below));
   return e;
 }
 
@@ -851,24 +984,39 @@ function floatImage(e: Engine): FloatImage {
   return { width: w, height: h, data };
 }
 
-// The document's layers in layers_json order (bottom-up).
+// The document's layers in layers_json order (bottom-up), with its paths, channels, guides and smart filters.
 function layersOf(e: Engine): Layers {
-  const ids: number[] = [], names = new Map<number, string>();
-  const walk = (ns: LayerNode[]) => { for (const n of ns) { ids.push(n.id); names.set(n.id, n.name); if (n.children) walk(n.children); } };
+  const ids: number[] = [], names = new Map<number, string>(), filter: Record<number, Obj[]> = {};
+  const walk = (ns: LayerNode[]) => {
+    for (const n of ns) {
+      ids.push(n.id); names.set(n.id, n.name);
+      if (n.smart?.filters.length) filter[n.id] = n.smart.filters.map(f => ({ id: f.id }));
+      if (n.children) walk(n.children);
+    }
+  };
   walk(JSON.parse(e.layers_json()) as LayerNode[]);
-  return { ids, names };
+  const vec = JSON.parse(e.vector_json()) as { guides?: Guide[]; paths?: SavedPathInfo[] };
+  const channel = (JSON.parse(e.channels_json()) as { channels: { id: number; name: string }[] }).channels.map(c => ({ id: c.id, name: c.name }));
+  return { ids, names, objs: { path: (vec.paths ?? []).map(p => ({ id: p.id, name: p.name })), channel, guide: (vec.guides ?? []).map(g => ({ id: g.id })), filter } };
+}
+const tipOf = (id: number) => { const a = assets.get(id); return a?.kind === 'tip' ? { w: a.w, h: a.h, data: a.data } : undefined; };
+// A carried tip: the session's tip with the same pixels, else a new one.
+function tipFor(t: { w: number; h: number; data: Uint8Array }) {
+  for (const [id, a] of assets) if (a.kind === 'tip' && a.w === t.w && a.h === t.h && a.data.length === t.data.length && a.data.every((x, i) => x === t.data[i])) return id;
+  return addAsset(need(), { kind: 'tip', ...t });
 }
 
 // Runs a queued call; while recording, a call that changed the document joins the step in progress,
 // and the step goes to the UI when its history step lands.
 async function recorded(op: keyof Api, args: unknown[], run: () => Promise<void>) {
   if (!rec || !eng || playing || NO_RECORD.has(op)) { settle(op); return run(); }
-  if (rec.doc !== docId) rec = { doc: docId, last: layersOf(eng), created: [], buf: [] };
+  if (rec.doc !== docId) rec = { doc: docId, last: layersOf(eng), created: [], buf: [], marks: [] };
   const r = rec, top0 = history.top, open0 = history.isOpen;
   settle(op);
   // A session that settle committed ends the step in progress; one it cancelled drops it.
   if (history.top !== top0 && r.buf.length) {
     postMessage({ event: 'actionStep', step: { id: uuid(), label: history.undoLabel ?? op, enabled: true, calls: r.buf } } satisfies WorkerEvent);
+    r.marks.push(false);
     r.last = layersOf(eng);
   }
   if (history.top !== top0 || (open0 && !history.isOpen)) r.buf = [];
@@ -880,13 +1028,15 @@ async function recorded(op: keyof Api, args: unknown[], run: () => Promise<void>
   if (version === v && history.top === top && history.isOpen === open && !op.endsWith('Begin')) return;
   if (!recordable(args)) {
     postMessage({ event: 'actionStep', step: { id: uuid(), label: `${history.undoLabel ?? op} (uses a file, not recorded)`, enabled: false, calls: [] } } satisfies WorkerEvent);
+    r.marks.push(false);
     r.buf = [];
     return;
   }
-  r.buf.push(encodeCall({ op, args }, before, created));
+  r.buf.push(encodeCall(embedTips({ op, args }, tipOf), before, created));
   if (!hot(op)) { const now = layersOf(eng); r.created.push(...newIds(before, now)); r.last = now; }
   if (history.top !== top && !history.isOpen) {
     postMessage({ event: 'actionStep', step: { id: uuid(), label: history.undoLabel ?? op, enabled: true, calls: r.buf } } satisfies WorkerEvent);
+    r.marks.push(false);
     r.buf = [];
   }
 }
@@ -894,12 +1044,12 @@ async function recorded(op: keyof Api, args: unknown[], run: () => Promise<void>
 // A document engine from an opened file: .psd/.psb, .exr/.hdr as 32 bits, or a browser-decoded image as one Background layer.
 // A decoded file with the File Info of its XMP packet.
 // Grayscale PSD, PNG and JPEG files decode to R = G = B pixels and open as Grayscale documents.
-async function engineOf(file: File): Promise<{ e: Engine; name: string; warnings: string[] }> {
-  const r = await decodeFile(file);
+async function engineOf(file: File, develop?: Record<string, number>): Promise<{ e: Engine; name: string; warnings: string[] }> {
+  const r = await decodeFile(file, develop);
   const b = new Uint8Array(await file.arrayBuffer());
   // File Info from the XMP packet, with the Camera Data of the EXIF block over the XMP camera fields.
   let cut = false;
-  const xmp = readInfo(b, () => { cut = true; }), exif = fileExif(b);
+  const xmp = await readInfo(b, () => { cut = true; }), exif = fileExif(b);
   const cam = exif ? Object.fromEntries(Object.entries(readExif(exif)).map(([k, v]) => { cut ||= v.length > 1000; return [k, cutValue(v)]; })) : {};
   const i = xmp || Object.keys(cam).length ? normInfo({ ...(xmp ?? emptyInfo()), camera: { ...xmp?.camera, ...cam } }) : null;
   try {
@@ -922,15 +1072,38 @@ async function engineOf(file: File): Promise<{ e: Engine; name: string; warnings
   return r;
 }
 
-async function decodeFile(file: File): Promise<{ e: Engine; name: string; warnings: string[] }> {
+// The camera raw last decoded, by file identity: the develop dialog previews it, openFile develops it.
+let rawCache: { key: string; img: RawImage } | null = null;
+async function rawImage(file: File) {
+  const key = `${file.name}|${file.size}|${file.lastModified}`;
+  if (rawCache?.key !== key) {
+    rawCache?.img.free();
+    rawCache = null;
+    rawCache = { key, img: new RawImage(new Uint8Array(await file.arrayBuffer())) };
+  }
+  return rawCache.img;
+}
+function rawClose() {
+  rawCache?.img.free();
+  rawCache = null;
+}
+
+// `develop`: the Camera Raw params a camera raw opens with (none: as shot).
+async function decodeFile(file: File, develop?: Record<string, number>): Promise<{ e: Engine; name: string; warnings: string[] }> {
   const lower = file.name.toLowerCase();
   const base = file.name.replace(/\.[^.]+$/, '');
+  if (isRaw(lower)) {
+    const e = (await rawImage(file)).develop(JSON.stringify(develop ?? {}));
+    rawClose();
+    e.background_from_layer(BACKGROUND, 255, 255, 255);
+    return { e, name: base, warnings: [] };
+  }
   if (lower.endsWith('.psd') || lower.endsWith('.psb')) {
     const { engine, warnings, sources } = importPsd(new Uint8Array(await file.arrayBuffer()), { psb: lower.endsWith('.psb') });
     await loadSources(engine, sources, m => { if (!warnings.includes(m)) warnings.push(m); });
     return { e: engine, name: base, warnings };
   }
-  if (lower.endsWith('.exr')) return { e: floatEngine(await decodeExr(new Uint8Array(await file.arrayBuffer()))), name: base, warnings: [] };
+  if (lower.endsWith('.exr')) return { e: exrEngine(await decodeExrParts(new Uint8Array(await file.arrayBuffer()))), name: base, warnings: [] };
   if (lower.endsWith('.hdr')) return { e: floatEngine(decodeHdr(new Uint8Array(await file.arrayBuffer()))), name: base, warnings: [] };
   const bmp = await createImageBitmap(file, { colorSpaceConversion: 'none', premultiplyAlpha: 'none' });
   const c = new OffscreenCanvas(bmp.width, bmp.height);
@@ -938,10 +1111,16 @@ async function decodeFile(file: File): Promise<{ e: Engine; name: string; warnin
   ctx.drawImage(bmp, 0, 0);
   bmp.close();
   const e = new Engine(c.width, c.height, 8);
+  let opaque = true;
   tileLoop(c.width, c.height, (tx, ty) => {
     const d = ctx.getImageData(tx * 256, ty * 256, 256, 256).data;
+    const w = Math.min(256, c.width - tx * 256), h = Math.min(256, c.height - ty * 256);
+    for (let y = 0; y < h && opaque; y++) for (let x = 0; x < w; x++) if (d[(y * 256 + x) * 4 + 3] !== 255) { opaque = false; break; }
     e.set_tile_rgba8(BACKGROUND, tx, ty, new Uint8Array(d.buffer, d.byteOffset, d.length));
   });
+  // An opaque image opens as the Background, one with transparency as a normal layer.
+  if (opaque) e.background_from_layer(BACKGROUND, 255, 255, 255);
+  else e.set_props(BACKGROUND, JSON.stringify({ name: 'Layer 0' }));
   return { e, name: base, warnings: [] };
 }
 
@@ -1001,6 +1180,9 @@ const api = {
     opts?: { name?: string; resolution?: number; mode?: 'rgb' | 'gray' | 'cmyk' | 'lab' | 'bitmap' }) {
     const e = new Engine(width, height, depth);
     if (bg) e.fill(BACKGROUND, 'pixels', ...bg);
+    // Opaque Background Contents make the Background layer; Transparent makes "Layer 1".
+    if (bg?.[3] === 255) e.background_from_layer(BACKGROUND, bg[0], bg[1], bg[2]);
+    else e.set_props(BACKGROUND, JSON.stringify({ name: nextNameIn(e, 'Layer') }));
     if (colorSettings && colorSettings.rgbPolicy !== 'off') e.assign_profile(colorSettings.rgb, profileBytes(colorSettings.rgb));
     if (opts?.resolution) e.set_document_vector(JSON.stringify({ ...JSON.parse(e.vector_json()), resolution: opts.resolution }));
     const d = adopt(e, opts?.name?.trim() || 'Untitled');
@@ -1038,6 +1220,7 @@ const api = {
   async setColorSettings(s: ColorSettings | null) {
     await readStoredProfiles();
     colorSettings = s;
+    set_blend_gamma(s?.blendGammaOn ? s.blendGamma : 0);
     // Proofs to the working CMYK follow it.
     for (const e of new Set([...docs.map(d => d.eng), ...(eng ? [eng] : [])])) applyView(e, viewOf(e));
     if (!eng) return null;
@@ -1074,8 +1257,9 @@ const api = {
   // `action` (from the open dialogs) or, without one, the policy decides about the embedded profile.
   // `resolution` (ppi) is set for rasterized PDF pages.
   // `convert`: Import PDF's mode and bit depth, applied as part of the open (no undo steps, clean).
-  async openFile(file: File, action?: OpenAction, resolution?: number, convert?: { mode: 'rgb' | 'gray' | 'cmyk' | 'lab'; depth: 8 | 16 }): Promise<OpenResult> {
-    const { e, name: n, warnings } = await engineOf(file);
+  // `develop`: the develop dialog's Camera Raw params for a camera raw.
+  async openFile(file: File, action?: OpenAction, resolution?: number, convert?: { mode: 'rgb' | 'gray' | 'cmyk' | 'lab'; depth: 8 | 16 }, develop?: Record<string, number>): Promise<OpenResult> {
+    const { e, name: n, warnings } = await engineOf(file, develop);
     if (resolution) e.set_document_vector(JSON.stringify({ ...JSON.parse(e.vector_json()), resolution }));
     if (colorSettings) {
       const p = await embeddedProfile(new Uint8Array(await file.arrayBuffer()));
@@ -1122,6 +1306,16 @@ const api = {
     scheduleSave(0);
     return { ...info()!, warnings };
   },
+
+  // The camera raw develop dialog: the image size, then RGBA8 previews at `w` x `h` with Camera Raw params.
+  async rawOpen(file: File): Promise<{ width: number; height: number }> {
+    const r = await rawImage(file);
+    return { width: r.width(), height: r.height() };
+  },
+  async rawPreview(file: File, params: Record<string, number>, w: number, h: number): Promise<Uint8ClampedArray> {
+    return new Uint8ClampedArray((await rawImage(file)).preview(JSON.stringify(params), w, h).buffer);
+  },
+  rawClose,
 
   // The tab name (Save As takes the file's base name); no history step, the dirty state stays.
   setDocName(n: string) {
@@ -1236,22 +1430,24 @@ const api = {
     return changed();
   },
 
-  clearSelected(id: number, target: 'pixels' | 'mask' | 'selection') {
+  // On the Background, cleared pixels take the background color `bg`.
+  clearSelected(id: number, target: 'pixels' | 'mask' | 'selection', bg?: [number, number, number]) {
     const e = need();
     if (!e.has_selection()) return info();
-    history.run('Clear', () => e.clear(id, target));
+    history.run('Clear', () => clearOrFill(e, id, target, bg));
     return changed();
   },
 
   // Edit > Copy / Copy Merged (`merged`) / Cut (`cut`, one 'Cut' step clearing the selected pixels).
   // `clip` is the copied RGBA8 for the system clipboard.
-  copy(id: number, merged: boolean, cut: boolean) {
+  copy(id: number, merged: boolean, cut: boolean, bg?: [number, number, number]) {
     const e = need();
     if (cut && !e.has_selection()) return info();
     const c = copyPixels(e, merged ? null : id);
-    if (cut) history.run('Cut', () => e.clear(id, 'pixels'));
-    clipboard = { ...c, icc: e.pixels_profile_icc() };
-    return { ...(cut ? changed() : info())!, clip: { w: c.w, h: c.h, data: c.rgba.slice().buffer } };
+    if (cut) history.run('Cut', () => clearOrFill(e, id, 'pixels', bg));
+    const icc = copiedIcc(e);
+    clipboard = { ...c, icc };
+    return { ...(cut ? changed() : info())!, clip: { w: c.w, h: c.h, data: c.rgba.slice().buffer, icc: icc?.slice() } };
   },
 
   // Edit > Define Brush Preset: the merged image in the selection bounds as a tip; darkness is opacity
@@ -1299,14 +1495,14 @@ const api = {
   },
 
   // Layer > New > Layer via Cut: Layer via Copy, then the selected pixels of `id` are cleared (as Edit > Cut), one step.
-  layerViaCut(id: number) {
+  layerViaCut(id: number, bg = [255, 255, 255]) {
     const e = need();
     const c = copyPixels(e, id);
     let created = 0;
     history.run('Layer via Cut', () => {
       created = e.add_layer(nextName('Layer'), id);
       e.put_rgba8(created, c.x, c.y, c.w, c.h, c.rgba);
-      e.clear(id, 'pixels');
+      clearOrFill(e, id, 'pixels', bg);
     });
     return { ...changed(), created };
   },
@@ -1314,7 +1510,8 @@ const api = {
   // Edit > Paste / Paste in Place / Paste Into / Paste Outside: a new layer above `above`. `bytes` is a system clipboard
   // image; one sized like the internal clipboard is taken as that (it keeps the origin). `pasted`: false = nothing to paste.
   // Into and Outside center on the selection and mask the layer to it (Outside: inverted), then deselect.
-  async paste(above: number, mode: 'paste' | 'inPlace' | 'into' | 'outside', bytes: Uint8Array | null) {
+  // A profile mismatch the Color Settings ask about returns `ask` (nothing pasted); `profile` is the answer.
+  async paste(above: number, mode: 'paste' | 'inPlace' | 'into' | 'outside', bytes: Uint8Array | null, profile?: 'convert' | 'keep') {
     const e = need();
     let src: { x: number; y: number; w: number; h: number; rgba: Uint8Array; icc?: Uint8Array } | null = clipboard;
     if (bytes) {
@@ -1322,11 +1519,16 @@ const api = {
       if (!src || src.w !== d.w || src.h !== d.h) src = { x: NaN, y: NaN, ...d };
     }
     if (!src) return { ...info()!, created: 0, pasted: false };
-    // With color management on, pasted numbers convert from the copied document's profile.
+    // With color management on, pasted numbers convert from the copied profile by the Color Settings policy.
     const s = colorSettings;
-    const c = s && src.icc?.length
-      ? { ...src, rgba: e.convert_rgba8(src.rgba, src.icc, JSON.stringify({ intent: s.intent, blackPointCompensation: s.bpc, dither: false })) }
-      : src;
+    let c = src;
+    if (s && src.icc?.length) {
+      const from = iccName(src.icc), to = JSON.parse(e.profile_json()) ? iccName(e.pixels_profile_icc()) : null;
+      const gray = !!(JSON.parse(e.vector_json()) as { gray?: boolean }).gray;
+      const a = profile ?? pasteAction(s, from, to, true, gray ? 'gray' : 'rgb');
+      if (a === 'ask') return { ...info()!, created: 0, pasted: false, ask: { source: from!, doc: to! } };
+      if (a === 'convert') c = { ...src, rgba: e.convert_rgba8(src.rgba, src.icc, JSON.stringify({ intent: s.intent, blackPointCompensation: s.bpc, dither: false })) };
+    }
     const masked = mode === 'into' || mode === 'outside';
     if (mode === 'into' && !e.has_selection()) throw new Error('Paste Into needs a selection.');
     if (mode === 'outside' && !e.has_selection()) throw new Error('Paste Outside needs a selection.');
@@ -1441,12 +1643,12 @@ const api = {
   removeBackground(id: number, mask: Uint8Array | null, side: number) {
     const e = need();
     const layers = JSON.parse(e.layers_json()) as LayerNode[];
-    const bg = layers[0]?.id === id && layers[0].kind === 'pixel' && layers[0].name === 'Background';
+    const bg = e.background_id() === id;
     selGen++;
     return stepIfChanged('Remove Background', () => {
       const found = mask ? e.select_mask(false, id, mask, side, side, 0, 0, e.width(), e.height(), 'new') : e.select_subject(id);
       if (!found) return false;
-      if (bg) e.set_props(id, JSON.stringify({ name: 'Layer 0' }));
+      if (bg) e.layer_from_background(id, 'Layer 0');
       e.add_mask_from_selection(id, false);
       return true;
     });
@@ -1508,19 +1710,29 @@ const api = {
   },
 
   // Select > Select and Mask on layer `id` (or the composite with `sampleAll`): the workspace's image (opaque, over
-  // mid grey) and starting selection at the working size, its preview (refined coverage and the Show Edge band) and
-  // the result as one step. `base` holds Invert and Clear Selection, `edits` is null or working-size brush codes.
+  // mid grey), its alpha (On Layers) and starting selection at the working size, its preview (refined coverage and
+  // the Show Edge band) and the result as one step. `base` holds Invert, Clear Selection and the Select Subject mask,
+  // `edits` is null or working-size brush codes.
   refineImage(id: number, sampleAll: boolean) {
     const e = need();
     const [w, h] = e.focus_size();
     const data = e.region_rgba(sampleAll, id, 0, 0, e.width(), e.height(), w, h);
-    return { w, h, data: data.buffer as ArrayBuffer, sel: e.refine_original().buffer as ArrayBuffer };
+    const alpha = e.region_alpha(sampleAll, id, w, h);
+    return { w, h, data: data.buffer as ArrayBuffer, alpha: alpha.buffer as ArrayBuffer, sel: e.refine_original().buffer as ArrayBuffer };
+  },
+
+  // The workspace's Select Subject without the model: the subject at the working size, null when there is none.
+  refineSubject(id: number) {
+    const e = need();
+    const [w, h] = e.focus_size();
+    const mask = e.refine_subject(id);
+    return mask.length ? { data: mask, w, h } : null;
   },
 
   refinePreview(id: number, sampleAll: boolean, s: RefineSettings, base: RefineBase, edits: Uint8Array | null) {
     const e = need();
     const [w, h] = e.focus_size();
-    const v = e.refine_preview(sampleAll, id, refineParams(s), base.invert, base.clear, edits ?? new Uint8Array(0));
+    const v = e.refine_preview(sampleAll, id, refineParams(s), base.invert, base.clear, ...refineSubject(base), edits ?? new Uint8Array(0));
     return { w, h, alpha: v.slice(0, w * h).buffer as ArrayBuffer, band: v.slice(w * h).buffer as ArrayBuffer };
   },
 
@@ -1534,7 +1746,7 @@ const api = {
     const mask = (target: number) => { if (e.has_selection()) e.add_mask_from_selection(target, false); else e.add_mask(target, false); };
     let created = 0;
     history.run('Select and Mask', () => {
-      e.select_and_mask(sampleAll, id, p, base.invert, base.clear, sizedEdits(e, edits));
+      e.select_and_mask(sampleAll, id, p, base.invert, base.clear, ...refineSubject(base), sizedEdits(e, edits));
       if (output === 'layerMask') mask(id);
       if (!output.startsWith('newLayer')) return;
       created = e.duplicate_node(id);
@@ -1879,6 +2091,14 @@ const api = {
     return { ...changed(), created };
   },
 
+  // Layer > Frame from Layers: each pixel layer or smart object becomes the content of a new frame.
+  frameFromLayers(ids: number[], ellipse = false) {
+    const e = need();
+    let created = 0;
+    history.run('Frame from Layers', () => { created = [...e.frame_from_layers(Uint32Array.from(ids), ellipse)].at(-1) ?? 0; });
+    return { ...changed(), created };
+  },
+
   ungroup(id: number) {
     const e = need();
     history.run('Ungroup Layers', () => e.ungroup(id));
@@ -1902,28 +2122,33 @@ const api = {
     return changed();
   },
 
-  // File > Scripts > Delete All Empty Layers: pixel layers without pixels and groups with nothing else left, one step.
+  // File > Scripts > Delete All Empty Layers: unlocked pixel layers without pixels and groups with nothing else left,
+  // one step. A clipping base with clipped layers above stays, and so does the last layer.
   deleteEmptyLayers() {
     const e = need();
     const doomed: number[] = [];
-    const empty = (n: LayerNode): boolean => n.kind === 'group'
-      ? !n.artboard && (n.children ?? []).map(empty).every(Boolean)
-      : n.kind === 'pixel' && !(e.layer_bounds(n.id) as number[] | null)?.slice(2).every(v => v > 0);
-    const walk = (nodes: LayerNode[]) => { for (const n of nodes) { if (empty(n)) doomed.push(n.id); else if (n.children) walk(n.children); } };
-    walk(JSON.parse(e.layers_json()));
+    const locked = (n: LayerNode) => n.locks.transparency || n.locks.pixels || n.locks.position;
+    const empty = (n: LayerNode, base: boolean): boolean => !locked(n) && !base && (n.kind === 'group'
+      ? !n.artboard && baseless(n.children ?? []).every(Boolean)
+      : n.kind === 'pixel' && !(e.layer_bounds(n.id) as number[] | null)?.slice(2).every(v => v > 0));
+    const baseless = (ns: LayerNode[]) => ns.map((n, i) => empty(n, !!ns[i + 1]?.clipping));
+    const walk = (nodes: LayerNode[]) => { nodes.forEach((n, i) => { if (empty(n, !!nodes[i + 1]?.clipping)) doomed.push(n.id); else if (n.children) walk(n.children); }); };
+    const tree = JSON.parse(e.layers_json()) as LayerNode[];
+    walk(tree);
+    if (tree.every(n => doomed.includes(n.id))) doomed.splice(doomed.indexOf(tree[0]!.id), 1);
     if (!doomed.length) throw new Error('There were no empty layers.');
     history.run('Delete All Empty Layers', () => { for (const id of doomed) e.delete_node(id); });
     return changed();
   },
 
   // File > Scripts > Flatten All Layer Effects: each styled layer becomes pixels of itself with its effects
-  // (and mask) baked in; name, visibility, opacity, blend mode, clipping, locks and blending options stay.
+  // baked in; name, visibility, opacity, blend mode, clipping, locks, blending options, layer mask and a disabled vector mask stay.
   flattenAllLayerEffects() {
     const e = need();
     const styled = flatNodes(JSON.parse(e.layers_json()) as LayerNode[])
       .filter(n => n.kind !== 'group' && n.style?.enabled && effectRows(n.style).some(r => r.enabled));
     if (!styled.length) throw new Error('No layer has an effect to flatten.');
-    history.run('Flatten All Layer Effects', () => { for (const n of styled) bakeLayer(e, n, false); });
+    history.run('Flatten All Layer Effects', () => { for (const n of styled) bakeLayer(e, n, false, true); });
     return changed();
   },
 
@@ -1955,15 +2180,37 @@ const api = {
     return changed();
   },
 
+  // Layer > New > Layer from Background (or a double-click on it), one step: the New Layer dialog's name,
+  // color, mode and opacity on the unlocked layer.
+  layerFromBackground(id: number, opts: { name: string; color?: LayerColor; blend?: string; opacity?: number }) {
+    const e = need();
+    const { name, ...props } = opts;
+    history.run('Layer From Background', () => {
+      e.layer_from_background(id, name.trim());
+      if (Object.keys(props).length) e.set_props(id, JSON.stringify(props));
+    });
+    return changed();
+  },
+
+  // Layer > New > Background from Layer, one step: transparency takes the background color `bg`.
+  backgroundFromLayer(id: number, bg: [number, number, number]) {
+    const e = need();
+    history.run('Background From Layer', () => e.background_from_layer(id, ...bg));
+    return changed();
+  },
+
   // Layer > Arrange: the selected siblings of each parent move as a block, one history step; none if nothing moves.
   // Reverse flips the order of the selected siblings within the slots they occupy.
   arrangeNodes(ids: number[], mode: 'front' | 'forward' | 'backward' | 'back' | 'reverse') {
     const e = need();
     const tree = JSON.parse(e.layers_json()) as LayerNode[];
     const moves: [number, number, number][] = [];
+    // The Background stays put and keeps the bottom slot.
+    const bgId = e.background_id();
+    ids = ids.filter(id => id !== bgId);
     for (const parent of new Set(ids.map(id => locate(tree, id)?.parent))) {
       if (parent === undefined) continue;
-      const cur = (parent ? nodeById(tree, parent)!.children! : tree).map(n => n.id);
+      const cur = (parent ? nodeById(tree, parent)!.children! : tree).map(n => n.id).filter(id => id !== bgId);
       const sel = cur.map(id => ids.includes(id));
       const next = cur.slice();
       if (mode === 'reverse') {
@@ -1979,7 +2226,8 @@ const api = {
           if (flags[i] && !flags[j]) { [next[i], next[j]] = [next[j], next[i]]; [flags[i], flags[j]] = [flags[j], flags[i]]; }
         }
       }
-      next.forEach((id, i) => { if (cur[i] !== id) { moves.push([id, parent!, i]); cur.splice(cur.indexOf(id), 1); cur.splice(i, 0, id); } });
+      const off = !parent && bgId ? 1 : 0;
+      next.forEach((id, i) => { if (cur[i] !== id) { moves.push([id, parent!, i + off]); cur.splice(cur.indexOf(id), 1); cur.splice(i, 0, id); } });
     }
     if (!moves.length) return changed();
     const label = { front: 'Bring to Front', forward: 'Bring Forward', backward: 'Send Backward', back: 'Send to Back', reverse: 'Reverse' }[mode];
@@ -2520,9 +2768,9 @@ const api = {
       .map(n => ({ id: n.id, name: n.name, text: (n.text as TextJson).text as string }));
   },
 
-  // Find and Replace Text's Change and Change All: each layer's [start, end) ranges (UTF-16 units) become `replace`
+  // Find and Replace Text's and Check Spelling's Change and Change All: each layer's [start, end) ranges (UTF-16 units) become `replace`
   // in one step; a layer still named after its text takes the new text's name.
-  typeReplace(edits: { id: number; ranges: [number, number][] }[], replace: string, label: 'Replace Text' | 'Replace All Text') {
+  typeReplace(edits: { id: number; ranges: [number, number][] }[], replace: string, label: 'Replace Text' | 'Replace All Text' | 'Check Spelling') {
     const e = need();
     history.run(label, () => {
       for (const { id, ranges } of edits) {
@@ -2683,11 +2931,11 @@ const api = {
   },
 
   // Selected-pixels move session (engine lift/hole via transform_selected_pixels), same begin/
-  // step/commit/cancel shape as the whole-layer session above; no layer is a background layer.
-  movePixelsBegin(id: number, label: string, copy = false) {
+  // step/commit/cancel shape as the whole-layer session above; on the Background the hole takes `bg`.
+  movePixelsBegin(id: number, label: string, copy = false, bg = [255, 255, 255]) {
     const e = need();
     history.begin(label);
-    moveSession = { liveBase: e.snapshot(), targetId: id, duplicated: copy, lastDx: 0, lastDy: 0, pixels: true, floating: false };
+    moveSession = { liveBase: e.snapshot(), targetId: id, duplicated: copy, lastDx: 0, lastDy: 0, pixels: true, floating: false, hole: holeColor(e, id, bg) };
     return changed();
   },
 
@@ -2696,7 +2944,7 @@ const api = {
     if (!s) return info();
     e.restore(s.liveBase);
     s.floating = false;
-    e.move_selected_pixels(s.targetId, dx, dy, s.duplicated);
+    e.move_selected_pixels(s.targetId, dx, dy, s.duplicated, Uint8Array.from(s.hole ?? []));
     s.lastDx = dx;
     s.lastDy = dy;
     version++;
@@ -2746,7 +2994,7 @@ const api = {
     const { image, data } = liftPreview(e, s.targetId, Array.from(found) as Box, s.pixels, Math.max(64, Math.ceil(Math.max(found[2], found[3]) * f)));
     const near = view && f < 0.9 * sharp ? intersect(found, [view[0] - view[2] / 2, view[1] - view[3] / 2, view[2] * 2, view[3] * 2]) : null;
     const over = near && liftPreview(e, s.targetId, near.map(Math.round) as Box, s.pixels, Math.ceil(Math.max(near[2], near[3]) * sharp));
-    if (s.pixels) { if (!s.duplicated) e.clear(s.targetId, 'pixels'); }
+    if (s.pixels) { if (!s.duplicated) clearOrFill(e, s.targetId, 'pixels', s.hole); }
     else {
       e.set_props(s.targetId, JSON.stringify({ visible: false }));
       s.reveal = () => { e.set_props(s.targetId, JSON.stringify({ visible: true })); return () => e.set_props(s.targetId, JSON.stringify({ visible: false })); };
@@ -2782,8 +3030,9 @@ const api = {
   // source comes back as straight RGBA8 at scale f (longest side <= maxSide) over doc rect
   // (x, y, w, h) / f; the live document then shows the layer without the source.
   // `warp` opens a smart object's warp: bounds are its mesh parameter box and `mesh` its current look.
-  transformBegin(id: number, kind: TransformKind, label: string, maxSide = 2048, warp = false) {
+  transformBegin(id: number, kind: TransformKind, label: string, maxSide = 2048, warp = false, bg = [255, 255, 255]) {
     const e = need();
+    const hole = kind === 'pixels' ? holeColor(e, id, bg) : [];
     const sel = (JSON.parse(e.channels_json()) as { selection: { bounds: Box | null } | null }).selection;
     if (kind !== 'layer' && !sel) throw new Error('Make a selection first.');
     const layer = kind === 'selection' ? null : e.layer_bounds(id) as Box | null;
@@ -2795,13 +3044,13 @@ const api = {
     history.begin(label);
     try {
       if (kind === 'layer') e.clear_lifted(id, 'pixels');
-      else if (kind === 'pixels') e.clear(id, 'pixels');
+      else if (kind === 'pixels') clearOrFill(e, id, 'pixels', bg);
     } catch (err) {
       history.restoreOpen();
       history.abort();
       throw err;
     }
-    transformSession = { id, kind, hidden: e.snapshot(), refined: null, base: null, label: null };
+    transformSession = { id, kind, hidden: e.snapshot(), refined: null, base: null, label: null, hole };
     version++;
     return { ...info()!, bounds: smart?.bounds ?? bounds, image, data, mesh: smart?.mesh ?? null };
   },
@@ -2813,7 +3062,7 @@ const api = {
     if (!s) return info();
     restoreBase(e, s.base);
     try {
-      applyTransform(e, s.kind, s.id, m, 'bicubic');
+      applyTransform(e, s.kind, s.id, m, 'bicubic', s.hole);
     } catch (err) {
       e.restore(s.hidden);
       s.refined = null;
@@ -2844,7 +3093,7 @@ const api = {
       if (!m) restoreBase(e, s.base);
       else if (!s.refined || !sameOp(s.refined, m)) {
         restoreBase(e, s.base);
-        applyTransform(e, s.kind, s.id, m, 'bicubic');
+        applyTransform(e, s.kind, s.id, m, 'bicubic', s.hole);
       }
     } catch (err) {
       api.transformCancel();
@@ -2882,7 +3131,7 @@ const api = {
     let base: number | null = null;
     try {
       restoreBase(e, s.base);
-      if (m) applyTransform(e, s.kind, s.id, m, 'bicubic');
+      if (m) applyTransform(e, s.kind, s.id, m, 'bicubic', s.hole);
       const found = e.layer_bounds(s.id) as Box | null;
       if (!found) throw new Error('There are no pixels to warp.');
       const smart = kind === 'smart' ? smartWarpStart(e, s.id, maxSide) : null;
@@ -2929,21 +3178,23 @@ const api = {
   },
 
   // Crop tool commit: a non-zero straighten angle turns the canvas by -angle first, same step.
-  cropTool(x: number, y: number, w: number, h: number, angle: number, deleteCropped: boolean) {
+  cropTool(x: number, y: number, w: number, h: number, angle: number, deleteCropped: boolean, bg: [number, number, number] = [255, 255, 255]) {
     const e = need();
-    return canvasEdit('Crop', () => e.crop_rotated(x, y, w, h, angle, deleteCropped));
+    return canvasEdit('Crop', () => e.crop_rotated(x, y, w, h, angle, deleteCropped), bg);
   },
 
   // quad = c0..c3 as flat x, y, mapped to the output's corners clockwise from the top-left.
-  perspectiveCrop(quad: number[], w: number, h: number) {
+  perspectiveCrop(quad: number[], w: number, h: number, bg: [number, number, number] = [255, 255, 255]) {
     const e = need();
-    return canvasEdit('Perspective Crop', () => { e.perspective_crop(Float64Array.from(quad), w, h, 'bicubic'); return true; });
+    return canvasEdit('Perspective Crop', () => { e.perspective_crop(Float64Array.from(quad), w, h, 'bicubic'); return true; }, bg);
   },
 
-  // Edit > Auto-Align Layers (onto the bottom selected layer) and Auto-Blend Layers.
-  autoAlign(ids: number[], reposition: boolean) {
+  // Edit > Auto-Align Layers (onto the bottom selected layer) and Auto-Blend Layers; a boolean
+  // projection is the older Reposition flag of recorded actions.
+  autoAlign(ids: number[], projection: AlignProjection | boolean, vignette = false, distortion = false) {
     const e = need();
-    history.run('Auto-Align Layers', () => e.auto_align(new Uint32Array(ids), reposition));
+    const p = typeof projection === 'boolean' ? (projection ? 'reposition' : 'auto') : projection;
+    history.run('Auto-Align Layers', () => e.auto_align(new Uint32Array(ids), p, vignette, distortion));
     return changed();
   },
 
@@ -2954,28 +3205,45 @@ const api = {
   },
 
   // File > Automate > Photomerge: aligns (and blends) every pixel layer of the active document.
-  photomerge(blend: boolean) {
+  photomerge(blend: boolean, projection: AlignProjection = 'auto', vignette = false, distortion = false) {
     const e = need();
-    history.run('Photomerge', () => e.photomerge(blend));
+    history.run('Photomerge', () => e.photomerge(projection, blend, vignette, distortion));
     return changed();
   },
 
-  // File > Automate > Merge to HDR Pro: the open documents in tab order are the exposures, each
-  // `stops` brighter than the one before; the 32-bit result opens as a new tab.
-  mergeHdr(stops: number) {
-    if (docs.length < 2) throw new Error('Merge to HDR Pro needs at least two open documents, one per exposure.');
-    const srcs = docs.map((_, i) => outerEng(i));
-    const m = new HdrMerge(srcs[0].width(), srcs[0].height());
+  // File > Automate > Merge to HDR Pro: `files` (else the open documents in tab order) are the
+  // exposures, each `stops` brighter than the one before; the result opens as a new tab, 32-bit or,
+  // with `toning`, toned by HDR Toning `params` down to `depth`.
+  async mergeHdr(stops: number, files: File[] = [], toning?: { depth: 8 | 16; params: Extract<DestructiveAdjustment, { kind: 'hdr_toning' }>['params'] }) {
+    if (files.length === 1 || (!files.length && docs.length < 2)) throw new Error('Merge to HDR Pro needs at least two exposures: open two documents or choose two files.');
+    const opened: Engine[] = [];
+    let m: HdrMerge | undefined;
     try {
+      for (const f of files) opened.push((await decodeFile(f)).e);
+      const srcs = files.length ? opened : docs.map((_, i) => outerEng(i));
+      const merge = new HdrMerge(srcs[0].width(), srcs[0].height());
+      m = merge;
       tileLoop(srcs[0].width(), srcs[0].height(), (tx, ty) => {
-        srcs.forEach((src, i) => m.add(src, tx, ty, i * stops));
-        m.write(tx, ty);
+        srcs.forEach((src, i) => merge.add(src, tx, ty, i * stops));
+        merge.write(tx, ty);
       });
     } catch (err) {
-      m.free();
+      m?.free();
+      throw err;
+    } finally {
+      opened.forEach(e => e.free());
+    }
+    const out = m.finish();
+    try {
+      if (toning) {
+        out.tone_layer((JSON.parse(out.layers_json()) as LayerNode[])[0].id, JSON.stringify({ kind: 'hdr_toning', params: toning.params }));
+        out.convert_depth(toning.depth);
+      }
+    } catch (err) {
+      out.free();
       throw err;
     }
-    return adopt(m.finish(), `${tabName(0)} HDR`);
+    return adopt(out, `${files.length ? files[0].name.replace(/\.[^.]+$/, '') : tabName(0)} HDR`);
   },
 
   trim(basedOn: 'transparent' | 'topLeftPixel' | 'bottomRightPixel', top: boolean, bottom: boolean, left: boolean, right: boolean) {
@@ -2983,9 +3251,9 @@ const api = {
     return canvasEdit('Trim', () => e.trim(basedOn, top, bottom, left, right));
   },
 
-  revealAll() {
+  revealAll(bg: [number, number, number] = [255, 255, 255]) {
     const e = need();
-    return canvasEdit('Reveal All', () => e.reveal_all());
+    return canvasEdit('Reveal All', () => e.reveal_all(), bg);
   },
 
   canvasSize(w: number, h: number, ax: number, ay: number, fill: [number, number, number, number] | null) {
@@ -3023,9 +3291,9 @@ const api = {
     return canvasEdit(CANVAS_REMAPS[kind], () => { e.rotate_canvas_exact(kind); return true; });
   },
 
-  rotateCanvasArbitrary(deg: number, interp: 'nearest' | 'bilinear' | 'bicubic') {
+  rotateCanvasArbitrary(deg: number, interp: 'nearest' | 'bilinear' | 'bicubic', bg: [number, number, number] = [255, 255, 255]) {
     const e = need();
-    return canvasEdit('Rotate Canvas', () => e.rotate_canvas(deg, interp));
+    return canvasEdit('Rotate Canvas', () => e.rotate_canvas(deg, interp), bg);
   },
 
   // `label` overrides the generic per-key label, for the Properties panel's "Adjustment
@@ -3300,6 +3568,80 @@ const api = {
 
   // Layers panel thumbnails: each layer over the whole canvas, longest side `size` px (never upscaled).
   // `key` is the layer's manifest node (tile ids, text, smart placement) plus canvas size; an unchanged key reuses the render.
+  // ---------- Window > Timeline ----------
+
+  createFrameAnimation() {
+    const e = need();
+    if (anims.has(e)) throw new Error('The document already has a frame animation.');
+    history.run('Create Frame Animation', () => anims.set(e, createAnimation(looksOf(e))));
+    return changed();
+  },
+  newAnimationFrame() {
+    const e = need(), a = animOf(e);
+    history.run('New Frame', () => anims.set(e, addFrame(a)));
+    return changed();
+  },
+  deleteFrame(i: number) {
+    const e = need(), a = animOf(e);
+    history.run('Delete Frame', () => anims.set(e, deleteFrame(i === a.current ? showFrame(e, a, nextAfterDelete(a, i)) : a, i)));
+    return changed();
+  },
+  selectFrame(i: number) {
+    const e = need(), a = animOf(e);
+    if (i !== a.current) history.run('Select Frame', () => showFrame(e, a, i));
+    return changed();
+  },
+  setFrameDelay(frames: number[], delay: number) {
+    const e = need(), a = animOf(e);
+    history.run('Change Frame Delay', () => anims.set(e, setDelay(a, frames, delay)));
+    return changed();
+  },
+  setFrameLoop(loop: number) {
+    const e = need(), a = animOf(e);
+    history.run('Change Looping', () => anims.set(e, setLoop(a, loop)));
+    return changed();
+  },
+  // Play: frame `i` shown outside the history; playStop puts the selected frame back.
+  playFrame(i: number) {
+    const e = need(), a = animOf(e);
+    if (playSnap?.e !== e) { playStop(); playSnap = { e, snap: e.snapshot() }; } else e.restore(playSnap.snap);
+    applyOps(e, frameOps(a, i, looksOf(e)));
+    version++;
+    return info()!;
+  },
+  playStop() {
+    playStop();
+    version++;
+    return info()!;
+  },
+  async frameThumbs(size: number) {
+    const e = need(), a = anims.get(e);
+    if (!a) return [];
+    return eachFrame(e, a, c => {
+      const img = renderRgba(c, {})!, [w, h] = thumbSize(img.w, img.h, size);
+      return { w, h, data: boxScale(new Uint8Array(img.data.buffer), img.w, img.h, w, h).buffer as ArrayBuffer };
+    });
+  },
+  // Layer > Video Layers > New Video Layer from File: `rgba` is the canvas-sized frame at time 0.
+  newVideoLayer(above: number, name: string, duration: number, rgba: Uint8Array) {
+    const e = need();
+    let created = 0;
+    history.run('New Video Layer', () => { created = e.add_layer(name, above); putRgba(e, created, e.width(), e.height(), rgba); });
+    let m = videos.get(e);
+    if (!m) videos.set(e, m = new Map());
+    m.set(created, { name, duration, time: 0 });
+    return { ...changed(), created };
+  },
+  // Moving the playhead: the video layer shows the frame at `time`; not a history step.
+  videoFrame(id: number, time: number, rgba: Uint8Array) {
+    const e = need(), v = videos.get(e)?.get(id);
+    if (!v || !findNode(e, id)) throw new Error('The video layer is no longer in the document.');
+    putRgba(e, id, e.width(), e.height(), rgba);
+    v.time = time;
+    version++;
+    return info()!;
+  },
+
   layerThumbs(ids: number[], size: number) {
     const e = need();
     if (thumbDoc !== docId) { thumbs.clear(); thumbDoc = docId; }
@@ -3463,22 +3805,20 @@ const api = {
   },
 
   // File > Scripts > Load Files into Stack: a new document as large as the largest file, one layer per
-  // file at the top left (the first file at the bottom), optionally auto-aligned and turned into one smart object.
+  // file centered (the first file at the bottom), optionally auto-aligned and turned into one smart object.
   async loadStack(files: File[], align: boolean, smart: boolean): Promise<OpenResult> {
-    const srcs = [];
-    for (const f of files) srcs.push({ name: f.name.replace(/\.[^.]+$/, ''), ...await decodeSource(new Uint8Array(await f.arrayBuffer())) });
-    if (!srcs.length) throw new Error('Choose at least one file.');
+    const srcs = await decodeStack(files);
     const e = new Engine(Math.max(...srcs.map(s => s.w)), Math.max(...srcs.map(s => s.h)), 8);
     const warnings: string[] = [];
     try {
       const ids: number[] = [];
       for (const s of srcs) {
         ids.push(e.add_layer(s.name, ids.at(-1) ?? BACKGROUND));
-        putRgba(e, ids.at(-1)!, s.w, s.h, s.rgba);
+        e.put_rgba8(ids.at(-1)!, Math.floor((e.width() - s.w) / 2), Math.floor((e.height() - s.h) / 2), s.w, s.h, s.rgba);
       }
       e.delete_node(BACKGROUND);
       if (align && ids.length > 1) {
-        try { e.auto_align(Uint32Array.from(ids), false); } catch (err) { warnings.push(`The layers were not aligned: ${(err as Error).message}`); }
+        try { e.auto_align(Uint32Array.from(ids), 'auto', false, false); } catch (err) { warnings.push(`The layers were not aligned: ${(err as Error).message}`); }
       }
       if (smart) toSmart(e, ids, srcs[0].name);
       if (colorSettings && colorSettings.rgbPolicy !== 'off') e.assign_profile(colorSettings.rgb, profileBytes(colorSettings.rgb));
@@ -3487,6 +3827,25 @@ const api = {
       throw err;
     }
     return { ...adopt(e, 'Untitled'), warnings };
+  },
+
+  // File > Scripts > Statistics: the files centered in a new document, reduced to one pixel layer by a stack mode.
+  async statisticsStack(files: File[], mode: StackStat): Promise<OpenResult> {
+    if (!STACK_STATS.includes(mode)) throw new Error(`Unknown stack mode ${mode}.`);
+    const srcs = await decodeStack(files);
+    const w = Math.max(...srcs.map(s => s.w)), h = Math.max(...srcs.map(s => s.h));
+    const rgba = stackStatistics(mode, srcs.map(s => ({ ...s, x: Math.floor((w - s.w) / 2), y: Math.floor((h - s.h) / 2) })), w, h);
+    const e = new Engine(w, h, 8);
+    try {
+      const id = e.add_layer(statsName(mode), BACKGROUND);
+      e.put_rgba8(id, 0, 0, w, h, rgba);
+      e.delete_node(BACKGROUND);
+      if (colorSettings && colorSettings.rgbPolicy !== 'off') e.assign_profile(colorSettings.rgb, profileBytes(colorSettings.rgb));
+    } catch (err) {
+      e.free();
+      throw err;
+    }
+    return { ...adopt(e, 'Untitled'), warnings: [] };
   },
 
   // Filter > Convert for Smart Filters: one pixel layer in place (same id); its source is a PSB of the
@@ -3509,9 +3868,10 @@ const api = {
   },
 
   // A registry filter on `target`; a preview limits it to `view` [x, y, w, h] at proxy `scale`.
-  applyFilter(id: number, target: 'pixels' | 'mask' | 'selection', filter: SmartFilterKind, label: string, preview = false, view: number[] = [], scale = 1) {
+  // `bg` fills what the filter leaves transparent on the Background.
+  applyFilter(id: number, target: 'pixels' | 'mask' | 'selection', filter: SmartFilterKind, label: string, preview = false, view: number[] = [], scale = 1, bg: [number, number, number] = [255, 255, 255]) {
     const e = need();
-    return edit(label, preview, () => e.apply_filter(id, target, JSON.stringify(filter), Int32Array.from(view), scale));
+    return edit(label, preview, () => { e.apply_filter(id, target, JSON.stringify(filter), Int32Array.from(view), scale); if (target === 'pixels' && id === e.background_id()) e.fill_background(...bg); });
   },
 
   // Edit > Puppet Warp: the mesh over layer `id`'s opaque pixels, and a rig's deformed mesh for the overlay.
@@ -3523,13 +3883,19 @@ const api = {
     return JSON.parse(puppet_geometry(JSON.stringify(rig))) as Geometry;
   },
 
-  // Filter > Liquify: a session on layer `id`'s pixels, or on its Liquify smart filter `filterId`'s mesh.
+  // Filter > Liquify: a session on layer `id`'s pixels, or on its Liquify smart filter `filterId`'s mesh; `face` is
+  // that filter's stored Face-Aware Liquify state (null without one).
   liquifyBegin(id: number, maxSide: number, spacing: number, filterId: number | null) {
     const e = need();
     liquify?.free();
     liquify = null;
     liquify = e.liquify_begin(id, maxSide, spacing, filterId ?? undefined);
-    return liquifyView(true);
+    let face: unknown = null;
+    if (filterId !== null) {
+      const f = findNode(e, id)?.smart?.filters.find(f => f.id === filterId)?.filter as { params?: { face?: unknown } } | undefined;
+      face = f?.params?.face ?? null;
+    }
+    return { ...liquifyView(true), face };
   },
 
   // Applies dialog edits in order and returns the new view; `overlays` adds the mesh and the frozen mask.
@@ -3545,20 +3911,22 @@ const api = {
       else if (o.op === 'reconstruct') l.reconstruct(o.amount);
       else if (o.op === 'restore') l.restore_all();
       else if (o.op === 'spacing') l.set_spacing(o.spacing);
+      else if (o.op === 'face' && o.baked) l.unbake_face(o.disp ?? new Float32Array(0));
       else if (o.op === 'face') l.set_face(o.disp ?? new Float32Array(0));
       else l.set_pin_edges(o.on);
     }
     return liquifyView(overlays);
   },
 
-  // OK: the mesh becomes a document blob and one "Liquify" step (a smart filter on a smart object).
-  liquifyCommit(id: number, filterId: number | null) {
+  // OK: the mesh becomes a document blob and one "Liquify" step (a smart filter on a smart object); `face` is the
+  // Face-Aware Liquify state the filter keeps for re-editing (null for none).
+  liquifyCommit(id: number, filterId: number | null, face: FaceState | null = null) {
     const e = need(), l = liquify;
     if (!l) throw new Error('No Liquify session is open.');
     liquify = null;
     try {
       if (filterId === null && l.identity()) return info()!;
-      const filter = { kind: 'liquify', params: { mesh: Number(e.blob_add(l.bytes())), reach: Math.min(65535, e.width(), e.height(), Math.ceil(l.max_shift())) } };
+      const filter = { kind: 'liquify', params: { mesh: Number(e.blob_add(l.bytes())), reach: Math.min(65535, e.width(), e.height(), Math.ceil(l.max_shift())), ...(face ? { face } : {}) } };
       return filterId === null ? api.applyFilter(id, 'pixels', filter, 'Liquify') : api.setSmartFilter(id, filterId, { filter }, 'Liquify');
     } finally {
       l.free();
@@ -3842,7 +4210,19 @@ const api = {
     return { ...changed(), warnings: [], closed: true };
   },
 
-  undo() { if (history.undo()) { selGen++; return changed(); } return info(); },
+  undo() {
+    if (!history.undo()) return info();
+    selGen++;
+    // Undo while recording takes back the last recorded step; a step still buffered (never sent) is dropped.
+    if (rec && !playing && eng && rec.doc === docId) {
+      const now = layersOf(eng), marks = rec.buf.length ? rec.marks : rec.marks.slice(0, -1), sent = !rec.buf.length && !rec.marks.at(-1);
+      rec = { ...rec, buf: [], last: now, created: rec.created.filter(id => now.names.has(id)), marks };
+      if (sent) postMessage({ event: 'actionUndo' } satisfies WorkerEvent);
+    }
+    return changed();
+  },
+  // Image Processor: its last `n` steps are undone and dropped, so no redo entries stay on the document.
+  revertSteps(n: number) { need(); if (history.revert(n)) { selGen++; return changed(); } return info(); },
   // Edit > Toggle Last State: redoes right after its own undo (nothing changed since), else undoes.
   toggleLastState() {
     need();
@@ -3864,7 +4244,12 @@ const api = {
     if (clean && !parents.length) saved = history.top;
     return changed();
   },
-  redo() { if (history.redo()) { selGen++; return changed(); } return info(); },
+  redo() {
+    if (!history.redo()) return info();
+    if (rec && !playing && eng && rec.doc === docId) rec = { ...rec, last: layersOf(eng), marks: [...rec.marks, true] };
+    selGen++;
+    return changed();
+  },
   historyGoto(n: number) { need(); if (history.goto(n)) { selGen++; return changed(); } return info(); },
 
   displayTile(level: number, tx: number, ty: number) {
@@ -3897,8 +4282,30 @@ const api = {
   },
 
   // File > Export: Quick Export, Export As, Save for Web, Layers and Artboards to Files.
-  exportAsset(o: ExportOptions) {
-    return exportAsset(need(), o);
+  // File > Print with Photobaer Manages Colors: the composite (or one artboard) as straight RGBA converted from
+  // the document's RGB profile (untagged, Gray, CMYK: sRGB) to the printer profile.
+  async printPixels(artboard: number | null, c: { profile: string; intent: string; bpc: boolean }) {
+    await readStoredProfiles();
+    const e = need(), img = renderRgba(e, artboard === null ? {} : { artboard, reveal: true });
+    if (!img) throw new Error('The artboard is outside the canvas.');
+    const t = new Engine(img.w, img.h, 8);
+    try {
+      const src = (JSON.parse(e.profile_json()) as { name: string } | null)?.name;
+      if (src && e.profile_icc().length) t.assign_profile(src, profileBytes(src));
+      t.put_rgba8((JSON.parse(t.layers_json()) as LayerNode[])[0].id, 0, 0, img.w, img.h, new Uint8Array(img.data.buffer, img.data.byteOffset, img.data.length));
+      t.convert_to_profile(c.profile, profileBytes(c.profile), JSON.stringify({ intent: c.intent, blackPointCompensation: c.bpc, dither: false }));
+      return renderRgba(t, {})!;
+    } finally {
+      t.free();
+    }
+  },
+  // Save for Web GIF of a document with a frame animation: every frame with its delay and the loop count.
+  async exportAsset(o: ExportOptions) {
+    const e = need(), a = anims.get(e);
+    if (o.format !== 'gif' || !a || a.frames.length < 2 || o.layer !== undefined || o.layers || o.artboard !== undefined || o.comp !== undefined || o.trim) return exportAsset(e, o);
+    const parts = await eachFrame(e, a, async c => { const r = await exportAsset(c, o); return { ...r, bytes: new Uint8Array(await r.blob.arrayBuffer()) }; });
+    const gif = joinGifs(parts.map(p => p.bytes), a.frames.map(f => f.delay), a.loop);
+    return { blob: new Blob([gif], { type: 'image/gif' }), width: parts[0].width, height: parts[0].height };
   },
   // Export As: the rendered size of the canvas, layers or artboard before any resize; null when empty.
   exportSize(o: Pick<ExportOptions, 'layer' | 'layers' | 'trim' | 'artboard' | 'reveal'>): [number, number] | null {
@@ -3906,37 +4313,18 @@ const api = {
     return r ? [r.w, r.h] : null;
   },
 
-  // File > Export > Artboards to PDF: each root artboard on the canvas as one JPEG page at the document resolution.
-  async artboardsPdf(quality: number) {
+  // File > Export > Artboards to PDF: each root artboard on the canvas as one JPEG page at the document resolution,
+  // with the document profile as its ICCBased color space; `comp` is a layer comp applied first.
+  async artboardsPdf(quality: number, comp?: number) {
     const e = need(), res = resolution(e) || 72;
     const pages: PdfPage[] = [];
     for (const n of (JSON.parse(e.layers_json()) as LayerNode[]).filter(n => n.artboard)) {
-      const a = await exportAsset(e, { format: 'jpeg', quality, scale: 1, colors: 256, dither: 'none', icc: false, artboard: n.id, reveal: true }).catch(() => null);
+      const a = await exportAsset(e, { format: 'jpeg', quality, scale: 1, colors: 256, dither: 'none', icc: false, artboard: n.id, reveal: true, comp }).catch(() => null);
       if (!a) continue;
       pages.push({ jpeg: new Uint8Array(await a.blob.arrayBuffer()), width: a.width, height: a.height, ptW: a.width * 72 / res, ptH: a.height * 72 / res });
     }
     if (!pages.length) throw new Error('No artboard lies on the canvas.');
-    return new Blob([makePdf(pages)], { type: 'application/pdf' });
-  },
-
-  // File > Export > Layer Comps to Files: applies each comp to a clone of the document, flattens
-  // and encodes it, and discards the clone; the open document stays unchanged. TIFF is not
-  // available through the browser's canvas encoder, so only PNG/JPEG/WebP are offered.
-  async exportLayerCompsToFiles(type: 'image/png' | 'image/jpeg' | 'image/webp', quality?: number) {
-    const e = need();
-    const manifest = e.manifest();
-    const comps = (JSON.parse(e.channels_json()) as { layer_comps: { id: number; name: string }[] }).layer_comps;
-    const files: { name: string; blob: Blob }[] = [];
-    for (const c of comps) {
-      const clone = loadEngine(manifest, id => e.tile_bytes(BigInt(id)));
-      try {
-        clone.apply_layer_comp(c.id);
-        files.push({ name: c.name, blob: await encodeFlattened(clone, type, quality) });
-      } finally {
-        clone.free();
-      }
-    }
-    return files;
+    return new Blob([makePdf(pages, grayIcc(e) ?? e.profile_icc())], { type: 'application/pdf' });
   },
 
   // Image > Trap on pixel layer `id` (CMYK documents), `width` px; no step when nothing changes.
@@ -3970,22 +4358,17 @@ const api = {
     return r;
   },
 
-  // File > Package: a PSD copy with every linked Smart Object embedded; the document is unchanged.
-  async packagePsd(): Promise<{ blob: Blob; warnings: string[]; embedded: number }> {
-    const e = need();
-    const c = loadEngine(e.manifest(), t => e.tile_bytes(BigInt(t)));
-    try {
-      let embedded = 0;
-      for (const n of flatNodes(JSON.parse(c.layers_json()) as LayerNode[])) {
-        if (n.smart?.link.type !== 'linked') continue;
-        const bytes = await readLinked(n.smart.link);
-        c.set_smart_link(n.id, JSON.stringify({ link: { type: 'embedded', id: uuid() }, source_blob: Number(c.blob_add(bytes)) }));
-        embedded++;
-      }
-      return { ...psdFile(c), embedded };
-    } finally {
-      c.free();
+  // File > Package: the PSD with its links kept, and a copy of each linked file (one per file name) for the
+  // Links folder; linked files that cannot be read are named in `missing`. The document is unchanged.
+  async packageFiles(): Promise<{ psd: { blob: Blob; warnings: string[] }; links: { name: string; blob: Blob }[]; missing: string[] }> {
+    const e = need(), links: { name: string; blob: Blob }[] = [], missing: string[] = [], seen = new Set<string>();
+    for (const n of flatNodes(JSON.parse(e.layers_json()) as LayerNode[])) {
+      const link = n.smart?.link;
+      if (link?.type !== 'linked' || seen.has(link.name.toLowerCase())) continue;
+      seen.add(link.name.toLowerCase());
+      try { links.push({ name: link.name, blob: new Blob([await readLinked(link) as Uint8Array<ArrayBuffer>]) }); } catch { missing.push(link.name); }
     }
+    return { psd: psdFile(e), links, missing };
   },
 
   // File > File Info.
@@ -3997,6 +4380,16 @@ const api = {
     if (hasInfo(i)) v.info = normInfo(i); else delete v.info;
     if (JSON.stringify(v.info ?? null) === before) return info();
     history.run('File Info', () => e.set_document_vector(JSON.stringify(v)));
+    return changed();
+  },
+
+  // View > Pixel Aspect Ratio: a document change (1 = square).
+  setPixelAspectRatio(ratio: number) {
+    const e = need();
+    const v = JSON.parse(e.vector_json());
+    if ((v.pixel_aspect ?? 1) === ratio) return info();
+    if (ratio === 1) delete v.pixel_aspect; else v.pixel_aspect = ratio;
+    history.run('Pixel Aspect Ratio', () => e.set_document_vector(JSON.stringify(v)));
     return changed();
   },
 
@@ -4104,18 +4497,26 @@ const api = {
     return files;
   },
 
-  // File > Generate > Image Assets: every layer named like "200% icon.png, photo.jpg80", trimmed and
-  // shown even when hidden; a repeated file name is reported, the first one is kept.
+  // File > Generate > Image Assets: every layer named like "200% icon.png, 48x48 sub/photo.jpg80%", trimmed and
+  // shown even when hidden, in each variant of a "default" layer; a repeated file path is reported, the first one kept.
   async imageAssets(icc: boolean): Promise<{ files: { name: string; blob: Blob }[]; errors: string[] }> {
     const e = need(), files: { name: string; blob: Blob }[] = [], errors: string[] = [];
-    for (const n of flatNodes(JSON.parse(e.layers_json()) as LayerNode[])) {
-      for (const a of assetSpecs(n.name)) {
-        if (files.some(f => f.name.toLowerCase() === a.file.toLowerCase())) { errors.push(`${a.file}: the name is used twice`); continue; }
+    const nodes = flatNodes(JSON.parse(e.layers_json()) as LayerNode[]), dpi = (JSON.parse(e.vector_json()) as { resolution: number }).resolution;
+    const defaults = nodes.map(n => assetDefaults(n.name, dpi)).find(d => d?.length) ?? [undefined];
+    for (const n of nodes) {
+      const specs = assetSpecs(n.name, dpi);
+      if (!specs.length) continue;
+      const img = renderRgba(e, { layer: n.id, trim: true, reveal: true });
+      for (const a of specs) for (const v of defaults) {
+        const name = assetFile(a, v);
+        if (files.some(f => f.name.toLowerCase() === name.toLowerCase())) { errors.push(`${name}: the name is used twice`); continue; }
         try {
-          const r = await exportAsset(e, { format: a.format, quality: a.quality, scale: a.scale, colors: 256, dither: 'diffusion', icc, layer: n.id, trim: true, reveal: true });
-          files.push({ name: a.file, blob: r.blob });
+          if (!img) throw new Error('The layer has no pixels.');
+          const size = assetSize(img.w, img.h, a, v);
+          const r = await encodeRgba(e, img, { format: a.format, quality: a.quality, scale: 1, colors: 256, dither: 'diffusion', icc, ...(size[0] !== img.w || size[1] !== img.h ? { size } : {}) });
+          files.push({ name, blob: r.blob });
         } catch (err) {
-          errors.push(`${a.file}: ${(err as Error).message}`);
+          errors.push(`${name}: ${(err as Error).message}`);
         }
       }
     }
@@ -4124,7 +4525,7 @@ const api = {
 
   // Actions panel recording; steps arrive as actionStep events.
   recordStart() {
-    rec = eng ? { doc: docId, last: layersOf(eng), created: [], buf: [] } : null;
+    rec = eng ? { doc: docId, last: layersOf(eng), created: [], buf: [], marks: [] } : null;
     if (!rec) throw new Error('Open a document to record an action.');
   },
   recordStop() { rec = null; },
@@ -4144,7 +4545,7 @@ const api = {
           // Loaded action files are untrusted: only edit calls run.
           const fn = (api as unknown as Record<string, unknown>)[c.op];
           if (NO_RECORD.has(c.op) || !Object.hasOwn(api, c.op) || typeof fn !== 'function') throw new Error(`"${c.op}" cannot run in an action.`);
-          const call = decodeCall(c, state.last, state.created, active);
+          const call = restoreTips(decodeCall(c, state.last, state.created, active), tipFor);
           settle(call.op);
           await (fn as (...a: unknown[]) => unknown)(...call.args);
           if (!hot(call.op)) { const now = layersOf(need()); state.created.push(...newIds(state.last, now)); state.last = now; }
@@ -4313,14 +4714,20 @@ const MOVE_OPS = new Set<keyof Api>(['layersBounds', 'cloneSample', 'moveFloat',
   'layerThumbs', 'navigatorThumb', 'histogram']);
 // App-scope font calls: never refused for a stale document id and never close an open session.
 const FONT_OPS = new Set<keyof Api>(['fontAdd', 'fontUpload', 'fontRestore', 'fontFaces', 'fontFamilies', 'fontMissing', 'glyphCells', 'glyphAlternates', 'fontCovers']);
-// An open type session commits before any other op; the UI hears it as typeCommitted.
-const TYPE_OPS = new Set<keyof Api>(['layersBounds', 'typeBegin', 'typeUpdate', 'typeCommit', 'typeCancel', 'typeHit', 'typeLayout', 'sample', 'snapTargets', 'patternPixels']);
+// An open type session commits before any other op; the UI hears it as typeCommitted. Panel refreshes only read:
+// committing on them would delete a just-begun empty layer.
+const TYPE_OPS = new Set<keyof Api>(['layersBounds', 'typeBegin', 'typeUpdate', 'typeCommit', 'typeCancel', 'typeHit', 'typeLayout', 'sample', 'snapTargets', 'patternPixels',
+  'layerThumbs', 'navigatorThumb', 'histogram']);
 // An open transform session is cancelled by any other op: only the UI knows its current matrix.
 const TRANSFORM_OPS = new Set<keyof Api>(['layersBounds', 'transformRefine', 'transformUnrefine', 'transformCommit', 'transformCancel', 'transformWarp', 'sample', 'snapTargets', 'movingBounds', 'selectionAt', 'patternPixels']);
+
+// Play shows a frame on top of a snapshot; any op but these reads stops it first, so no edit lands on a played frame.
+const PLAY_OPS = new Set<keyof Api>(['playFrame', 'playStop', 'frameThumbs', 'layerThumbs', 'navigatorThumb', 'histogram', 'sample', 'layersBounds']);
 
 // Before `op`: commits or cancels the sessions it may not run inside.
 function settle(op: string) {
   const o = op as keyof Api;
+  if (playSnap && !PLAY_OPS.has(o)) playStop();
   // Any other op queued while a stroke is open first commits it, so undo/save never see a half stroke.
   if (strokeOpen && !STROKE_OPS.has(o) && eng) { eng.stroke_end(); strokeOpen = false; history.commit(); changed(); }
   // Anything but a preview rerun, its end or a read cancels an open preview.

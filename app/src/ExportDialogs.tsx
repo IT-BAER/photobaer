@@ -7,7 +7,8 @@ import { i18n } from './i18n/index.ts';
 import { client } from './client.ts';
 import { errorText } from './i18n/errors.ts';
 import { formatNumber } from './i18n/numbers.ts';
-import type { Dither } from './app/webExport.ts';
+import type { Dither, Reduction } from './app/webExport.ts';
+import { NAMING_PARTS } from './app/variables.ts';
 import type { ExportFormat, ExportOptions } from './worker/helpers.ts';
 import { NumberInput } from './shell/NumberInput.tsx';
 
@@ -183,8 +184,18 @@ export function ExportAsDialog({ ref, start }: { ref: Ref<ExportDialogHandle>; s
   );
 }
 
-export interface WebOptions { format: ExportFormat; scale: number; quality: number; colors: number; dither: Dither; matte: [number, number, number] | null }
-export const webOptions = (w: WebOptions) => assetOptions(w.format, w.scale, w.quality, { colors: w.colors, dither: w.dither, matte: w.matte ?? undefined });
+export interface WebOptions {
+  format: ExportFormat; scale: number; quality: number; colors: number; dither: Dither; matte: [number, number, number] | null;
+  reduction: Reduction; webSnap: number; lossy: number; transDither: Dither; interlace: boolean;
+}
+/** Worker options of Save for Web; Lossy only for GIF without interlacing, pattern or noise dither. */
+export const webOptions = (w: WebOptions) => assetOptions(w.format, w.scale, w.quality, {
+  colors: w.colors, dither: w.dither, matte: w.matte ?? undefined, reduction: w.reduction, webSnap: w.webSnap,
+  lossy: lossyOn(w) ? w.lossy : 0, transDither: w.transDither, interlace: w.interlace,
+});
+const lossyOn = (w: WebOptions) => w.format === 'gif' && !w.interlace && (w.dither === 'none' || w.dither === 'diffusion');
+const REDUCTIONS: [Reduction, MessageDescriptor][] = [['perceptual', msg`Perceptual`], ['selective', msg`Selective`], ['adaptive', msg`Adaptive`], ['restrictive', msg`Restrictive (Web)`]];
+const DITHERS: [Dither, MessageDescriptor][] = [['none', msg`No Dither`], ['diffusion', msg`Diffusion`], ['pattern', msg`Pattern`], ['noise', msg`Noise`]];
 
 /** The 4-Up panes of `o`: lossy formats at half and a quarter of the quality, GIF and PNG-8 with half and a quarter
  * of the colors, other formats next to JPEG 60 and PNG-8. */
@@ -202,7 +213,7 @@ export function SaveForWebDialog({ ref, size, start }: { ref: Ref<ExportDialogHa
   const dialog = useRef<HTMLDialogElement>(null);
   const [open, setOpen] = useState(false);
   const [view, setView] = useState<WebView>('optimized');
-  const [panes, setPanes] = useState<WebOptions[]>([{ format: 'jpeg', scale: 1, quality: 60, colors: 256, dither: 'diffusion', matte: null }]);
+  const [panes, setPanes] = useState<WebOptions[]>([{ format: 'jpeg', scale: 1, quality: 60, colors: 256, dither: 'diffusion', matte: null, reduction: 'selective', webSnap: 0, lossy: 0, transDither: 'none', interlace: false }]);
   const [active, setActive] = useState(0);
   const [matte, setMatte] = useState<'none' | 'white' | 'black' | 'custom'>('none');
   const [custom, setCustom] = useState('#808080');
@@ -251,9 +262,22 @@ export function SaveForWebDialog({ ref, size, start }: { ref: Ref<ExportDialogHa
         {LOSSY(o.format) && <div className="row"><label><Trans>Quality</Trans> <NumberInput min={1} max={100} value={o.quality} onValue={v => setO({ ...o, quality: Math.min(100, Math.max(1, Math.round(v) || 1)) })} /> %</label></div>}
         {INDEXED(o.format) && <div className="row">
           <label><Trans>Colors</Trans> <NumberInput min={2} max={256} value={o.colors} onValue={v => setO({ ...o, colors: Math.min(256, Math.max(2, Math.round(v) || 2)) })} /></label>
-          <label><Trans>Dither</Trans> <select value={o.dither} onChange={ev => setO({ ...o, dither: ev.currentTarget.value as Dither })}>
-            <option value="none">{t`None`}</option><option value="diffusion">{t`Diffusion`}</option><option value="pattern">{t`Pattern`}</option>
+          <label><Trans>Color Reduction</Trans> <select value={o.reduction} onChange={ev => setO({ ...o, reduction: ev.currentTarget.value as Reduction })}>
+            {REDUCTIONS.map(([v, m]) => <option key={v} value={v}>{i18n._(m)}</option>)}
           </select></label>
+          <label><Trans>Dither</Trans> <select value={o.dither} onChange={ev => setO({ ...o, dither: ev.currentTarget.value as Dither })}>
+            {DITHERS.map(([v, m]) => <option key={v} value={v}>{i18n._(m)}</option>)}
+          </select></label>
+          <label><Trans>Web Snap</Trans> <NumberInput min={0} max={100} disabled={o.reduction === 'restrictive'} value={o.webSnap} onValue={v => setO({ ...o, webSnap: Math.min(100, Math.max(0, Math.round(v) || 0)) })} /> %</label>
+        </div>}
+        {o.format === 'gif' && <div className="row">
+          <label><Trans>Lossy</Trans> <NumberInput min={0} max={100} disabled={!lossyOn(o)} value={o.lossy} onValue={v => setO({ ...o, lossy: Math.min(100, Math.max(0, Math.round(v) || 0)) })} /></label>
+          <label><Trans>Transparency Dither</Trans> <select value={o.transDither} disabled={matte !== 'none'} onChange={ev => setO({ ...o, transDither: ev.currentTarget.value as Dither })}>
+            {DITHERS.map(([v, m]) => <option key={v} value={v}>{i18n._(m)}</option>)}
+          </select></label>
+        </div>}
+        {o.format !== 'webp' && <div className="row">
+          <label className="radio"><input type="checkbox" checked={o.interlace} onChange={ev => setO({ ...o, interlace: ev.currentTarget.checked })} /> {o.format === 'jpeg' ? t`Progressive` : t`Interlaced`}</label>
         </div>}
         <div className="row">
           <label><Trans>Matte</Trans> <select value={matte} onChange={ev => setMatte(ev.currentTarget.value as typeof matte)}>
@@ -288,7 +312,7 @@ export function ExportPrefsDialog({ ref }: { ref: Ref<ExportDialogHandle> }) {
         <label className="radio"><input type="radio" name="xp-ask" checked={p.ask} onChange={() => setP({ ...p, ask: true })} /> <Trans>Ask where to export each time</Trans></label>
         <label className="radio"><input type="radio" name="xp-ask" checked={!p.ask} onChange={() => setP({ ...p, ask: false })} /> <Trans>Export files to the browser's downloads</Trans></label>
         <label className="radio"><input type="checkbox" checked={p.icc} onChange={e => setP({ ...p, icc: e.currentTarget.checked })} /> <Trans>Embed the color profile (PNG, JPEG and WebP)</Trans></label>
-        <label className="radio"><input type="checkbox" checked={p.meta} onChange={e => setP({ ...p, meta: e.currentTarget.checked })} /> <Trans>Embed File Info: copyright and contact (PNG and JPEG)</Trans></label>
+        <label className="radio"><input type="checkbox" checked={p.meta} onChange={e => setP({ ...p, meta: e.currentTarget.checked })} /> <Trans>Embed File Info: copyright and contact (PNG, JPEG and WebP)</Trans></label>
         <div className="actions">
           <button type="button" onClick={() => dialog.current?.close()}><Trans>Cancel</Trans></button>
           <button type="submit" className="primary"><Trans>OK</Trans></button>
@@ -298,22 +322,34 @@ export function ExportPrefsDialog({ ref }: { ref: Ref<ExportDialogHandle> }) {
   );
 }
 
-export type FilesKind = 'layers' | 'artboards' | 'pdf' | 'datasets';
+export type FilesKind = 'layers' | 'artboards' | 'pdf' | 'datasets' | 'comps';
+/** `prefix` and `perComp` are for Layers to Files; `comp` (a layer comp id) for Artboards to PDF. */
 export interface FilesOptions {
   kind: FilesKind; format: ExportFormat; scale: number; quality: number; trim: boolean; nested: boolean; skipHidden: boolean;
   dest: 'folder' | 'download'; folder: FileSystemDirectoryHandle | null; setFormat: 'psd' | 'png' | 'jpeg';
+  prefix: string; perComp: boolean; comp: number | null;
+  /** Data Sets as Files: the file name parts (see NAMING_PARTS). */
+  naming: string[];
 }
 export interface FilesDialogHandle { open(kind: FilesKind): void }
 
-export function FilesExportDialog({ ref, start }: { ref: Ref<FilesDialogHandle>; start: (o: FilesOptions) => void }) {
+export function FilesExportDialog({ ref, start, comps }: { ref: Ref<FilesDialogHandle>; start: (o: FilesOptions) => void; comps: { id: number; name: string }[] }) {
   const dialog = useRef<HTMLDialogElement>(null);
-  const [o, setO] = useState<FilesOptions>({ kind: 'layers', format: 'png', scale: 1, quality: 90, trim: true, nested: false, skipHidden: true, dest: canFolder() ? 'folder' : 'download', folder: null, setFormat: 'psd' });
+  const [o, setO] = useState<FilesOptions>({
+    kind: 'layers', format: 'png', scale: 1, quality: 90, trim: true, nested: false, skipHidden: true, dest: canFolder() ? 'folder' : 'download', folder: null, setFormat: 'psd',
+    prefix: '', perComp: false, comp: null, naming: ['doc', '_', 'set', ''],
+  });
   useImperativeHandle(ref, () => ({ open(kind) { setO(p => ({ ...p, kind, folder: null })); dialog.current?.showModal(); } }));
   async function pickFolder() {
     try { setO({ ...o, dest: 'folder', folder: await (window as unknown as DirPicker).showDirectoryPicker!({ mode: 'readwrite' }) }); } catch { /* cancelled */ }
   }
-  const title = { layers: t`Layers to Files`, artboards: t`Artboards to Files`, pdf: t`Artboards to PDF`, datasets: t`Data Sets as Files` }[o.kind];
+  const title = { layers: t`Layers to Files`, artboards: t`Artboards to Files`, pdf: t`Artboards to PDF`, datasets: t`Data Sets as Files`, comps: t`Layer Comps to Files` }[o.kind];
   const sets = o.kind === 'datasets';
+  const partLabel: Record<(typeof NAMING_PARTS)[number], string> = {
+    doc: t`Document Name`, doc_lower: t`document name`, DOC: t`DOCUMENT NAME`, set: t`Data Set Name`, set_lower: t`data set name`, SET: t`DATA SET NAME`,
+    num1: t`Data Set Number (1)`, num3: t`Data Set Number (001)`, letter: t`Serial Letter (a, b, c...)`, LETTER: t`Serial Letter (A, B, C...)`,
+    yyyymmdd: 'yyyymmdd', mmddyy: 'mmddyy', ddmmyy: 'ddmmyy', _: t`Underscore`, '-': t`Hyphen`, ' ': t`Space`, '': t`None`,
+  };
   const ready = o.kind === 'pdf' || o.dest !== 'folder' || !!o.folder;
   return (
     <dialog ref={dialog} className="mode-dialog batch-dialog" aria-label={title}>
@@ -344,12 +380,52 @@ export function FilesExportDialog({ ref, start }: { ref: Ref<FilesDialogHandle>;
           <label className="radio"><input type="checkbox" checked={o.trim} onChange={e => setO({ ...o, trim: e.currentTarget.checked })} /> <Trans>Trim to layer pixels</Trans></label>
           <label className="radio"><input type="checkbox" checked={o.nested} onChange={e => setO({ ...o, nested: e.currentTarget.checked })} /> <Trans>Include layers inside groups</Trans></label>
           <label className="radio"><input type="checkbox" checked={o.skipHidden} onChange={e => setO({ ...o, skipHidden: e.currentTarget.checked })} /> <Trans>Visible layers only</Trans></label>
+          <label><Trans>File Name Prefix</Trans> <input value={o.prefix} onChange={e => setO({ ...o, prefix: e.currentTarget.value })} /></label>
+          <label className="radio"><input type="checkbox" checked={o.perComp} disabled={!comps.length} onChange={e => setO({ ...o, perComp: e.currentTarget.checked })} /> <Trans>Export the layers of each layer comp</Trans></label>
         </>}
+        {o.kind === 'pdf' && comps.length > 0 && <label><Trans>Layer Comp</Trans> <select value={o.comp ?? ''} onChange={e => setO({ ...o, comp: e.currentTarget.value === '' ? null : Number(e.currentTarget.value) })}>
+          <option value="">{t`None`}</option>
+          {comps.map(c => <option key={c.id} value={c.id}>{c.name}</option>)}
+        </select></label>}
         {o.kind === 'pdf' && <p className="hint"><Trans>One page per artboard, at the document resolution.</Trans></p>}
-        {sets && <p className="hint"><Trans>One file per data set, named after the document and the data set.</Trans></p>}
+        {sets && <fieldset>
+          <legend><Trans>File Naming</Trans></legend>
+          <div className="row">{o.naming.map((p, k) => { const part = k + 1; return <select key={k} aria-label={t`File naming part ${part}`} value={p} onChange={e => setO({ ...o, naming: o.naming.map((q, j) => j === k ? e.currentTarget.value : q) })}>
+            {NAMING_PARTS.map(v => <option key={v} value={v}>{partLabel[v]}</option>)}
+          </select>; })}</div>
+        </fieldset>}
         <div className="actions">
           <button type="button" onClick={() => dialog.current?.close()}><Trans>Cancel</Trans></button>
           <button type="submit" className="primary" disabled={!ready}><Trans>Run</Trans></button>
+        </div>
+      </form>
+    </dialog>
+  );
+}
+
+export interface PathsDialogHandle { open(names: string[]): void }
+
+// File > Export > Paths to SVG: the saved paths to write, all checked at first.
+export function PathsSvgDialog({ ref, start }: { ref: Ref<PathsDialogHandle>; start: (picked: number[]) => void }) {
+  const dialog = useRef<HTMLDialogElement>(null);
+  const [names, setNames] = useState<string[]>([]);
+  const [on, setOn] = useState<boolean[]>([]);
+  useImperativeHandle(ref, () => ({ open(n) { setNames(n); setOn(n.map(() => true)); dialog.current?.showModal(); } }));
+  const picked = on.flatMap((v, i) => (v ? [i] : []));
+  return (
+    <dialog ref={dialog} className="mode-dialog batch-dialog" aria-label={t`Paths to SVG`}>
+      <form onSubmit={e => { e.preventDefault(); if (!picked.length) return; dialog.current?.close(); start(picked); }}>
+        <h2><Trans>Paths to SVG</Trans></h2>
+        {names.map((n, i) => (
+          <label key={i} className="radio"><input type="checkbox" checked={on[i] ?? false} onChange={e => { const v = e.currentTarget.checked; setOn(o => o.map((x, k) => (k === i ? v : x))); }} /> {n}</label>
+        ))}
+        <div className="row">
+          <button type="button" onClick={() => setOn(names.map(() => true))}><Trans>Select All</Trans></button>
+          <button type="button" onClick={() => setOn(names.map(() => false))}><Trans>Deselect All</Trans></button>
+        </div>
+        <div className="actions">
+          <button type="button" onClick={() => dialog.current?.close()}><Trans>Cancel</Trans></button>
+          <button type="submit" className="primary" disabled={!picked.length}><Trans>Export</Trans></button>
         </div>
       </form>
     </dialog>

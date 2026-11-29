@@ -21,12 +21,14 @@ precision highp float;
 precision highp sampler2DArray;
 uniform sampler2DArray tex;
 uniform float checker;
+uniform vec3 c0;
+uniform vec3 c1;
 in vec2 uv;
 flat in int vslot;
 out vec4 color;
 void main() {
   vec2 cell = floor(gl_FragCoord.xy / checker);
-  float chk = ((int(cell.x + cell.y) & 1) == 1) ? 0.8 : 1.0;
+  vec3 chk = ((int(cell.x + cell.y) & 1) == 1) ? c1 : c0;
   vec4 col = vec4(0.0);
   if (vslot >= 0) {
     vec2 t = clamp(uv, vec2(0.5 / 256.0), vec2(1.0 - 0.5 / 256.0));
@@ -43,7 +45,7 @@ export class WebGl2Renderer implements Renderer {
   #gl: WebGL2RenderingContext;
   #tex: WebGLTexture;
   #buf: WebGLBuffer;
-  #u: { r0: WebGLUniformLocation; r1: WebGLUniformLocation; checker: WebGLUniformLocation };
+  #u: { r0: WebGLUniformLocation; r1: WebGLUniformLocation; checker: WebGLUniformLocation; c0: WebGLUniformLocation; c1: WebGLUniformLocation };
 
   constructor(canvas: HTMLCanvasElement) {
     const gl = canvas.getContext('webgl2', { alpha: false, antialias: false, depth: false });
@@ -64,6 +66,8 @@ export class WebGl2Renderer implements Renderer {
       r0: gl.getUniformLocation(prog, 'r0')!,
       r1: gl.getUniformLocation(prog, 'r1')!,
       checker: gl.getUniformLocation(prog, 'checker')!,
+      c0: gl.getUniformLocation(prog, 'c0')!,
+      c1: gl.getUniformLocation(prog, 'c1')!,
     };
     const layers = Math.min(MAX_ARRAY_LAYERS, gl.getParameter(gl.MAX_ARRAY_TEXTURE_LAYERS) as number);
     this.slots = layers * 4;
@@ -102,6 +106,8 @@ export class WebGl2Renderer implements Renderer {
     gl.uniform3f(this.#u.r0, m[0], m[1], m[2]);
     gl.uniform3f(this.#u.r1, m[3], m[4], m[5]);
     gl.uniform1f(this.#u.checker, f.checker);
+    gl.uniform3f(this.#u.c0, f.checkerColors[0], f.checkerColors[1], f.checkerColors[2]);
+    gl.uniform3f(this.#u.c1, f.checkerColors[3], f.checkerColors[4], f.checkerColors[5]);
     gl.bufferData(gl.ARRAY_BUFFER, f.instances.subarray(0, f.count * FLOATS_PER_INSTANCE), gl.STREAM_DRAW);
     gl.drawArraysInstanced(gl.TRIANGLE_STRIP, 0, 4, f.count);
   }

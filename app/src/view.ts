@@ -2,18 +2,20 @@ export const TILE = 256;
 
 // zoom: CSS px per document px; rot: radians clockwise on screen; (cx, cy): document point at the viewport center;
 // flip: View > Flip Horizontal, a left-right mirror of the screen about the viewport center, after the rotation.
-export interface View { zoom: number; rot: number; cx: number; cy: number; flip?: boolean }
+// par: View > Pixel Aspect Ratio Correction, document x stretched by this factor before the rotation (absent = 1).
+export interface View { zoom: number; rot: number; cx: number; cy: number; flip?: boolean; par?: number }
 
 const mirror = (v: View) => (v.flip ? -1 : 1);
+const aspect = (v: View) => v.par ?? 1;
 
 export function screenToDoc(v: View, sx: number, sy: number, w: number, h: number): [number, number] {
   const px = (mirror(v) * (sx - w / 2)) / v.zoom, py = (sy - h / 2) / v.zoom;
   const c = Math.cos(v.rot), s = Math.sin(v.rot);
-  return [v.cx + c * px + s * py, v.cy - s * px + c * py];
+  return [v.cx + (c * px + s * py) / aspect(v), v.cy - s * px + c * py];
 }
 
 export function docToScreen(v: View, dx: number, dy: number, w: number, h: number): [number, number] {
-  const x = dx - v.cx, y = dy - v.cy;
+  const x = (dx - v.cx) * aspect(v), y = dy - v.cy;
   const c = Math.cos(v.rot), s = Math.sin(v.rot);
   return [w / 2 + mirror(v) * v.zoom * (c * x - s * y), h / 2 + v.zoom * (s * x + c * y)];
 }
@@ -32,14 +34,14 @@ export function tweenView(a: View, b: View, t: number, sx: number, sy: number, w
   if (t >= 1) return b;
   const zoom = a.zoom * (b.zoom / a.zoom) ** t, rot = a.rot + (b.rot - a.rot) * t;
   const [ax, ay] = screenToDoc(a, sx, sy, w, h), [bx, by] = screenToDoc(b, sx, sy, w, h);
-  const [ox, oy] = screenToDoc({ zoom, rot, cx: 0, cy: 0, flip: b.flip }, sx, sy, w, h);
-  return { zoom, rot, cx: ax + (bx - ax) * t - ox, cy: ay + (by - ay) * t - oy, flip: b.flip };
+  const [ox, oy] = screenToDoc({ zoom, rot, cx: 0, cy: 0, flip: b.flip, par: b.par }, sx, sy, w, h);
+  return { zoom, rot, cx: ax + (bx - ax) * t - ox, cy: ay + (by - ay) * t - oy, flip: b.flip, par: b.par };
 }
 
 export function panBy(v: View, dsx: number, dsy: number): View {
   const c = Math.cos(v.rot), s = Math.sin(v.rot);
   const px = (mirror(v) * dsx) / v.zoom, py = dsy / v.zoom;
-  return { ...v, cx: v.cx - (c * px + s * py), cy: v.cy - (-s * px + c * py) };
+  return { ...v, cx: v.cx - (c * px + s * py) / aspect(v), cy: v.cy - (-s * px + c * py) };
 }
 
 // Screen pan [dsx, dsy] for one frame of a tool drag with the pointer at (px, py) outside the viewport:
@@ -56,8 +58,9 @@ export function edgeScroll(v: View, px: number, py: number, w: number, h: number
   return [axis(px, w, Math.min(...xs), Math.max(...xs)) + 0, axis(py, h, Math.min(...ys), Math.max(...ys)) + 0];
 }
 
-export function fit(docW: number, docH: number, w: number, h: number): View {
-  return { zoom: 0.95 * Math.min(w / docW, h / docH), rot: 0, cx: docW / 2, cy: docH / 2 };
+// `par`: the document shows `par` times wider (Pixel Aspect Ratio Correction).
+export function fit(docW: number, docH: number, w: number, h: number, par = 1): View {
+  return { zoom: 0.95 * Math.min(w / (docW * par), h / docH), rot: 0, cx: docW / 2, cy: docH / 2 };
 }
 
 // View > Print Size: one document inch at `resolution` ppi spans one CSS inch (96 CSS px).
@@ -121,10 +124,36 @@ export function invalidateEntries(cache: Map<string, { version: number }>, versi
 
 // Row-major 2x3 affine matrix from document coordinates to WebGPU/WebGL clip space.
 export function clipMatrix(v: View, w: number, h: number): number[] {
-  const c = Math.cos(v.rot), s = Math.sin(v.rot);
+  const c = Math.cos(v.rot), s = Math.sin(v.rot), p = aspect(v);
   const ax = mirror(v) * 2 * v.zoom / w, ay = -2 * v.zoom / h;
-  const m = [ax * c, -ax * s, 0, ay * s, ay * c, 0];
+  const m = [ax * c * p, -ax * s, 0, ay * s * p, ay * c, 0];
   m[2] = -(m[0] * v.cx + m[1] * v.cy);
   m[5] = -(m[3] * v.cx + m[4] * v.cy);
   return m;
+}
+
+// View > Pattern Preview: the copy offsets [kx, ky] (in document widths/heights) whose document rect meets the
+// viewport, nearest first, at most `max` of them; [0, 0] is the document itself.
+export function patternCopies(v: View, w: number, h: number, docW: number, docH: number, max = 256): [number, number][] {
+  const q = [screenToDoc(v, 0, 0, w, h), screenToDoc(v, w, 0, w, h), screenToDoc(v, w, h, w, h), screenToDoc(v, 0, h, w, h)];
+  const xs = q.map(p => p[0]), ys = q.map(p => p[1]);
+  const cx = Math.floor(v.cx / docW), cy = Math.floor(v.cy / docH), r = Math.ceil(Math.sqrt(max));
+  const kx0 = Math.max(cx - r, Math.floor(Math.min(...xs) / docW)), kx1 = Math.min(cx + r, Math.ceil(Math.max(...xs) / docW) - 1);
+  const ky0 = Math.max(cy - r, Math.floor(Math.min(...ys) / docH)), ky1 = Math.min(cy + r, Math.ceil(Math.max(...ys) / docH) - 1);
+  // Separating-axis test of each copy against the two edge normals of the viewport quad.
+  const axes = [[q[1][1] - q[0][1], q[0][0] - q[1][0]], [q[2][1] - q[1][1], q[1][0] - q[2][0]]];
+  const spans = axes.map(([ax, ay]) => { const p = q.map(([x, y]) => x * ax + y * ay); return [Math.min(...p), Math.max(...p)]; });
+  const out: [number, number][] = [];
+  for (let ky = ky0; ky <= ky1; ky++) {
+    for (let kx = kx0; kx <= kx1; kx++) {
+      const x0 = kx * docW, y0 = ky * docH, cs = [[x0, y0], [x0 + docW, y0], [x0, y0 + docH], [x0 + docW, y0 + docH]];
+      const hit = axes.every(([ax, ay], i) => {
+        const p = cs.map(([x, y]) => x * ax + y * ay);
+        return Math.max(...p) > spans[i][0] && Math.min(...p) < spans[i][1];
+      });
+      if (hit) out.push([kx, ky]);
+    }
+  }
+  const d = ([kx, ky]: [number, number]) => ((kx + 0.5) * docW - v.cx) ** 2 + ((ky + 0.5) * docH - v.cy) ** 2;
+  return out.sort((a, b) => d(a) - d(b)).slice(0, max);
 }

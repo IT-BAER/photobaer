@@ -10,6 +10,9 @@ export const BLEND_MODES = [
 // Photoshop's blend modes for 32-bit images; only these keep values above 1 in the engine (`blend::hdr_mode`).
 export const HDR_BLEND_MODES = ['normal', 'dissolve', 'darken', 'multiply', 'lighten', 'linear dodge', 'difference', 'hue', 'saturation', 'color', 'luminosity'];
 
+// Layers whose blend mode 32-bit images do not offer; converting to 32 Bits/Channel sets them to Normal.
+export const hdrBlendLost = (tree: LayerNode[]): LayerNode[] => flatNodes(tree).filter(n => n.blend !== 'pass through' && !HDR_BLEND_MODES.includes(n.blend));
+
 // A blend select's modes for a document `depth`; a 32-bit document keeps `current` listed when it is another mode.
 export function blendModesFor(depth: number, current: string): string[] {
   if (depth !== 32) return BLEND_MODES;
@@ -44,6 +47,8 @@ export function dropTarget(tree: LayerNode[], drag: number, target: number, wher
   if (!d || !t || drag === target) return null;
   const dragged = d.list[d.index];
   if (dragged.children && locate(dragged.children, target)) return null;
+  // The Background never moves and nothing goes below it.
+  if (dragged.background) return null;
   let parent = t.parent, list = t.list, index = where === 'above' ? t.index + 1 : t.index;
   if (where === 'into') {
     const g = t.list[t.index];
@@ -54,7 +59,14 @@ export function dropTarget(tree: LayerNode[], drag: number, target: number, wher
   }
   if (list === d.list && d.index < index) index--;
   if (list === d.list && d.index === index) return null;
+  if (parent === 0 && index === 0 && tree[0]?.background) return null;
   return { parent, index };
+}
+
+/** Layer from Background's default name: "Layer N" (`named(n)`) with the lowest N from 0 no layer uses. */
+export function layerZeroName(tree: LayerNode[], named: (n: number) => string): string {
+  const used = new Set(flatNodes(tree).map(n => n.name));
+  for (let i = 0; ; i++) if (!used.has(named(i))) return named(i);
 }
 
 /** Every node of the tree, parents before their children. */

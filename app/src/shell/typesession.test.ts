@@ -1,6 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import type { TextLayout } from './typesession.ts';
+import { withIntensity } from './color.ts';
 import { boxDrag, caretX, indexAt, layerName, lineMove, newText, nextBoundary, prevBoundary, selectionRects, TypeSession } from './typesession.ts';
 
 const text = (s = '') => newText({ family: '', style: 'Regular', size: 28, color: [0, 0, 0], alignment: 'left', orientation: 'horizontal' }, { type: 'point' }, [10, 20]);
@@ -202,4 +203,10 @@ test('run attributes can be computed per run; replace swaps the whole text model
   assert.equal(s.text.orientation, 'vertical');
   s.undo();
   assert.equal(s.text.orientation, 'horizontal');
+});
+
+test('newText keeps the 32-bit Color Picker Intensity of the type color in its run', () => {
+  const o = { family: '', style: 'Regular', size: 28, alignment: 'left', orientation: 'horizontal' } as const;
+  assert.equal(newText({ ...o, color: withIntensity([5, 6, 7], -2) }, { type: 'point' }, [0, 0]).runs[0].intensity, -2);
+  assert.ok(!('intensity' in text().runs[0]));
 });

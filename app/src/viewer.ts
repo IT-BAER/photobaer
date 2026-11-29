@@ -1,5 +1,6 @@
 import { FLOATS_PER_INSTANCE, type Renderer } from './render/renderer.ts';
-import { TILE, clipMatrix, docToScreen, edgeScroll, fit, invalidateEntries, levelFor, panBy, screenToDoc, visibleRect, visibleTiles, tweenView, zoomAt, type View } from './view.ts';
+import { checkerCell, getPreferences, rgbFloats, wheelZooms } from './shell/preferences.ts';
+import { TILE, clipMatrix, docToScreen, edgeScroll, fit, invalidateEntries, levelFor, panBy, patternCopies, screenToDoc, visibleRect, visibleTiles, tweenView, zoomAt, type View } from './view.ts';
 
 // hand/zoom/rotate drive the viewer itself; any other tool id gets raw pointer events via onPointer.
 export type ViewerTool = 'hand' | 'zoom' | 'zoomOut' | 'rotate' | null;
@@ -11,7 +12,8 @@ export interface ToolPointerEvent {
   shiftKey: boolean; altKey: boolean; ctrlKey: boolean; metaKey: boolean;
 }
 
-export interface ViewDoc { docId: number; version: number; width: number; height: number; maxLevel: number }
+// pixelAspect: View > Pixel Aspect Ratio of the document (absent = square).
+export interface ViewDoc { docId: number; version: number; width: number; height: number; maxLevel: number; pixelAspect?: number }
 // `fill` writes the tile into a renderer slot (CPU upload or GPU compositing); null is a fully
 // transparent tile, which needs no slot at all.
 export interface TileResult { docId: number; version: number; fill: ((slot: number) => boolean | void) | null }
@@ -66,6 +68,8 @@ export class Viewer {
   #resizeObserver: ResizeObserver;
   #inputAbort = new AbortController();
   #destroyed = false;
+  #correction = true;
+  #pattern = false;
 
   constructor(canvas: HTMLCanvasElement, r: Renderer, src: TileSource) {
     this.#canvas = canvas;
@@ -107,12 +111,13 @@ export class Viewer {
     // A canvas size change (crop, trim, rotation, their undo) refits like a new document.
     const fresh = !d || !this.#doc || d.docId !== this.#doc.docId || d.width !== this.#doc.width || d.height !== this.#doc.height;
     const flip = d && this.#doc?.docId === d.docId ? this.view.flip : undefined;
+    const parChanged = (d?.pixelAspect ?? 1) !== (this.#doc?.pixelAspect ?? 1);
     this.#doc = d;
     if (fresh) {
       this.#resetCache();
       for (const w of this.#waiters.splice(0)) w.done();
-      if (d) this.setView(view ?? { ...fit(d.width, d.height, this.#w, this.#h), flip });
-    }
+      if (d) this.setView(view ?? { ...fit(d.width, d.height, this.#w, this.#h, this.#par), flip });
+    } else if (parChanged) this.setView(this.view);
     this.redraw();
   }
 
@@ -136,9 +141,18 @@ export class Viewer {
     this.#pump(tiles.filter(([tx, ty]) => stale(this.#cache.get(`${level}/${tx}/${ty}`))).map(([tx, ty]) => [level, tx, ty]));
   }
 
+  // The horizontal display stretch: the document's pixel aspect ratio while the correction is on.
+  get #par() { return this.#correction ? this.#doc?.pixelAspect ?? 1 : 1; }
+  #withPar(v: View): View { const par = this.#par; return par === 1 ? { ...v, par: undefined } : { ...v, par }; }
+
+  // View > Pixel Aspect Ratio Correction; the view center stays put.
+  setCorrection(on: boolean) { if (on !== this.#correction) { this.#correction = on; this.setView(this.view); } }
+  // View > Pattern Preview: copies of the document drawn around it; display only.
+  setPattern(on: boolean) { if (on !== this.#pattern) { this.#pattern = on; this.redraw(); } }
+
   setView(v: View) {
     this.#anim = null;
-    this.view = v;
+    this.view = this.#withPar(v);
     this.onView(v);
     this.redraw();
   }
@@ -147,7 +161,7 @@ export class Viewer {
   // retargets from wherever the running ease is, so input never waits for it.
   animateView(v: View, sx = this.#w / 2, sy = this.#h / 2, ms = 180) {
     if (matchMedia('(prefers-reduced-motion: reduce)').matches) return this.setView(v);
-    this.#anim = { from: this.view, to: v, sx, sy, t0: performance.now(), ms };
+    this.#anim = { from: this.view, to: this.#withPar(v), sx, sy, t0: performance.now(), ms };
     this.redraw();
   }
 
@@ -161,9 +175,9 @@ export class Viewer {
     if (this.#anim) this.redraw();
   }
 
-  fit() { if (this.#doc) this.animateView({ ...fit(this.#doc.width, this.#doc.height, this.#w, this.#h), flip: this.view.flip }); }
+  fit() { if (this.#doc) this.animateView({ ...fit(this.#doc.width, this.#doc.height, this.#w, this.#h, this.#par), flip: this.view.flip }); }
   // Frames a document rect `[x, y, w, h]` (View > Fit Artboard on Screen, Fit Layer(s) on Screen).
-  fitRect(x: number, y: number, w: number, h: number) { this.animateView({ ...fit(w, h, this.#w, this.#h), cx: x + w / 2, cy: y + h / 2, flip: this.view.flip }); }
+  fitRect(x: number, y: number, w: number, h: number) { this.animateView({ ...fit(w, h, this.#w, this.#h, this.#par), cx: x + w / 2, cy: y + h / 2, flip: this.view.flip }); }
   // Zooms to `zoom` CSS px per document px about the viewport center.
   zoomTo(zoom: number) { this.animateView({ ...(this.#anim?.to ?? this.view), zoom }); }
   actualPixels() { this.zoomTo(1 / this.dpr); }
@@ -221,30 +235,39 @@ export class Viewer {
     if (this.#destroyed) return;
     const d = this.#doc;
     const dpr = this.dpr;
-    const frame = { instances: this.#inst, count: 0, matrix: clipMatrix(this.view, this.#w, this.#h), checker: 8 * dpr, nearest: this.view.zoom * dpr >= 2 };
+    const p = getPreferences(), cell = checkerCell(p.gridSize);
+    // Grid size None: one cell larger than any canvas, so transparency shows the first grid color.
+    const checker = cell ? cell * dpr : 1e7, checkerColors = [...rgbFloats(p.gridColor1), ...rgbFloats(p.gridColor2)];
+    const frame = { instances: this.#inst, count: 0, matrix: clipMatrix(this.view, this.#w, this.#h), checker, checkerColors, nearest: this.view.zoom * dpr >= 2 };
     if (!d) return this.#r.draw(frame);
     this.#frame++;
-    const { level, tiles } = this.#visible(d);
+    const { level, tiles, placed } = this.#visible(d);
     const at = (tx: number, ty: number) => this.#cache.get(`${level}/${tx}/${ty}`);
     if (this.#hold && tiles.every(([tx, ty]) => { const e = at(tx, ty); return e && (e.version === d.version || e.next?.version === d.version); })) this.#promote();
-    if (this.#inst.length < tiles.length * FLOATS_PER_INSTANCE) this.#inst = frame.instances = new Float32Array(tiles.length * 2 * FLOATS_PER_INSTANCE);
+    const count = placed.reduce((n, p) => n + p.tiles.length, 0);
+    if (this.#inst.length < count * FLOATS_PER_INSTANCE) this.#inst = frame.instances = new Float32Array(count * 2 * FLOATS_PER_INSTANCE);
     const want: [number, number, number][] = [];
     let freshVisible = true;
     for (const [tx, ty] of tiles) {
       const e = this.#touch(level, tx, ty);
       if (!e || e.version !== d.version) freshVisible = false;
       if (!e || (e.version !== d.version && e.next?.version !== d.version)) want.push([level, tx, ty]);
-      const size = TILE << level;
-      const x0 = tx * size, y0 = ty * size;
-      const x1 = Math.min(x0 + size, d.width), y1 = Math.min(y0 + size, d.height);
-      let src: [number, number, number, number] = [level, tx, ty, e ? e.slot : -1];
-      if (!e) {
-        for (let p = level + 1; p <= d.maxLevel; p++) {
-          const pe = this.#touch(p, tx >> (p - level), ty >> (p - level));
-          if (pe) { src = [p, tx >> (p - level), ty >> (p - level), pe.slot]; break; }
+    }
+    for (const { ox, oy, tiles: copy } of placed) {
+      for (const [tx, ty] of copy) {
+        const e = at(tx, ty);
+        const size = TILE << level;
+        const x0 = tx * size, y0 = ty * size;
+        const x1 = Math.min(x0 + size, d.width), y1 = Math.min(y0 + size, d.height);
+        let src: [number, number, number, number] = [level, tx, ty, e ? e.slot : -1];
+        if (!e) {
+          for (let p = level + 1; p <= d.maxLevel; p++) {
+            const pe = this.#touch(p, tx >> (p - level), ty >> (p - level));
+            if (pe) { src = [p, tx >> (p - level), ty >> (p - level), pe.slot]; break; }
+          }
         }
+        this.#push(frame, x0, y0, x1, y1, src, ox, oy);
       }
-      this.#push(frame, x0, y0, x1, y1, src);
     }
     // The single top-level tile is the fallback of last resort; fetch it after the visible tiles.
     const top = this.#touch(d.maxLevel, 0, 0);
@@ -257,15 +280,23 @@ export class Viewer {
     }
   }
 
+  // `tiles`: every tile to keep current; `placed`: the tiles each drawn copy shows at doc offset (ox, oy)
+  // (Pattern Preview draws copies around the document, otherwise only the document itself).
   #visible(d: ViewDoc) {
-    let level = levelFor(this.view.zoom, this.dpr, d.maxLevel);
-    let tiles = visibleTiles(this.view, this.#w, this.#h, level, d.width, d.height);
+    const copies = this.#pattern ? patternCopies(this.view, this.#w, this.#h, d.width, d.height) : [[0, 0]];
+    const at = (level: number) => {
+      const placed = copies.map(([kx, ky]) => {
+        const ox = kx * d.width, oy = ky * d.height;
+        return { ox, oy, tiles: visibleTiles({ ...this.view, cx: this.view.cx - ox, cy: this.view.cy - oy }, this.#w, this.#h, level, d.width, d.height) };
+      });
+      const keys = new Map<string, [number, number]>();
+      for (const p of placed) for (const t of p.tiles) keys.set(`${t[0]}/${t[1]}`, t);
+      return { level, tiles: [...keys.values()], placed };
+    };
+    let v = at(levelFor(this.view.zoom * Math.max(1, this.view.par ?? 1), this.dpr, d.maxLevel));
     // Keep half the cache free for fallbacks and prefetch; very large screens drop one level.
-    while (tiles.length > this.#r.slots / 2 && level < d.maxLevel) {
-      level++;
-      tiles = visibleTiles(this.view, this.#w, this.#h, level, d.width, d.height);
-    }
-    return { level, tiles };
+    while (v.tiles.length > this.#r.slots / 2 && v.level < d.maxLevel) v = at(v.level + 1);
+    return v;
   }
 
   #touch(level: number, tx: number, ty: number) {
@@ -274,10 +305,11 @@ export class Viewer {
     return e;
   }
 
-  #push(f: { instances: Float32Array; count: number }, x0: number, y0: number, x1: number, y1: number, [level, tx, ty, slot]: [number, number, number, number]) {
+  // (dx, dy) moves only the drawn rect: a Pattern Preview copy samples the same tile.
+  #push(f: { instances: Float32Array; count: number }, x0: number, y0: number, x1: number, y1: number, [level, tx, ty, slot]: [number, number, number, number], dx = 0, dy = 0) {
     const size = TILE << level;
     const ox = tx * size, oy = ty * size;
-    f.instances.set([x0, y0, x1, y1, (x0 - ox) / size, (y0 - oy) / size, (x1 - ox) / size, (y1 - oy) / size, slot], f.count * FLOATS_PER_INSTANCE);
+    f.instances.set([x0 + dx, y0 + dy, x1 + dx, y1 + dy, (x0 - ox) / size, (y0 - oy) / size, (x1 - ox) / size, (y1 - oy) / size, slot], f.count * FLOATS_PER_INSTANCE);
     f.count++;
   }
 
@@ -454,7 +486,9 @@ export class Viewer {
         if (mode === 'zoom' || mode === 'zoomOut') {
           if (clicked) {
             const out = mode === 'zoomOut' || e.altKey;
-            this.animateView(zoomAt(this.#anim?.to ?? this.view, out ? 0.5 : 2, last[0], last[1], this.#w, this.#h), last[0], last[1]);
+            const z = zoomAt(this.#anim?.to ?? this.view, out ? 0.5 : 2, last[0], last[1], this.#w, this.#h);
+            // Zoom Clicked Point to Center (Preferences > General).
+            this.animateView(getPreferences().zoomClickedToCenter ? panBy(z, this.#w / 2 - last[0], this.#h / 2 - last[1]) : z, last[0], last[1]);
           }
         } else if (mode !== 'hand' && mode !== 'rotate') {
           this.#emit(toolEvent(type, e, last));
@@ -475,6 +509,12 @@ export class Viewer {
       e.preventDefault();
       const [x, y] = local(e);
       const step = e.deltaMode === 1 ? 0.05 : 0.002;
+      // Zoom with Scroll Wheel off: the wheel scrolls (Shift: sideways), Alt or Ctrl zooms.
+      if (!wheelZooms(getPreferences().zoomWithWheel, e)) {
+        const px = e.deltaMode === 1 ? 16 : 1, dx = (e.shiftKey ? e.deltaY : e.deltaX) * px, dy = (e.shiftKey ? 0 : e.deltaY) * px;
+        this.setView(panBy(this.view, -dx, -dy));
+        return;
+      }
       this.animateView(zoomAt(this.#anim?.to ?? this.view, 2 ** (-e.deltaY * step), x, y, this.#w, this.#h), x, y, 110);
     }, { passive: false, signal: this.#inputAbort.signal });
   }

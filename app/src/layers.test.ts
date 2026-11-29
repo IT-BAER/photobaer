@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import type { LayerNode } from './engine.worker.ts';
-import { BLEND_MODES, HDR_BLEND_MODES, blendModesFor, dropTarget } from './layers.ts';
+import { BLEND_MODES, HDR_BLEND_MODES, blendModesFor, dropTarget, hdrBlendLost, layerZeroName } from './layers.ts';
 import { defaultBlending } from './layerStyle.ts';
 
 const node = (id: number, children?: LayerNode[]): LayerNode => ({
@@ -39,4 +39,23 @@ test('blendModesFor lists the 32-bit modes in 32-bit documents and keeps an exis
   assert.deepEqual(blendModesFor(16, 'normal'), BLEND_MODES);
   assert.deepEqual(blendModesFor(32, 'multiply'), HDR_BLEND_MODES);
   assert.deepEqual(blendModesFor(32, 'screen'), [...HDR_BLEND_MODES, 'screen']);
+});
+
+test('dropTarget refuses dragging the Background and dropping below it', () => {
+  const t = () => [{ ...node(1), background: true }, node(2), node(5)];
+  assert.equal(dropTarget(t(), 1, 5, 'above'), null, 'the Background does not move');
+  assert.equal(dropTarget(t(), 5, 1, 'below'), null, 'nothing goes below it');
+  assert.deepEqual(dropTarget(t(), 5, 1, 'above'), { parent: 0, index: 1 });
+});
+
+test('layerZeroName takes the lowest free Layer N from 0', () => {
+  const named = (names: string[]) => names.map((name, i) => ({ ...node(i + 1), name }));
+  const f = (n: number) => `Layer ${n}`;
+  assert.equal(layerZeroName(named(['Background', 'Top']), f), 'Layer 0');
+  assert.equal(layerZeroName(named(['Layer 0', 'Layer 2']), f), 'Layer 1');
+});
+
+test('hdrBlendLost lists layers whose blend mode 32-bit images do not offer, Pass Through excluded', () => {
+  const tree = [{ ...node(1), blend: 'overlay' }, node(2, [{ ...node(3), blend: 'multiply' }, { ...node(4), blend: 'screen' }])];
+  assert.deepEqual(hdrBlendLost(tree).map(n => n.id), [1, 4]);
 });

@@ -15,17 +15,20 @@ import {
 import { DEFAULT_VIEW, HDR_EXPOSURE, HDR_GAMMA, sanitizeHdr, type HdrMethod, type HdrPreview } from './app/proof.ts';
 import { rememberLoadedProfiles } from './app/profileStore.ts';
 import { NumberInput } from './shell/NumberInput.tsx';
+import { setPasteProfileQuestion } from './app/clipboard.ts';
 
 export type ColorDialogKind = 'settings' | 'assign' | 'convert' | 'proof' | 'hdr';
 export interface ColorDialogHandle {
   open(kind: ColorDialogKind): void;
   // Profile Mismatch (embedded set) or Missing Profile for an RGB or Gray (`space`) `file`; null when cancelled.
   ask(file: string, embedded: string | null, space?: 'rgb' | 'gray'): Promise<OpenAction | null>;
+  // Paste Profile Mismatch: pasted colors tagged `source` into a document tagged `doc`; null when cancelled.
+  askPaste(source: string, doc: string): Promise<'convert' | 'keep' | null>;
 }
 
-type Kind = ColorDialogKind | 'mismatch' | 'missing';
+type Kind = ColorDialogKind | 'mismatch' | 'missing' | 'pasteMismatch';
 const NAMES: Record<Kind, MessageDescriptor> = {
-  settings: msg`Color Settings`, assign: msg`Assign Profile`, convert: msg`Convert to Profile`, mismatch: msg`Embedded Profile Mismatch`, missing: msg`Missing Profile`,
+  settings: msg`Color Settings`, assign: msg`Assign Profile`, convert: msg`Convert to Profile`, mismatch: msg`Embedded Profile Mismatch`, missing: msg`Missing Profile`, pasteMismatch: msg`Paste Profile Mismatch`,
   proof: msg`Customize Proof Condition`, hdr: msg`32-bit Preview Options`,
 };
 const HDR_METHODS: [HdrMethod, MessageDescriptor][] = [['exposureAndGamma', msg`Exposure and Gamma`], ['highlightCompression', msg`Highlight Compression`]];
@@ -87,7 +90,18 @@ export function ColorDialog({ ref, doc, show, setError }: {
       dialog.current?.showModal();
       return new Promise(r => { answer.current = r; });
     },
+    askPaste,
   }), [doc, settings, working]);
+
+  function askPaste(source: string, doc: string) {
+    answer.current?.(null);
+    setKind('pasteMismatch');
+    setQuestion({ file: doc, embedded: source, space: 'rgb' });
+    setChoice('convert');
+    dialog.current?.showModal();
+    return new Promise<'convert' | 'keep' | null>(r => { answer.current = a => r(a === 'convert' || a === 'keep' ? a : null); });
+  }
+  useEffect(() => setPasteProfileQuestion(askPaste), []);
 
   function endAssignPreview() {
     if (!assignOn.current) return;
@@ -129,7 +143,7 @@ export function ColorDialog({ ref, doc, show, setError }: {
   }
 
   function ok() {
-    if (kind === 'mismatch' || kind === 'missing') return close(choice as OpenAction);
+    if (kind === 'mismatch' || kind === 'missing' || kind === 'pasteMismatch') return close(choice as OpenAction);
     hdrBefore.current = null;
     endAssignPreview();
     dialog.current?.close();
@@ -216,6 +230,7 @@ export function ColorDialog({ ref, doc, show, setError }: {
               {policy(t`RGB`, draft.rgbPolicy, p => setDraft({ ...draft, rgbPolicy: p }), t`RGB`)}
               {policy(t`Gray`, draft.grayPolicy, p => setDraft({ ...draft, grayPolicy: p }), t`Gray`)}
               <label className="check"><input type="checkbox" checked={draft.askWhenOpening} onChange={e => setDraft({ ...draft, askWhenOpening: e.currentTarget.checked })} /> <Trans>Profile Mismatches: Ask When Opening</Trans></label>
+              <label className="check"><input type="checkbox" checked={draft.askWhenPasting} onChange={e => setDraft({ ...draft, askWhenPasting: e.currentTarget.checked })} /> <Trans>Profile Mismatches: Ask When Pasting</Trans></label>
               <label className="check"><input type="checkbox" checked={draft.askWhenMissing} onChange={e => setDraft({ ...draft, askWhenMissing: e.currentTarget.checked })} /> <Trans>Missing Profiles: Ask When Opening</Trans></label>
             </fieldset>
             <fieldset><legend><Trans>Conversion Options</Trans></legend>
@@ -226,6 +241,11 @@ export function ColorDialog({ ref, doc, show, setError }: {
                 <label className="check"><input type="checkbox" checked={draft.desaturateOn} onChange={e => setDraft({ ...draft, desaturateOn: e.currentTarget.checked })} /> <Trans>Desaturate Monitor Colors By:</Trans></label>
                 <NumberInput aria-label={t`Desaturate by`} min={1} max={100} disabled={!draft.desaturateOn} value={draft.desaturateBy}
                   onValue={n => { const v = Math.round(n); if (v >= 1 && v <= 100) setDraft({ ...draft, desaturateBy: v }); }} /> %
+              </div>
+              <div className="row">
+                <label className="check"><input type="checkbox" checked={draft.blendGammaOn} onChange={e => setDraft({ ...draft, blendGammaOn: e.currentTarget.checked })} /> <Trans>Blend RGB Colors Using Gamma:</Trans></label>
+                <NumberInput aria-label={t`Blend gamma`} min={1} max={2.2} step={0.01} disabled={!draft.blendGammaOn} value={draft.blendGamma}
+                  onValue={n => { const v = Math.round(n * 100) / 100; if (v >= 1 && v <= 2.2) setDraft({ ...draft, blendGamma: v }); }} />
               </div>
             </fieldset>
             <p className="hint">{i18n._(COLOR_PRESETS.find(p => p.name === preset)?.description ?? msg`Custom settings.`)}</p>
@@ -295,6 +315,12 @@ export function ColorDialog({ ref, doc, show, setError }: {
             {radio('keep', t`Use the embedded profile (instead of the working space)`)}
             {radio('convert', t`Convert document's colors to the working space`)}
             {radio('discard', t`Discard the embedded profile (don't color manage)`)}
+          </>}
+          {kind === 'pasteMismatch' && <>
+            <p><Trans>The data you are pasting has an embedded color profile that does not match the destination document.</Trans></p>
+            <p><Trans>Source: {askEmbedded}<br />Destination: {askFile}</Trans></p>
+            {radio('convert', t`Convert (preserve color appearance)`)}
+            {radio('keep', t`Don't convert (preserve color numbers)`)}
           </>}
           {kind === 'missing' && <>
             <p><Trans>The {askDocKind} document “{askFile}” does not have an embedded color profile.</Trans></p>

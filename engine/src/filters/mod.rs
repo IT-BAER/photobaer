@@ -13,6 +13,7 @@ mod blur;
 mod blur_gallery;
 mod distort;
 mod gallery;
+mod lens;
 mod noise;
 mod other;
 mod pixelate;
@@ -70,6 +71,12 @@ pub enum PKind {
     Quads,
     /// Vanishing Point planes and dabs (`vanishing::State`).
     Stamps,
+    /// Face-Aware Liquify's faces and sliders (`liquify::check_face`).
+    Faces,
+    /// A Lens Correction profile (`lens::check_profile`).
+    Lens,
+    /// 0..64 Adaptive Wide Angle constraints (`lens::check_constraints`).
+    Constraints,
 }
 
 #[derive(Clone, Copy)]
@@ -92,6 +99,10 @@ pub enum Def {
     Stack,
     /// No default: the param must be given.
     Required,
+    /// Optional: a missing param stays missing.
+    Absent,
+    /// No lens profile.
+    Profile,
 }
 
 pub struct Param {
@@ -219,6 +230,7 @@ impl Filter {
         for p in spec.params {
             let v = match self.params.get(p.key) {
                 None if matches!(p.default, Def::Required) => return Err(format!("{}: {} is required", spec.label, p.key)),
+                None if matches!(p.default, Def::Absent) => continue,
                 None => default_value(p),
                 Some(v) => check(spec, p, v)?,
             };
@@ -333,7 +345,8 @@ fn default_value(p: &Param) -> Value {
         Def::Pins(pins) => Value::Array(pins.iter().map(|&(x, y, blur)| json!({ "x": x, "y": y, "blur": blur })).collect()),
         Def::Paths(paths) => Value::Array(paths.iter().map(|pts| points_json(pts)).collect()),
         Def::Stack => json!([]),
-        Def::Required => Value::Null,
+        Def::Required | Def::Absent => Value::Null,
+        Def::Profile => lens::default_profile(),
     }
 }
 
@@ -424,6 +437,9 @@ fn check(spec: &Spec, p: &Param, v: &Value) -> Result<Value, String> {
         PKind::Rig => crate::puppet::check(v),
         PKind::Quads => crate::pwarp::check(v),
         PKind::Stamps => crate::vanishing::check(v),
+        PKind::Faces => crate::liquify::check_face(v),
+        PKind::Lens => lens::check_profile(v).map_err(|e| bad(e.trim_start_matches("must be "))),
+        PKind::Constraints => lens::check_constraints(v).map_err(|e| bad(e.trim_start_matches("must be "))),
     }
 }
 
@@ -508,6 +524,9 @@ pub fn schema_json() -> String {
                         PKind::Rig => ("rig", None),
                         PKind::Quads => ("quads", None),
                         PKind::Stamps => ("stamps", None),
+                        PKind::Faces => ("faces", None),
+                        PKind::Lens => ("lens", None),
+                        PKind::Constraints => ("constraints", None),
                     };
                     let mut o = json!({ "key": p.key, "label": p.label, "kind": kind, "min": p.min, "max": p.max, "step": p.step,
                         "unit": p.unit, "default": default_value(p) });

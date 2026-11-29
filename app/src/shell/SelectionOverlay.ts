@@ -331,7 +331,11 @@ export class SelectionOverlay {
         ctx.fillRect(sx - rPx, sy - rPx, rPx * 2, rPx * 2);
       }
       if (cur.shape === 'square') ctx.rect(sx - rPx, sy - rPx, rPx * 2, rPx * 2);
-      else ctx.arc(sx, sy, rPx, 0, Math.PI * 2);
+      else {
+        // Pixel Aspect Ratio Correction shows a round tip as an ellipse along the document's x axis.
+        const [ex, ey] = docToScreen(view, cur.x + 1, cur.y, cssW, cssH);
+        ctx.ellipse(sx, sy, rPx * (view.par ?? 1), rPx, Math.atan2(ey - sy, ex - sx), 0, Math.PI * 2);
+      }
       if (cur.center || cur.mark) { ctx.moveTo(sx - 4, sy); ctx.lineTo(sx + 4, sy); }
       if (cur.center || cur.mark === '+') { ctx.moveTo(sx, sy - 4); ctx.lineTo(sx, sy + 4); }
     }

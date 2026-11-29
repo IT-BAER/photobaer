@@ -360,21 +360,37 @@ function displayColor(v: DataView, o: number): Rgb | null {
 /** The layer count of a PSD, from its layer info or its Lr16/Lr32 block; negative when the first
  * extra composite channel is the merged transparency. */
 export function psdLayerCount(b: Uint8Array): number {
+  const at = layerInfoAt(b);
+  return at === null ? 0 : view(b).getInt16(at);
+}
+
+// The offset of the layer count in the layer info or its Lr16/Lr32 block, or null without one.
+function layerInfoAt(b: Uint8Array): number | null {
   const { v, psb, lmData, image } = sections(b);
   const L = psb ? 8 : 4;
   // An empty layer and mask section has no layer info length either.
-  if (image - lmData < L) return 0;
-  if (readLen(v, lmData, psb)) return v.getInt16(lmData + L);
+  if (image - lmData < L) return null;
+  if (readLen(v, lmData, psb)) return lmData + L;
   let p = lmData + L;
   p += 4 + v.getUint32(p);
   while (p + 12 <= image) {
     const key = String.fromCharCode(...b.subarray(p + 4, p + 8));
     const big = psb && ['Lr16', 'Lr32', 'LMsk', 'Layr', 'Mt16', 'Mt32', 'Mtrn', 'Alph', 'FMsk', 'lnk2', 'FEid', 'FXid', 'PxSD'].includes(key);
     const n = readLen(v, p + 8, big), d = p + 8 + (big ? 8 : 4);
-    if (key === 'Lr16' || key === 'Lr32') return v.getInt16(d);
+    if (key === 'Lr16' || key === 'Lr32') return d;
     p = d + n + (n & 1);
   }
-  return 0;
+  return null;
+}
+
+/** Whether the bottom layer record has color channels and no transparency (-1) channel: Photoshop opens
+ * that layer as the Background, whatever its name. */
+export function psdBottomIsBackground(b: Uint8Array): boolean {
+  const at = layerInfoAt(b);
+  if (at === null || !view(b).getInt16(at)) return false;
+  const v = view(b), L = v.getUint16(4) === 2 ? 8 : 4, n = v.getUint16(at + 2 + 16);
+  const ids = Array.from({ length: n }, (_, i) => v.getInt16(at + 2 + 18 + i * (2 + L)));
+  return ids.some(id => id >= 0) && ids.every(id => id >= 0);
 }
 
 /** The alpha and spot channels of a Gray or RGB PSD's composite, with what the file says about them. */
@@ -403,23 +419,29 @@ export function readPsdChannels(b: Uint8Array): { channels: PsdChannel[]; depth:
   } else if (pas) {
     for (let p = pas[0]; p < pas[0] + pas[1];) { const n = b[p]; names.push(new TextDecoder('latin1').decode(b.subarray(p + 1, p + 1 + n))); p += 1 + n; }
   }
-  const info: { kind: 0 | 1 | 2; color: Rgb; opacity: number }[] = [];
+  const info: { kind: 0 | 1 | 2; color: Rgb | null; opacity: number }[] = [];
   const di = res.get(1077);
   if (di && v.getUint32(di[0]) === 1) {
     for (let o = di[0] + 4; o + 13 <= di[0] + di[1]; o += 13) {
       const kind = b[o + 12] as 0 | 1 | 2;
-      const color = displayColor(v, o);
-      if (!color) warnings.push('spot and alpha channel colors from color books were imported as black');
-      info.push({ kind: kind <= 2 ? kind : 1, color: color ?? [0, 0, 0], opacity: Math.min(100, v.getUint16(o + 10)) });
+      info.push({ kind: kind <= 2 ? kind : 1, color: displayColor(v, o), opacity: Math.min(100, v.getUint16(o + 10)) });
     }
+  }
+  // Color book colors carry only the book code; Photoshop stores their Lab (or other) alternates by channel id in 1067.
+  const alt = new Map<number, Rgb | null>(), ai = res.get(1067);
+  if (ai && ai[1] >= 4 && v.getUint16(ai[0]) === 1) {
+    for (let k = 0; k < v.getUint16(ai[0] + 2) && 4 + k * 14 + 14 <= ai[1]; k++) alt.set(v.getUint32(ai[0] + 4 + k * 14), structColor(v, ai[0] + 8 + k * 14));
   }
   if (compositeFit(b) !== 'ok') return { ...none, warnings: ['the composite image data is incomplete: alpha and spot channels were not imported'] };
   const planes = compositePlanes(b, image, total, width, height, depth, psb);
   if (!planes) return { ...none, warnings: ['alpha and spot channels with an unknown compression were not imported'] };
   const tail = <T,>(list: T[], i: number) => list[list.length - extras + i];
-  const channels = planes.slice(total - extras).map((plane, i) => ({
-    name: tail(names, i) ?? `Alpha ${i + 1}`, ...(tail(info, i) ?? { kind: 1 as const, color: [255, 0, 0] as Rgb, opacity: 50 }), plane,
-  }));
+  const channels = planes.slice(total - extras).map((plane, i) => {
+    const inf = tail(info, i) ?? { kind: 1 as const, color: [255, 0, 0] as Rgb, opacity: 50 };
+    const color = inf.color ?? alt.get(colors + i) ?? alt.get(total - extras + i) ?? null;
+    if (!color) warnings.push('spot and alpha channel colors from color books were imported as black');
+    return { name: tail(names, i) ?? `Alpha ${i + 1}`, ...inf, color: color ?? [0, 0, 0] as Rgb, plane };
+  });
   return { channels, depth, width, height, warnings: [...new Set(warnings)] };
 }
 

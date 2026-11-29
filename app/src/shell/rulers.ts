@@ -113,7 +113,7 @@ export class Rulers {
     if (this.#showRulers) {
       const originX = docToScreen(flat, 0, 0, cssW, cssH)[0];
       const originY = docToScreen(flat, 0, 0, cssW, cssH)[1];
-      const xPerUnit = (view.flip ? -1 : 1) * view.zoom * unitToPx(1, this.#unit, this.#resolution, docW);
+      const xPerUnit = (view.flip ? -1 : 1) * view.zoom * (view.par ?? 1) * unitToPx(1, this.#unit, this.#resolution, docW);
       const yPerUnit = view.zoom * unitToPx(1, this.#unit, this.#resolution, docH);
       this.#drawAxis(this.#top, ticksFor(xPerUnit, originX, cssW), cssW, RULER_THICKNESS, dpr, false, this.#pointer?.[0] === undefined ? null : originX + this.#pointer![0] * xPerUnit);
       this.#drawAxis(this.#left, ticksFor(yPerUnit, originY, cssH), cssH, RULER_THICKNESS, dpr, true, this.#pointer?.[1] === undefined ? null : originY + this.#pointer![1] * yPerUnit);

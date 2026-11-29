@@ -6,6 +6,8 @@ export interface ChannelView {
   ink?: number | null;
   // The saved channels edits paint (picked in the panel, Shift+click for several); eye toggles keep them.
   alphaTargets?: number[];
+  // The color channels on in `rgb` are targeted together with `alphaTargets` (Shift+click across both).
+  withColor?: boolean;
   // The layer whose mask shows like a saved channel.
   mask?: number;
 }
@@ -64,22 +66,28 @@ export function inkThumb(rgba: Uint8Array, mode: 'cmyk' | 'lab', ch: number, sep
 
 // What edits change: the color channels of a partial R/G/B view, and the picked saved channels
 // unless Quick Mask is on (edits then go into the quick mask).
-export function editChannels(v: ChannelView, quickMask = false): { rgb: [boolean, boolean, boolean]; alpha: number[] } {
+export function editChannels(v: ChannelView, quickMask = false): { rgb: [boolean, boolean, boolean]; alpha: number[]; withColor?: boolean } {
   const partial = v.ink == null && v.rgb.some(Boolean) && !v.rgb.every(Boolean);
-  return { rgb: partial ? v.rgb : [true, true, true], alpha: quickMask ? [] : v.alphaTargets ?? [] };
+  const alpha = quickMask ? [] : v.alphaTargets ?? [];
+  return { rgb: partial ? v.rgb : [true, true, true], alpha, ...(v.withColor && alpha.length ? { withColor: true } : {}) };
 }
 
 // A click on color channel `color` or saved channel `alpha`: it alone becomes the target; with Shift
-// it joins or leaves the targeted channels of its kind (the last one stays).
+// it joins or leaves the targeted channels (the last one of its kind stays), color and saved channels together.
 export function pickChannel(v: ChannelView, ch: { color: number } | { alpha: number }, shift: boolean): ChannelView {
   if ('color' in ch) {
     const only = [0, 1, 2].map(j => j === ch.color) as ChannelView['rgb'];
+    if (shift && v.alphaTargets?.length && v.ink == null) {
+      const rgb = v.withColor ? v.rgb.map((on, j) => (j === ch.color ? !on : on)) as ChannelView['rgb'] : only;
+      return { ...v, rgb: rgb.some(Boolean) ? rgb : v.rgb, withColor: true };
+    }
     const cur = v.ink == null && !v.alphaTargets?.length && !v.rgb.every(Boolean) ? v.rgb : null;
     if (!shift || !cur) return { rgb: only, alpha: [], alphaTargets: [] };
     const rgb = cur.map((on, j) => (j === ch.color ? !on : on)) as ChannelView['rgb'];
     return { ...v, rgb: rgb.some(Boolean) ? rgb : cur, alphaTargets: [] };
   }
   const cur = v.alphaTargets ?? [];
+  if (shift && !cur.length && v.ink == null && v.rgb.some(Boolean)) return { ...v, alpha: [...new Set([...v.alpha, ch.alpha])], alphaTargets: [ch.alpha], withColor: true };
   if (!shift || !cur.length) return { rgb: [false, false, false], alpha: [ch.alpha], alphaTargets: [ch.alpha] };
   const targets = cur.includes(ch.alpha) ? (cur.length > 1 ? cur.filter(a => a !== ch.alpha) : cur) : [...cur, ch.alpha];
   return { ...v, alpha: [...new Set([...v.alpha, ...targets])], alphaTargets: targets };
@@ -88,7 +96,7 @@ export function pickChannel(v: ChannelView, ch: { color: number } | { alpha: num
 // The color tools paint with: its gray (0.3 R + 0.59 G + 0.11 B) while exactly one color channel is the
 // edit target, as Photoshop shows the swatches in gray then.
 export function paintColor(c: [number, number, number], t: ReturnType<typeof editChannels>): [number, number, number] {
-  if (t.alpha.length || t.rgb.filter(Boolean).length !== 1) return c;
+  if ((t.alpha.length && !t.withColor) || t.rgb.filter(Boolean).length !== 1) return c;
   const g = Math.round(0.3 * c[0] + 0.59 * c[1] + 0.11 * c[2]);
   return [g, g, g];
 }
@@ -96,7 +104,7 @@ export function paintColor(c: [number, number, number], t: ReturnType<typeof edi
 // The foreground and background swatches show: the gray painting uses while one color channel or saved
 // channels are the edit target (saved channels take the same gray of the color), else the color.
 export function swatchColor(c: [number, number, number], t: ReturnType<typeof editChannels>): [number, number, number] {
-  return t.alpha.length ? paintColor(c, { rgb: [true, false, false], alpha: [] }) : paintColor(c, t);
+  return t.alpha.length && !t.withColor ? paintColor(c, { rgb: [true, false, false], alpha: [] }) : paintColor(c, t);
 }
 
 // A spot channel value (white: no ink) as printed: the ink multiplies the image by (1 - solidity) of

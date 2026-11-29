@@ -1,10 +1,10 @@
 // PSD guides, grid, resolution and artboards (docs/M4.md sections 11 and 12).
 // Units: guide locations are px (ag-psd scales by 32); grid spacing is raw 1/32 px (576 = 18 px);
-// resolution is ppi (the PSD stores ppi whatever display unit is chosen).
+// resolution is ppi (the PSD stores ppi whatever display unit is chosen); pixel aspect is resource 1064.
 import type { Layer, Psd } from 'ag-psd';
 
 type Guide = { id: number; axis: 'x' | 'y'; pos: number };
-interface DocLayout { resolution: number; guides: Guide[]; grid?: { spacing_x: number; spacing_y: number } }
+interface DocLayout { resolution: number; guides: Guide[]; grid?: { spacing_x: number; spacing_y: number }; pixel_aspect?: number }
 
 export function layoutIn(psd: Psd): DocLayout {
   const r = psd.imageResources, gg = r?.gridAndGuidesInformation;
@@ -15,6 +15,8 @@ export function layoutIn(psd: Psd): DocLayout {
     guides: (gg?.guides ?? []).flatMap((g, i) => Number.isFinite(g.location) && Math.abs(g.location) <= 1e7
       ? [{ id: i + 1, axis: g.direction === 'vertical' ? 'x' as const : 'y' as const, pos: g.location }] : []),
   };
+  const par = r?.pixelAspectRatio?.aspect;
+  if (par && par >= 0.1 && par <= 10 && par !== 1) out.pixel_aspect = par;
   if (gg?.grid && gg.grid.horizontal > 0 && gg.grid.vertical > 0) out.grid = { spacing_x: gg.grid.horizontal / 32, spacing_y: gg.grid.vertical / 32 };
   return out;
 }
@@ -29,6 +31,7 @@ export function layoutOut(m: DocLayout & { grid: { spacing_x: number; spacing_y:
       grid: { horizontal: Math.round(m.grid.spacing_x * 32), vertical: Math.round(m.grid.spacing_y * 32) },
       guides: m.guides.map(g => ({ location: g.pos, direction: g.axis === 'x' ? 'vertical' : 'horizontal' })),
     },
+    pixelAspectRatio: { aspect: m.pixel_aspect ?? 1 },
   };
 }
 

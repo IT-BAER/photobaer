@@ -14,7 +14,7 @@ thread_local! {
 
 // ---------- compositing ----------
 
-struct TileCtx {
+struct TileCtx<'a> {
     level: u32,
     // Top-left of the tile in level-`level` pixels.
     ox: u32,
@@ -23,6 +23,8 @@ struct TileCtx {
     vh: usize,
     // A 32-bit document: Normal adjustments keep straight color above 1.
     hdr: bool,
+    // Blend RGB Colors Using Gamma: the stack holds colors in the blend gamma, tiles hold document numbers.
+    gamma: Option<&'a super::profile::BlendGamma>,
 }
 
 enum MaskSrc<'a> {
@@ -86,7 +88,7 @@ fn draw(
     let hdr = c.hdr && hdr_mode(mode);
     // An 8-bit tile with no mask, Blend If or dissolve (display tiles, effect planes): the same
     // arithmetic without the per-pixel source and mask dispatch.
-    if let (Src::Tile(Pixels::U8(px)), MaskSrc::Full, None, false) = (src, mask, blend_if, dissolve) {
+    if let (Src::Tile(Pixels::U8(px)), MaskSrc::Full, None, false, None) = (src, mask, blend_if, dissolve, c.gamma) {
         for y in 0..c.vh {
             let (row, d) = (&px[y * TILE * 4..(y * TILE + c.vw) * 4], &mut dst[y * TILE * 4..(y * TILE + c.vw) * 4]);
             for (s, d) in row.chunks_exact(4).zip(d.chunks_exact_mut(4)) {
@@ -108,7 +110,11 @@ fn draw(
             }
             let mut cov = a * scale * mask.at(p);
             if let Some(bi) = blend_if {
-                cov *= blend_if_weight(bi, [r, g, b], straight(dst, p));
+                let (s, d) = match c.gamma {
+                    None => ([r, g, b], straight(dst, p)),
+                    Some(t) => (if matches!(src, Src::Tile(_)) { [r, g, b] } else { t.from_blend([r, g, b]) }, t.from_blend(straight(dst, p))),
+                };
+                cov *= blend_if_weight(bi, s, d);
             }
             if cov <= 0.0 {
                 continue;
@@ -122,7 +128,11 @@ fn draw(
                     continue;
                 }
             }
-            over(&mut dst[p * 4..p * 4 + 4], cov, [r, g, b], plain, hdr, mode);
+            let rgb = match (c.gamma, src) {
+                (Some(t), Src::Tile(_)) => t.to_blend([r, g, b]),
+                _ => [r, g, b],
+            };
+            over(&mut dst[p * 4..p * 4 + 4], cov, rgb, plain, hdr, mode);
         }
     }
 }
@@ -194,12 +204,18 @@ fn adjust_step(dst: &mut [f32], s: &Step, data: &[f32], mask: &MaskSrc, clip: Op
             let (orig, r) = if c.hdr && hdr_mode(s.mode) {
                 let o = straight_hdr(dst, p);
                 (o, blend_hdr(s.mode, o, adjust::apply(s.opcode, data, o, dx, dy)))
+            } else if let Some(t) = c.gamma {
+                let o = straight(dst, p);
+                (o, blend_rgb(s.mode, o, t.to_blend(adjust::apply(s.opcode, data, t.from_blend(o), dx, dy))))
             } else {
                 let o = straight(dst, p);
                 (o, blend_rgb(s.mode, o, adjust::apply(s.opcode, data, o, dx, dy)))
             };
             let l: [f32; 3] = std::array::from_fn(|i| orig[i] + (r[i] - orig[i]) * k);
-            let w = blend_if.map_or(1.0, |b| blend_if_weight(b, l, orig));
+            let w = blend_if.map_or(1.0, |b| match c.gamma {
+                None => blend_if_weight(b, l, orig),
+                Some(t) => blend_if_weight(b, t.from_blend(l), t.from_blend(orig)),
+            });
             for i in 0..3 {
                 dst[o + i] = (orig[i] + (l[i] - orig[i]) * w) * a;
             }
@@ -419,6 +435,7 @@ pub(super) struct Program {
     vw: usize,
     vh: usize,
     hdr: bool,
+    gamma: Option<Arc<super::profile::BlendGamma>>,
     pub(super) steps: Vec<Step>,
     pub(super) payloads: Vec<(u64, Arc<Pixels>)>,
     // `Adjust` data blocks, referenced by the step's `src`.
@@ -552,8 +569,9 @@ impl Program {
             oy: u32at(12),
             vw: u32at(16) as usize,
             vh: u32at(20) as usize,
-            // Encoded programs exist only for 8-bit documents.
+            // Encoded programs exist only for 8-bit documents without a blend gamma.
             hdr: false,
+            gamma: None,
             steps,
             payloads,
             data,
@@ -632,6 +650,15 @@ impl TileCache {
 // A length on a 2^-20 grid for cache keys: values that differ only by float rounding key the same.
 fn quantized(v: f64) -> u64 {
     (v * 1_048_576.0).round() as i64 as u64
+}
+
+// `h` mixed with one f32 RGBA pixel's bits, or with 0 for a pixel that never shows.
+fn hash_f32(h: u64, c: &[f32], hidden: bool) -> u64 {
+    if hidden {
+        return mix(h, 0);
+    }
+    let (lo, hi) = ((c[0].to_bits() as u64) << 32 | c[1].to_bits() as u64, (c[2].to_bits() as u64) << 32 | c[3].to_bits() as u64);
+    mix(mix(h, lo), hi)
 }
 
 // A 64-bit mixer for content keys (splitmix64 finalizer).
@@ -918,7 +945,8 @@ impl Document {
     pub(super) fn sampler<'a>(&'a self, c: &'a FillContent, bx: [f64; 4]) -> Box<dyn Fn(f64, f64) -> [f32; 4] + 'a> {
         match c {
             FillContent::Solid(s) => {
-                let rgba = [s.color[0], s.color[1], s.color[2], 255].map(|v| v as f32 / 255.0);
+                let c = crate::doc::glyphs::paint_rgb(s.color, s.intensity, self.depth == 32);
+                let rgba = [c[0], c[1], c[2], 1.0];
                 Box::new(move |_, _| rgba)
             }
             FillContent::Gradient(g) => Box::new(g.sampler(bx, self.depth == 32)),
@@ -1148,7 +1176,7 @@ impl Document {
                     let mut p = self.blank_program(level, i as u32, j as u32);
                     f(&mut p);
                     let known: Vec<u64> = p.payloads.iter().map(|x| x.0).chain(p.data.iter().map(|x| x.0)).collect();
-                    (mix_bytes(0x5B, &p.encode(&known)), Part::Prog(p))
+                    (mix(mix_bytes(0x5B, &p.encode(&known)), p.gamma.as_ref().map_or(0, |g| g.key)), Part::Prog(p))
                 };
                 let part = match &node.kind {
                     Kind::Group(children) if in_doc(i, j) => Some(sub(&|p| self.emit_list(children, p))),
@@ -1333,7 +1361,7 @@ impl Document {
         let legacy = FX_LEGACY.with(|c| c.get());
         #[cfg(not(test))]
         let legacy = false;
-        let layer_space = !random && !legacy && Document::fx_layer_space(node, &style);
+        let layer_space = !random && !legacy && !group_knock && Document::fx_layer_space(node, &style);
         FxSetup { style, mode, pad, group_knock, key, random, layer_space }
     }
 
@@ -1375,7 +1403,7 @@ impl Document {
             let bounds = (content, self.style_bounds(node, &fx.style));
             let count = Document::behind_planes(&fx.style).len() + 1;
             // The grid anchor now and after the move; the windows the tiles over the view read there.
-            let [ax, ay] = node.fx_anchor.map(|v| (v as i64).div_euclid(s));
+            let [ax, ay] = Document::fx_anchor(node).map(|v| (v as i64).div_euclid(s));
             let [mx, my] = [ax + dx / s, ay + dy / s];
             let reads = |m: i64, tiles: &std::ops::Range<i64>| {
                 tiles.clone().flat_map(move |i| (i * t - m).div_euclid(t)..=(i * t - m + t - 1).div_euclid(t)).collect::<Vec<_>>()
@@ -1462,9 +1490,11 @@ impl Document {
     }
 
     // Whether a style's planes depend on the layer's pixels and bounds alone, not on where it sits
-    // (a shape's own fill may read the position, but the window key hashes the pixels it renders):
-    // noise and jitter (checked by the caller), a vector mask, gradients laid out on the document and
-    // unlinked patterns read the position. Inner shadows read it only past the canvas (`fx_window`).
+    // (a shape's own fill, a group's children may read the position, but the window key hashes the
+    // pixels they draw): noise and jitter (checked by the caller), gradients laid out on the document
+    // and unlinked patterns read the position; a vector mask's raster rounds by its window origin.
+    // Inner shadows read it only past the canvas (`fx_window`). A fill without a mask covers the
+    // canvas wherever it sits.
     fn fx_layer_space(node: &Node, style: &Style) -> bool {
         let on = |present: bool, enabled: bool| present && enabled;
         let positioned = |f: &FillContent| match f {
@@ -1473,8 +1503,12 @@ impl Document {
             FillContent::Solid(_) => false,
         };
         let bevel = style.bevel.as_ref().is_some_and(|b| on(b.present, b.enabled));
-        matches!(node.kind, Kind::Pixel(_) | Kind::Smart(_) | Kind::Text(_) | Kind::Shape(_))
-            && !node.vector_mask.as_ref().is_some_and(|m| m.enabled)
+        let kind = match node.kind {
+            Kind::Pixel(_) | Kind::Smart(_) | Kind::Text(_) | Kind::Shape(_) | Kind::Group(_) => true,
+            Kind::Fill(_) => node.mask.as_ref().is_some_and(|m| m.enabled),
+            Kind::Adjustment(_) => false,
+        };
+        kind && !node.vector_mask.as_ref().is_some_and(|m| m.enabled)
             && !style.gradient_overlays.iter().any(|o| on(o.present, o.enabled) && !o.gradient.align_with_layer)
             && !style.pattern_overlays.iter().any(|o| on(o.present, o.enabled) && !o.pattern.linked)
             && !style.strokes.iter().any(|s| on(s.present, s.enabled) && positioned(&s.fill))
@@ -1498,7 +1532,7 @@ impl Document {
         ty: u32,
     ) -> Option<(Vec<u64>, Vec<Arc<Pixels>>)> {
         let t = TILE as i64;
-        let [ax, ay] = node.fx_anchor.map(|v| (v as i64).div_euclid(1 << level));
+        let [ax, ay] = Document::fx_anchor(node).map(|v| (v as i64).div_euclid(1 << level));
         let (rx, ry) = (tx as i64 * t - ax, ty as i64 * t - ay);
         let mut ckey = mix(mix(key, rx.rem_euclid(t) as u64), ry.rem_euclid(t) as u64);
         // Content bounds and the bounds the style reads, once per document tile, not per window.
@@ -1526,10 +1560,29 @@ impl Document {
     // shape's path grown by its stroke's miter or cap reach and 1 document px of anti-aliasing (the
     // miss test floors and ceils at every level). The reach stays finite for a miter limit near f64::MAX.
     fn fx_content_bounds(&self, node: &Node) -> Option<[f64; 4]> {
+        if matches!(node.kind, Kind::Group(_) | Kind::Fill(_)) {
+            return Some([0.0, 0.0, self.width as f64, self.height as f64]); // drawn on document tiles only
+        }
         let Kind::Shape(s) = &node.kind else { return Some(self.tight_bounds(content_tiles(node)?).0) };
         let reach = |k: &crate::path::ShapeStroke| (k.width * k.miter_limit.max(2.0)).min(1e9);
         let g = s.stroke.as_ref().filter(|k| k.enabled).map_or(0.0, reach) + 1.0;
         Some(geom::bounds(&s.path).map_or([0.0; 4], |[l, t, r, b]| [l - g, t - g, r - l + 2.0 * g, b - t + 2.0 * g]))
+    }
+
+    // The layer-space grid anchor. The Move tool moves a group's pixel, smart, shape and text layers,
+    // so a group's grid follows the first of them. Any anchor gives the same pixels.
+    fn fx_anchor(node: &Node) -> [i32; 2] {
+        fn first(nodes: &[Node]) -> Option<[i32; 2]> {
+            nodes.iter().find_map(|n| match &n.kind {
+                Kind::Group(c) => first(c),
+                Kind::Pixel(_) | Kind::Smart(_) | Kind::Shape(_) | Kind::Text(_) => Some(n.fx_anchor),
+                Kind::Fill(_) | Kind::Adjustment(_) => None,
+            })
+        }
+        match &node.kind {
+            Kind::Group(c) => first(c).unwrap_or(node.fx_anchor),
+            _ => node.fx_anchor,
+        }
     }
 
     // One layer-space window: the planes of the 256 px tile at (x, y) level px, cached under the
@@ -1641,10 +1694,13 @@ impl Document {
     }
 
     // A hash of a region's content and mask values in window order, so the same pixels hash the
-    // same wherever the window sits and however its tiles are cut. Content tiles only.
+    // same wherever the window sits and however its tiles are cut. A sub-program hashes by what it
+    // draws (premultiplied): the tile ids it holds change with every move.
     fn region_hash(r: &Region) -> u64 {
         let t = TILE as i64;
         let n = r.n as i64;
+        let runs: Vec<Option<Vec<f32>>> =
+            r.parts.iter().map(|p| if let Part::Prog(p) = &p.2 { Some(Document::run_program(p)) } else { None }).collect();
         let (mut h, mut hm) = (mix(0x57E1_ED00_0000_0003, r.n as u64), mix(0x57E1_ED00_0000_0004, r.n as u64));
         for gy in r.y0..r.y0 + n {
             let j = gy.div_euclid(t);
@@ -1654,27 +1710,32 @@ impl Document {
                 let i = gx.div_euclid(t);
                 let end = ((i + 1) * t).min(r.x0 + n);
                 let (a, b) = (row + (gx - i * t) as usize, row + (end - i * t) as usize);
-                let px = r.parts.iter().find(|p| p.0 == i && p.1 == j).map(|p| match &p.2 {
-                    Part::Px(px) => px.as_ref(),
-                    Part::Prog(_) => unreachable!("layer-space effects read content tiles only"),
-                });
-                // Color under alpha 0 never shows and a move drops tiles holding only that, so it hashes as 0.
-                match px {
-                    Some(Pixels::U8(d)) => d[a * 4..b * 4].chunks_exact(4).for_each(|c| {
-                        h = mix(h, if c[3] == 0 { 0 } else { u32::from_le_bytes([c[0], c[1], c[2], c[3]]) as u64 })
-                    }),
-                    Some(Pixels::U16(d)) => d[a * 4..b * 4].chunks_exact(4).for_each(|c| {
-                        h = mix(h, if c[3] == 0 { 0 } else { c.iter().fold(0, |w, &v| w << 16 | v as u64) })
-                    }),
-                    Some(Pixels::F32(d)) => d[a * 4..b * 4].chunks_exact(4).for_each(|c| {
-                        let (lo, hi) = ((c[0].to_bits() as u64) << 32 | c[1].to_bits() as u64, (c[2].to_bits() as u64) << 32 | c[3].to_bits() as u64);
-                        h = if c[3] == 0.0 { mix(h, 0) } else { mix(mix(h, lo), hi) };
-                    }),
+                let part = r.parts.iter().zip(&runs).find(|(p, _)| p.0 == i && p.1 == j);
+                let mask = r.mask_default.map(|def| (def, r.masks.iter().find(|m| m.0 == i && m.1 == j).map(|m| m.2.as_ref())));
+                let mval = |s: usize| mask.map(|(def, m)| m.map_or(def, |m| m.mask_f32(s)));
+                // Color under alpha 0 or a 0 mask never shows and a move drops tiles holding only that, so it hashes as 0.
+                let hidden = |s: usize| mval(s) == Some(0.0);
+                match part.map(|(p, run)| (&p.2, run)) {
+                    Some((Part::Px(px), _)) => match px.as_ref() {
+                        Pixels::U8(d) => (a..b).for_each(|s| {
+                            let c = &d[s * 4..s * 4 + 4];
+                            h = mix(h, if c[3] == 0 || hidden(s) { 0 } else { u32::from_le_bytes([c[0], c[1], c[2], c[3]]) as u64 })
+                        }),
+                        Pixels::U16(d) => (a..b).for_each(|s| {
+                            let c = &d[s * 4..s * 4 + 4];
+                            h = mix(h, if c[3] == 0 || hidden(s) { 0 } else { c.iter().fold(0, |w, &v| w << 16 | v as u64) })
+                        }),
+                        Pixels::F32(d) => (a..b).for_each(|s| h = hash_f32(h, &d[s * 4..s * 4 + 4], d[s * 4 + 3] == 0.0 || hidden(s))),
+                        _ => (a..b).for_each(|_| h = mix(h, 0)),
+                    },
+                    // `Src::Buf` reads color as premultiplied / alpha, and nothing where alpha <= 0.
+                    Some((Part::Prog(_), Some(run))) => {
+                        (a..b).for_each(|s| h = hash_f32(h, &run[s * 4..s * 4 + 4], !(run[s * 4 + 3] > 0.0) || hidden(s)))
+                    }
                     _ => (a..b).for_each(|_| h = mix(h, 0)),
                 }
-                if let Some(def) = r.mask_default {
-                    let m = r.masks.iter().find(|m| m.0 == i && m.1 == j);
-                    (a..b).for_each(|s| hm = mix(hm, m.map_or(def, |m| m.2.mask_f32(s)).to_bits() as u64));
+                if mask.is_some() {
+                    (a..b).for_each(|s| hm = mix(hm, mval(s).expect("a mask applies").to_bits() as u64));
                 }
                 gx = end;
             }
@@ -1722,6 +1783,7 @@ impl Document {
             vw,
             vh,
             hdr: self.depth == 32,
+            gamma: self.blend_gamma(),
             steps: Vec::new(),
             payloads: Vec::new(),
             data: Vec::new(),
@@ -1732,7 +1794,7 @@ impl Document {
     pub(super) fn run_program(prog: &Program) -> Vec<f32> {
         let tiles: HashMap<u64, &Pixels> = prog.payloads.iter().map(|(k, p)| (*k, p.as_ref())).collect();
         let data: HashMap<u64, &[f32]> = prog.data.iter().map(|(k, d)| (*k, d.as_slice())).collect();
-        let c = TileCtx { level: prog.level, ox: prog.ox, oy: prog.oy, vw: prog.vw, vh: prog.vh, hdr: prog.hdr };
+        let c = TileCtx { level: prog.level, ox: prog.ox, oy: prog.oy, vw: prog.vw, vh: prog.vh, hdr: prog.hdr, gamma: prog.gamma.as_deref() };
         let mut stack: Vec<Vec<f32>> = vec![vec![0f32; TILE_PIXELS * 4]];
         let mut shapes: Vec<Vec<f32>> = Vec::new();
         for s in &prog.steps {
@@ -1853,7 +1915,14 @@ impl Document {
                 }
             }
         }
-        stack.pop().expect("the program leaves exactly the destination")
+        let mut out = stack.pop().expect("the program leaves exactly the destination");
+        if let Some(t) = c.gamma {
+            for px in out.chunks_exact_mut(4).filter(|px| px[3] > 0.0) {
+                let v = t.from_blend([0, 1, 2].map(|i| (px[i] / px[3]).clamp(0.0, 1.0)));
+                (0..3).for_each(|i| px[i] = v[i] * px[3]);
+            }
+        }
+        out
     }
 
     // ---------- compositing ----------
@@ -1883,6 +1952,9 @@ impl Document {
         }
         if self.display_profile().is_some() {
             return Err("documents with a non-sRGB profile display as CPU tiles".into());
+        }
+        if self.blend_gamma().is_some() {
+            return Err("documents blending RGB colors using gamma display as CPU tiles".into());
         }
         Ok(self.program(level, tx, ty)?.encode(known))
     }

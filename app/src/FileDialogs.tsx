@@ -5,15 +5,17 @@ import { Trans } from '@lingui/react/macro';
 import { client } from './client.ts';
 import { errorLabel } from './i18n/errors.ts';
 import { formatNumber } from './i18n/numbers.ts';
+import { i18n } from './i18n/index.ts';
+import { INTENTS } from './app/colorSettings.ts';
 import { applyTemplate, emptyInfo, rawXmpInfo, xmpPacket, type FileInfo, type TemplateMode } from './app/fileInfo.ts';
 import { cameraRows } from './app/cameraData.ts';
-import { PAPERS, printLayout, type PrintSettings } from './app/print.ts';
+import { PAPERS, printLayout, type PrintIntent, type PrintSettings } from './app/print.ts';
 import { NumberInput } from './shell/NumberInput.tsx';
 
 export interface FileInfoHandle { open(info: FileInfo | null): void }
 
 type InfoTab = 'basic' | 'camera' | 'origin' | 'iptc' | 'xmp';
-type Core = Exclude<keyof FileInfo, 'keywords' | 'extra' | 'camera'>;
+type Core = Exclude<keyof FileInfo, 'keywords' | 'extra' | 'camera' | 'rest'>;
 const CORE = new Set<string>(['title', 'author', 'description', 'copyright', 'copyright_url']);
 
 // The worker's warning text, translated by errorLabel.
@@ -239,7 +241,8 @@ export function FileInfoDialog({ ref, commit }: { ref: Ref<FileInfoHandle>; comm
   );
 }
 
-export interface PrintDoc { width: number; height: number; resolution: number }
+/** `artboards`: how many artboards the document has. */
+export interface PrintDoc { width: number; height: number; resolution: number; artboards: number }
 export interface PrintHandle { open(d: PrintDoc): void }
 
 // The image position follows a drag on the preview (offsets from the margins, in mm).
@@ -248,6 +251,7 @@ export function PrintDialog({ ref, settings, start }: { ref: Ref<PrintHandle>; s
   const [d, setD] = useState<PrintDoc | null>(null);
   const [s, setS] = useState(settings);
   const [src, setSrc] = useState('');
+  const [profiles, setProfiles] = useState<string[]>([]);
   const drag = useRef<{ id: number; x: number; y: number; left: number; top: number } | null>(null);
   useImperativeHandle(ref, () => ({ open(doc) { setD(doc); setS(settings); dialog.current?.showModal(); } }));
   useEffect(() => {
@@ -259,7 +263,11 @@ export function PrintDialog({ ref, settings, start }: { ref: Ref<PrintHandle>; s
       .then(r => { if (!dead) { url = URL.createObjectURL(r.blob); setSrc(url); } }, () => {});
     return () => { dead = true; if (url) URL.revokeObjectURL(url); };
   }, [d]);
+  useEffect(() => {
+    if (d) client.call('iccProfiles').then(list => setProfiles(list.filter(p => p.space === 'rgb').map(p => p.name)), () => {});
+  }, [d]);
   const set = (p: Partial<PrintSettings>) => setS(o => ({ ...o, ...p }));
+  const managed = s.color === 'photobaer';
   const num = (v: number, lo: number, hi: number) => Math.min(hi, Math.max(lo, Number.isFinite(v) ? v : lo));
   const l = d ? printLayout(d.width, d.height, d.resolution, s) : null;
   const close = () => { dialog.current?.close(); setD(null); };
@@ -321,12 +329,28 @@ export function PrintDialog({ ref, settings, start }: { ref: Ref<PrintHandle>; s
             <label className="radio"><input type="checkbox" checked={s.labels} onChange={e => set({ labels: e.currentTarget.checked })} /> <Trans context="print option">Label</Trans></label>
             {l && <p className="hint">{sizeText}</p>}
             {outside && <p className="hint" role="alert"><Trans>The image extends past the margins.</Trans></p>}
+            <fieldset>
+              <legend><Trans>Color Management</Trans></legend>
+              <label><Trans>Color Handling</Trans> <select value={s.color} onChange={e => set({ color: e.currentTarget.value as PrintSettings['color'] })}>
+                <option value="printer">{t`Printer Manages Colors`}</option><option value="photobaer">{t`photobaer Manages Colors`}</option>
+              </select></label>
+              <label><Trans>Printer Profile</Trans> <select value={s.profile} disabled={!managed} onChange={e => set({ profile: e.currentTarget.value })}>
+                <option value="">{t`Choose a profile`}</option>
+                {profiles.map(p => <option key={p} value={p}>{p}</option>)}
+              </select></label>
+              <label><Trans>Rendering Intent</Trans> <select value={s.intent} disabled={!managed} onChange={e => set({ intent: e.currentTarget.value as PrintIntent })}>
+                {INTENTS.map(([v, l]) => <option key={v} value={v}>{i18n._(l)}</option>)}
+              </select></label>
+              <label className="radio"><input type="checkbox" checked={s.bpc} disabled={!managed} onChange={e => set({ bpc: e.currentTarget.checked })} /> <Trans>Black Point Compensation</Trans></label>
+              {managed && <p className="hint"><Trans>Turn off color management in the printer settings of the browser's print dialog.</Trans></p>}
+            </fieldset>
+            {!!d?.artboards && <label className="radio"><input type="checkbox" checked={s.artboards} onChange={e => set({ artboards: e.currentTarget.checked })} /> <Trans>Print All Artboards (one page each)</Trans></label>}
             <p className="hint"><Trans>Printer, copies and "Save as PDF" are chosen in the browser's print dialog, which opens next.</Trans></p>
           </div>
         </div>
         <div className="actions">
           <button type="button" onClick={close}><Trans>Cancel</Trans></button>
-          <button type="submit" className="primary" disabled={!src}><Trans>Print</Trans></button>
+          <button type="submit" className="primary" disabled={!src || (managed && !s.profile)}><Trans>Print</Trans></button>
         </div>
       </form>
     </dialog>

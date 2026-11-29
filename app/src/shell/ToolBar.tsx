@@ -1,9 +1,9 @@
 import { useEffect, useRef, useState } from 'react';
-import { RotateCcw, ArrowLeftRight } from 'lucide-react';
+import { RotateCcw, ArrowLeftRight, Ellipsis } from 'lucide-react';
 import { t } from '@lingui/core/macro';
 import { Trans } from '@lingui/react/macro';
 import { i18n } from '../i18n/index.ts';
-import { SLOTS, TOOLS, cycleTool, type Slot } from './tools.ts';
+import { TOOLS, cycleTool, type Slot } from './tools.ts';
 import { rgbToHex, type Rgb } from './color.ts';
 import { loadOrder, moveItem, saveOrder } from '../app/panelOrder.ts';
 import { TOOL_ART } from './toolArt.ts';
@@ -25,9 +25,11 @@ interface Props {
   lastUsed: Record<string, string>; setLastUsed: (u: Record<string, string>) => void;
   fg: Rgb; bg: Rgb; openPicker: (which: 'fg' | 'bg') => void; swap: () => void; reset: () => void;
   quickMask: boolean; setQuickMask: (v: boolean) => void;
+  /** The toolbar groups and Extra Tools of the workspace's toolbar layout (Edit > Toolbar…). */
+  layout: Slot[]; extra: string[]; customize: () => void;
 }
 
-export function ToolBar({ active, setActive, lastUsed, setLastUsed, fg, bg, openPicker, swap, reset, quickMask, setQuickMask }: Props) {
+export function ToolBar({ active, setActive, lastUsed, setLastUsed, fg, bg, openPicker, swap, reset, quickMask, setQuickMask, layout, extra, customize }: Props) {
   const [flyout, setFlyoutState] = useState<{ id: string; top: number; left: number } | null>(null);
   // The flyout is fixed so the scrolling tool list does not clip it.
   const setFlyout = (id: string | null, el?: HTMLElement) => {
@@ -38,10 +40,13 @@ export function ToolBar({ active, setActive, lastUsed, setLastUsed, fg, bg, open
     if (ul && ul.getBoundingClientRect().bottom > innerHeight - 8) ul.style.top = `${Math.max(8, innerHeight - 8 - ul.offsetHeight)}px`;
   };
   const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
-  const [order, setOrder] = useState(() => loadOrder(ORDER_KEY, SLOTS.map(s => s.id)));
+  const ids = layout.map(s => s.id).join(' ');
+  const [order, setOrder] = useState(() => loadOrder(ORDER_KEY, layout.map(s => s.id)));
+  useEffect(() => setOrder(loadOrder(ORDER_KEY, ids ? ids.split(' ') : [])), [ids]);
   const [drop, setDrop] = useState<{ id: string; after: boolean } | null>(null);
   const move = (id: string, target: string, after: boolean) => setOrder(o => { const next = moveItem(o, id, target, after); saveOrder(ORDER_KEY, next); return next; });
-  const slots = order.map(id => SLOTS.find(s => s.id === id)!);
+  const slots = order.map(id => layout.find(s => s.id === id)).filter((s): s is Slot => !!s);
+  const extraSlot: Slot = { id: 'extra', key: '', tools: extra };
   // The menubar sits above the scrim, so a press there must close the flyout too.
   useEffect(() => {
     if (!flyout) return;
@@ -50,7 +55,7 @@ export function ToolBar({ active, setActive, lastUsed, setLastUsed, fg, bg, open
     return () => document.removeEventListener('pointerdown', close, true);
   }, [flyout]);
 
-  const currentOf = (slot: Slot) => (SLOTS.find(s => s.id === slot.id)!.tools.includes(active) ? active : lastUsed[slot.id]);
+  const currentOf = (slot: Slot) => (slot.tools.includes(active) ? active : slot.tools.includes(lastUsed[slot.id]) ? lastUsed[slot.id] : slot.tools[0]);
 
   function choose(slot: Slot, toolId: string) {
     setLastUsed({ ...lastUsed, [slot.id]: toolId });
@@ -146,6 +151,29 @@ export function ToolBar({ active, setActive, lastUsed, setLastUsed, fg, bg, open
             </div>
           );
         })}
+        <div className="tool-slot">
+          <button className="slot" data-slot="extra" aria-label={t`Edit Toolbar`} title={t`Edit Toolbar`}
+            onClick={e => setFlyout(flyout?.id === 'extra' ? null : 'extra', e.currentTarget)}
+            onContextMenu={e => { e.preventDefault(); setFlyout('extra', e.currentTarget); }}><Ellipsis size={18} /></button>
+          {flyout?.id === 'extra' && (
+            <>
+              <div className="scrim" onClick={() => setFlyout(null)} onContextMenu={e => { e.preventDefault(); setFlyout(null); }} />
+              <ul className="flyout" role="menu" ref={keepInView} style={{ top: flyout.top, left: flyout.left }}>
+                <li><button role="menuitem" onClick={() => { setFlyout(null); customize(); }}><span><Trans>Edit Toolbar…</Trans></span></button></li>
+                {extra.map(id => {
+                  const label = i18n._(TOOLS[id].label);
+                  return (
+                    <li key={id}>
+                      <button role="menuitem" aria-label={label} aria-pressed={active === id} onClick={() => choose(extraSlot, id)}>
+                        <ToolIcon id={id} size={16} /><span>{label}</span><kbd>{TOOLS[id].key.toUpperCase()}</kbd>
+                      </button>
+                    </li>
+                  );
+                })}
+              </ul>
+            </>
+          )}
+        </div>
       </div>
       <div className="toolbar-footer">
         <button aria-label={t`Foreground color`} title={t`Foreground color`} className="chip fg" style={{ background: rgbToHex(fg) }} onClick={() => openPicker('fg')} />

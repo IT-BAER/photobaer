@@ -9,7 +9,7 @@ export const WRITE_DELAY_MS = 250;
 export interface Meta { defaultsRevision: number; deletedIds: string[] }
 type Stored = BrushPreset & { seq: number };
 export interface BrushData { presets: Stored[]; tips: TipRecord[]; patterns: PatternRecord[]; meta: Meta }
-export interface Changes { putPresets: Stored[]; deletePresets: string[]; putTips: TipRecord[]; putPatterns: PatternRecord[]; meta: Meta }
+export interface Changes { putPresets: Stored[]; deletePresets: string[]; putTips: TipRecord[]; putPatterns: PatternRecord[]; deletePatterns?: string[]; meta: Meta }
 export interface BrushBackend { load(): Promise<BrushData>; save(c: Changes): Promise<void> }
 
 const emptyMeta = (): Meta => ({ defaultsRevision: BUILTIN_REVISION, deletedIds: [] });
@@ -26,6 +26,7 @@ export class MemoryStore implements BrushBackend {
     for (const id of c.deletePresets) this.#presets.delete(id);
     for (const p of structuredClone(c.putPresets)) this.#presets.set(p.id, p);
     for (const t of structuredClone(c.putTips)) this.#tips.set(t.id, t);
+    for (const id of c.deletePatterns ?? []) this.#patterns.delete(id);
     for (const p of structuredClone(c.putPatterns)) this.#patterns.set(p.id, p);
     this.#meta = structuredClone(c.meta);
   }
@@ -53,6 +54,7 @@ class IdbStore implements BrushBackend {
       for (const id of c.deletePresets) tx.objectStore('presets').delete(id);
       for (const p of c.putPresets) tx.objectStore('presets').put(p);
       for (const t of c.putTips) tx.objectStore('tips').put(t);
+      for (const id of c.deletePatterns ?? []) tx.objectStore('patterns').delete(id);
       for (const p of c.putPatterns) tx.objectStore('patterns').put(p);
       tx.objectStore('meta').put(c.meta, 'meta');
     });
@@ -97,7 +99,7 @@ export class BrushLibrary {
   #patterns = new Map<string, PatternRecord>();
   #deleted = new Set<string>();
   #seq = 0;
-  #dirty = { presets: new Set<string>(), removed: new Set<string>(), tips: new Set<string>(), patterns: new Set<string>(), meta: false };
+  #dirty = { presets: new Set<string>(), removed: new Set<string>(), tips: new Set<string>(), patterns: new Set<string>(), patternsRemoved: new Set<string>(), meta: false };
   #timer: ReturnType<typeof setTimeout> | null = null;
   #pending: Promise<void> = Promise.resolve();
   lastError: unknown = null;
@@ -164,6 +166,7 @@ export class BrushLibrary {
       const id = have ? unique(x => this.pattern(x) !== undefined, p.id) : p.id;
       this.#patterns.set(id, { ...p, id });
       this.#dirty.patterns.add(id);
+      this.#dirty.patternsRemoved.delete(id);
       patMap.set(p.id, id);
     }
     const warnings: string[] = [];
@@ -183,6 +186,36 @@ export class BrushLibrary {
     return { added, warnings };
   }
 
+  // Stored user presets follow `ids` (listed after any not named); built-ins keep their fixed place.
+  reorder(ids: string[]) {
+    for (const id of ids) {
+      const p = this.#stored.get(id);
+      if (!p || this.#builtinIds.has(id)) continue;
+      p.seq = this.#seq++;
+      this.#dirty.presets.add(id);
+    }
+    this.#schedule();
+  }
+
+  isBuiltin(id: string) { return this.#builtinIds.has(id); }
+  isBuiltinPattern(id: string) { return this.#builtinPatterns.has(id); }
+
+  // User patterns only; built-in patterns are generated and stay fixed.
+  renamePattern(id: string, name: string): boolean {
+    const p = this.#patterns.get(id);
+    if (!p) return false;
+    this.#patterns.set(id, { ...p, name });
+    this.#dirty.patterns.add(id);
+    this.#dirty.patternsRemoved.delete(id);
+    this.#schedule();
+    return true;
+  }
+
+  deletePatterns(ids: string[]) {
+    for (const id of ids) if (this.#patterns.delete(id)) { this.#dirty.patterns.delete(id); this.#dirty.patternsRemoved.add(id); }
+    this.#schedule();
+  }
+
   #schedule() {
     if (this.#timer !== null) clearTimeout(this.#timer);
     this.#timer = setTimeout(() => { this.#timer = null; void this.flush().catch(() => {}); }, WRITE_DELAY_MS);
@@ -195,12 +228,13 @@ export class BrushLibrary {
   flush(): Promise<void> {
     if (this.#timer !== null) { clearTimeout(this.#timer); this.#timer = null; }
     const d = this.#dirty;
-    this.#dirty = { presets: new Set(), removed: new Set(), tips: new Set(), patterns: new Set(), meta: false };
+    this.#dirty = { presets: new Set(), removed: new Set(), tips: new Set(), patterns: new Set(), patternsRemoved: new Set(), meta: false };
     const changes: Changes = {
       putPresets: [...d.presets].flatMap(id => this.#stored.get(id) ?? []),
       deletePresets: [...d.removed],
       putTips: [...d.tips].flatMap(id => this.#tips.get(id) ?? []),
       putPatterns: [...d.patterns].flatMap(id => this.#patterns.get(id) ?? []),
+      deletePatterns: [...d.patternsRemoved],
       meta: { defaultsRevision: BUILTIN_REVISION, deletedIds: [...this.#deleted] },
     };
     const run = this.#pending.catch(() => {}).then(() => this.#backend.save(changes)).then(
@@ -211,6 +245,7 @@ export class BrushLibrary {
         for (const id of d.removed) if (!this.#dirty.presets.has(id)) this.#dirty.removed.add(id);
         for (const id of d.tips) this.#dirty.tips.add(id);
         for (const id of d.patterns) this.#dirty.patterns.add(id);
+        for (const id of d.patternsRemoved) if (!this.#dirty.patterns.has(id)) this.#dirty.patternsRemoved.add(id);
         this.#dirty.meta ||= d.meta;
         throw e;
       },

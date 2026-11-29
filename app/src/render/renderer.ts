@@ -10,6 +10,7 @@ export interface Frame {
   count: number;
   matrix: number[]; // row-major 2x3, doc -> clip
   checker: number;  // checker cell size in device px
+  checkerColors: readonly number[]; // the two grid colors, 0..1 RGB each (Preferences > Transparency & Gamut)
   nearest: boolean;
 }
 

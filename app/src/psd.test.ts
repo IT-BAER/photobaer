@@ -5,6 +5,7 @@ import { writePsd, readPsd, type Layer, type Psd, type PixelData } from 'ag-psd'
 import { initSync, Engine } from './engine-pkg/photobaer_engine.js';
 import { importPsd, exportPsd, filterIn } from './psd.ts';
 import { tileIds } from './project.ts';
+import { psdBottomIsBackground } from './psd/depth.ts';
 
 initSync({ module: readFileSync(new URL('./engine-pkg/photobaer_engine_bg.wasm', import.meta.url)) });
 
@@ -14,8 +15,9 @@ function solid(w: number, h: number, [r, g, b, a]: [number, number, number, numb
   return { width: w, height: h, data };
 }
 
-function bytesOf(psd: Psd): Uint8Array {
-  return new Uint8Array(writePsd(psd, { generateThumbnail: false }));
+// `background`: an opaque bottom layer is written without a transparency channel (opens as the Background).
+function bytesOf(psd: Psd, background = false): Uint8Array {
+  return new Uint8Array(writePsd(psd, { generateThumbnail: false, noBackground: !background }));
 }
 
 function richPsd(): Psd {
@@ -620,6 +622,17 @@ test('a gradient fill layer stop with a 32-bit Intensity warns on PSD export', (
   e.free();
 });
 
+test('a shape fill with a 32-bit Intensity warns on PSD export', () => {
+  const e = new Engine(8, 8, 32);
+  const shape = (intensity: number) => JSON.stringify({ name: 's', path: { fill_rule: 'nonzero', subpaths: [] }, fill: { type: 'solid', color: [9, 9, 9], intensity }, stroke: null });
+  const id = e.new_shape(shape(0));
+  assert.ok(!exportPsd(e).warnings.some(w => /Intensity/.test(w)));
+  e.delete_node(id);
+  e.new_shape(shape(2));
+  assert.ok(exportPsd(e).warnings.includes('the Intensity of 32-bit shape and type colors is not stored in PSD'));
+  e.free();
+});
+
 test('a smart object stack mask with tiles outside the canvas warns on PSD export', () => {
   const { e, id } = psbSmartDoc();
   e.add_smart_filter(id, JSON.stringify({ kind: 'brightness_contrast', params: { brightness: 20, contrast: 0, legacy: false } }));
@@ -649,4 +662,63 @@ test('image-file smart object sources are left to the caller\'s decoder', () => 
   assert.equal(sources.length, 1);
   assert.deepEqual([...sources[0].bytes], [137, 80, 78, 71, 1, 2, 3]);
   e.free(); engine.free();
+});
+
+// The bottom root layer's flag and name after import.
+const bottomOf = (e: Engine) => (JSON.parse(e.layers_json()) as { name: string; background?: boolean; locks: { transparency: boolean; position: boolean } }[])[0];
+
+test('a bottom layer record without a transparency channel opens as the Background and saves as one', () => {
+  // ag-psd writes an opaque, unmasked bottom layer without the -1 channel, as Photoshop writes its Background.
+  const psd: Psd = { width: 8, height: 8, colorMode: 3, bitsPerChannel: 8, children: [
+    { name: 'bg', top: 0, left: 0, imageData: solid(8, 8, [10, 20, 30, 255]) },
+    { name: 'Top', top: 0, left: 0, imageData: solid(4, 4, [200, 0, 0, 128]) },
+  ] };
+  const bytes = bytesOf(psd, true);
+  assert.equal(psdBottomIsBackground(bytes), true);
+  const { engine } = importPsd(bytes);
+  const b = bottomOf(engine);
+  assert.ok(b.background && b.name === 'Background' && b.locks.transparency && b.locks.position);
+  const out = exportPsd(engine).bytes;
+  assert.equal(psdBottomIsBackground(out), true, 'written without the -1 channel');
+  const again = importPsd(out).engine;
+  assert.equal(bottomOf(again).background, true);
+  assert.deepEqual([...again.flatten_tile_rgba8(0, 0).slice(0, 4)], [...engine.flatten_tile_rgba8(0, 0).slice(0, 4)]);
+  engine.free(); again.free();
+});
+
+test('a bottom layer with transparency is a normal layer and an unflagged opaque bottom layer keeps its -1 channel', () => {
+  const psd: Psd = { width: 8, height: 8, colorMode: 3, bitsPerChannel: 8, children: [{ name: 'Base', top: 0, left: 0, imageData: solid(8, 8, [1, 2, 3, 128]) }] };
+  const { engine } = importPsd(bytesOf(psd, true));
+  assert.equal(bottomOf(engine).background, undefined);
+  engine.free();
+  // A plain opaque bottom layer that does not cover the canvas stays a normal layer.
+  const part: Psd = { width: 8, height: 8, colorMode: 3, bitsPerChannel: 8, children: [{ name: 'Base', top: 0, left: 0, imageData: solid(4, 8, [1, 2, 3, 255]) }] };
+  const p = importPsd(bytesOf(part, true)).engine;
+  assert.equal(bottomOf(p).background, undefined);
+  p.free();
+  const e = new Engine(8, 8, 8);
+  e.fill(1, 'pixels', 9, 9, 9, 255);
+  assert.equal(psdBottomIsBackground(exportPsd(e).bytes), false, 'only a Background drops the transparency channel');
+  e.free();
+});
+
+test('a flat opaque PSD opens as the Background', () => {
+  const psd: Psd = { width: 6, height: 6, colorMode: 3, bitsPerChannel: 8, imageData: solid(6, 6, [12, 34, 56, 255]) };
+  const { engine } = importPsd(bytesOf(psd));
+  assert.equal(bottomOf(engine).background, true);
+  engine.free();
+});
+
+test('a 16-bit and a 32-bit Background survive save and open', () => {
+  for (const depth of [16, 32]) {
+    const e = new Engine(10, 6, depth);
+    e.fill(1, 'pixels', 40, 80, 120, 255);
+    e.background_from_layer(1, 255, 255, 255);
+    e.add_layer('Top', 1);
+    const out = exportPsd(e).bytes;
+    assert.equal(psdBottomIsBackground(out), true, `${depth}`);
+    const back = importPsd(out).engine;
+    assert.equal(bottomOf(back).background, true, `${depth}`);
+    e.free(); back.free();
+  }
 });

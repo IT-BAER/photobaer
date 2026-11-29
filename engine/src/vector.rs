@@ -240,7 +240,7 @@ impl Document {
             ArtboardBackground::Color { color } => color,
             ArtboardBackground::None | ArtboardBackground::Transparent => return None,
         };
-        self.fill_tile(&FillContent::Solid(SolidFill { color }), level, tx, ty)
+        self.fill_tile(&FillContent::Solid(SolidFill { color, intensity: 0.0 }), level, tx, ty)
     }
 }
 

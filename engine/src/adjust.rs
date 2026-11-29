@@ -1104,6 +1104,9 @@ pub struct HdrToning {
     pub gamma: f32,
     pub vibrance: f32,
     pub saturation: f32,
+    /// Local Adaptation's toning curve over the toned luminance, (input, output) points in 0..255.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub curve: Option<Vec<[u8; 2]>>,
 }
 
 /// Luminance and color intensity 0..200 %, fade 0..100 %; the source is the image itself.
@@ -1152,7 +1155,11 @@ impl Destructive {
                 range("exposure", p.exposure, -20.0, 20.0)?;
                 range("gamma", p.gamma, 0.1, 9.99)?;
                 range("vibrance", p.vibrance, -100.0, 100.0)?;
-                range("saturation", p.saturation, -100.0, 100.0)
+                range("saturation", p.saturation, -100.0, 100.0)?;
+                match &p.curve {
+                    Some(c) if !(2..=32).contains(&c.len()) => Err("curve needs 2 to 32 points".into()),
+                    _ => Ok(()),
+                }
             }
             Destructive::MatchColor(p) => {
                 range("luminance", p.luminance, 0.0, 200.0)?;
@@ -1461,6 +1468,7 @@ fn hdr_toning(p: &HdrToning, px: &mut [f32], w: usize, h: usize) {
             let b = blur(&l, w, h, p.radius);
             let mean = (b.iter().map(|&v| v as f64).sum::<f64>() / b.len().max(1) as f64) as f32;
             let (k, d) = (1.0 - p.strength.clamp(0.0, 1.0) * 0.5, 1.0 + p.detail / 100.0);
+            let curve = p.curve.as_deref().filter(|c| !curve_neutral(c)).map(|c| Curve::new(c, false));
             for (i, c) in px.chunks_exact_mut(4).enumerate() {
                 let m = mean + (b[i] - mean) * k + (l[i] - b[i]) * d;
                 let mut f = m.exp().clamp(0.0, 1.0);
@@ -1476,6 +1484,9 @@ fn hdr_toning(p: &HdrToning, px: &mut [f32], w: usize, h: usize) {
                 }
                 if p.gamma != 1.0 {
                     f = f.powf(1.0 / p.gamma).clamp(0.0, 1.0);
+                }
+                if let Some(cv) = &curve {
+                    f = cv.at(f as f64) as f32;
                 }
                 let o = luma(c).max(0.0);
                 scale_lum(c, o, f);

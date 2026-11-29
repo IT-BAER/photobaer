@@ -4,6 +4,7 @@ import type { MessageDescriptor } from '@lingui/core';
 import { msg } from '@lingui/core/macro';
 import type { BoolOp, FillContent } from '../worker/types.ts';
 import type { Preview } from './SelectionOverlay.ts';
+import { intensityOf } from './color.ts';
 import { marqueeEnd, marqueeRect, snap45Length } from './selecttools.ts';
 
 // Combine Shapes / Pathfinder undo and menu labels.
@@ -64,7 +65,7 @@ export function dragLive(start: [number, number], cur: [number, number], o: Shap
   }
 }
 
-const solid = (c: [number, number, number]): FillContent => ({ type: 'solid', color: c });
+const solid = (c: [number, number, number]): FillContent => ({ type: 'solid', color: c, ...(intensityOf(c) ? { intensity: intensityOf(c) } : {}) });
 
 // The tool's new-shape stroke record (width 0 = none).
 export function newStroke(color: [number, number, number], width: number, miterLimit = 100): ShapeStroke | null {

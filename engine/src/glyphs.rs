@@ -24,9 +24,15 @@ const MAX_DETAIL: f64 = 64.0;
 
 pub(crate) type Poly = Vec<[f64; 2]>;
 
-/// A type layer's outline: polygons grouped by color in first-appearance order.
+/// A run color in 0..1, times 2^intensity in linear light in 32-bit documents.
+pub(crate) fn paint_rgb(color: [u8; 3], intensity: f32, hdr: bool) -> [f32; 3] {
+    let k = if hdr && intensity != 0.0 { intensity.clamp(-20.0, 20.0).exp2() } else { 1.0 };
+    color.map(|v| v as f32 / 255.0).map(|c| if k == 1.0 { c } else { crate::gradient::exposed(c, k) })
+}
+
+/// A type layer's outline: polygons grouped by color and Intensity in first-appearance order.
 pub struct Outline {
-    pub groups: Vec<([u8; 3], VectorPath)>,
+    pub groups: Vec<([u8; 3], VectorPath, f32)>,
     pub aa: AntiAlias,
 }
 
@@ -289,7 +295,7 @@ fn subdivide(p: &Poly) -> Poly {
 }
 
 /// Underline and strikethrough rectangles per run segment of each line, with their run colors.
-fn decorations(t: &TextData, l: &Layout, faces: &mut FaceCache, vertical: bool) -> Vec<([u8; 3], Poly)> {
+fn decorations(t: &TextData, l: &Layout, faces: &mut FaceCache, vertical: bool) -> Vec<(([u8; 3], f32), Poly)> {
     let mut out = vec![];
     for ln in &l.lines {
         let gs = &l.glyphs[ln.glyphs.clone()];
@@ -321,7 +327,7 @@ fn decorations(t: &TextData, l: &Layout, faces: &mut FaceCache, vertical: bool) 
                     } else {
                         vec![[lo, o - h], [hi, o - h], [hi, o + h], [lo, o + h]]
                     };
-                    out.push((r.color, poly));
+                    out.push(((r.color, r.intensity), poly));
                 };
                 if hi > lo {
                     if r.underline {
@@ -358,10 +364,10 @@ pub fn outline(t: &TextData, reg: &Registry, resolution: f64) -> Outline {
     let on_path = matches!(t.shape, TextShape::OnPath { .. });
     let q = detail(&t.transform).min(MAX_DETAIL);
     let mut faces = FaceCache { reg, faces: HashMap::new() };
-    let mut groups: Vec<([u8; 3], Vec<Poly>)> = vec![];
-    let mut add = |color: [u8; 3], polys: Vec<Poly>| match groups.iter_mut().find(|g| g.0 == color) {
+    let mut groups: Vec<(([u8; 3], f32), Vec<Poly>)> = vec![];
+    let mut add = |paint: ([u8; 3], f32), polys: Vec<Poly>| match groups.iter_mut().find(|g| g.0 == paint) {
         Some(g) => g.1.extend(polys),
-        None => groups.push((color, polys)),
+        None => groups.push((paint, polys)),
     };
     for g in &l.glyphs {
         let Some(face) = faces.get(g.face) else { continue };
@@ -390,11 +396,11 @@ pub fn outline(t: &TextData, reg: &Registry, resolution: f64) -> Outline {
             q,
             &mut polys,
         );
-        add(r.color, polys);
+        add((r.color, r.intensity), polys);
     }
     if !on_path {
-        for (color, poly) in decorations(t, &l, &mut faces, vertical) {
-            add(color, vec![poly]);
+        for (paint, poly) in decorations(t, &l, &mut faces, vertical) {
+            add(paint, vec![poly]);
         }
     }
     let bounds = layout_bounds(&l, vertical, on_path);
@@ -402,7 +408,7 @@ pub fn outline(t: &TextData, reg: &Registry, resolution: f64) -> Outline {
     let [a, b, c, d, e, f] = t.transform;
     let groups = groups
         .into_iter()
-        .map(|(color, polys)| {
+        .map(|((color, intensity), polys)| {
             let subpaths = polys
                 .into_iter()
                 .map(|p| {
@@ -420,7 +426,7 @@ pub fn outline(t: &TextData, reg: &Registry, resolution: f64) -> Outline {
                     Subpath { closed: true, op: PathOp::Combine, points }
                 })
                 .collect();
-            (color, VectorPath { fill_rule: FillRule::Nonzero, subpaths })
+            (color, VectorPath { fill_rule: FillRule::Nonzero, subpaths }, intensity)
         })
         .collect();
     Outline { groups, aa }
@@ -524,12 +530,13 @@ impl Document {
         let k = (gamma_etc.3 > 0.0).then(|| kernel(gamma_etc.3));
         let pad = k.as_ref().map_or(0, |k| k.len() / 2);
         let (tw, pw) = (TILE as i64, TILE + 2 * pad);
-        let rgbs: Vec<[f32; 3]> = o.groups.iter().map(|g| g.0.map(|v| v as f32 / 255.0)).collect();
+        let hdr = self.depth == 32;
+        let rgbs: Vec<[f32; 3]> = o.groups.iter().map(|g| paint_rgb(g.0, g.2, hdr)).collect();
         for ty in y0.div_euclid(tw)..=(y1 - 1).div_euclid(tw) {
             for tx in x0.div_euclid(tw)..=(x1 - 1).div_euclid(tw) {
                 let (ox, oy) = (tx * tw, ty * tw);
                 let mut out = vec![0f32; TILE_PIXELS * 4];
-                for ((_, path), rgb) in o.groups.iter().zip(&rgbs) {
+                for ((_, path, _), rgb) in o.groups.iter().zip(&rgbs) {
                     let (wx, wy) = ((ox - pad as i64) as i32, (oy - pad as i64) as i32);
                     let m = if binary { geom::fill_mask_binary(path, wx, wy, pw, pw) } else { geom::fill_mask(path, wx, wy, pw, pw) };
                     if m.iter().all(|&v| v == 0) {
@@ -591,9 +598,9 @@ impl Document {
     pub fn convert_text_to_shape(&mut self, id: u32, reg: &Registry, resolution: f64) -> Result<(), String> {
         self.check_idle()?;
         let path = self.text_outline_path(id, reg, resolution)?;
-        let color = self.text_data(id)?.runs.first().map_or([0; 3], |r| r.color);
+        let (color, intensity) = self.text_data(id)?.runs.first().map_or(([0; 3], 0.0), |r| (r.color, r.intensity));
         let node = self.node_mut(id)?;
-        node.kind = Kind::Shape(Box::new(ShapeData { path, live: None, fill: Some(FillContent::Solid(SolidFill { color })), stroke: None }));
+        node.kind = Kind::Shape(Box::new(ShapeData { path, live: None, fill: Some(FillContent::Solid(SolidFill { color, intensity })), stroke: None }));
         node.locks = Locks::default();
         Ok(())
     }

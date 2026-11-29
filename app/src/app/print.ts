@@ -15,12 +15,18 @@ export interface PrintSettings {
   paper: typeof PAPERS[number]['id']; orientation: 'portrait' | 'landscape'; sizing: 'fit' | 'actual' | 'custom'; scale: number;
   centered: boolean; offsetXMm: number; offsetYMm: number; marginMm: number; bleedMm: number;
   cropMarks: boolean; registrationMarks: boolean; labels: boolean;
+  /** Color Handling: the printer (or the browser) manages colors, or the page is converted to `profile` first. */
+  color: 'printer' | 'photobaer'; profile: string; intent: PrintIntent; bpc: boolean;
+  /** One page per artboard when the document has artboards. */
+  artboards: boolean;
 }
+export type PrintIntent = 'perceptual' | 'relativeColorimetric' | 'saturation' | 'absoluteColorimetric';
 export interface PrintLayout { pageWidthMm: number; pageHeightMm: number; xMm: number; yMm: number; widthMm: number; heightMm: number; scale: number }
 
 export const defaultPrint = (): PrintSettings => ({
   paper: 'letter', orientation: 'portrait', sizing: 'fit', scale: 1, centered: true, offsetXMm: 0, offsetYMm: 0, marginMm: 6.35, bleedMm: 0,
   cropMarks: false, registrationMarks: false, labels: false,
+  color: 'printer', profile: '', intent: 'relativeColorimetric', bpc: true, artboards: true,
 });
 
 const MM_PER_INCH = 25.4;
@@ -43,7 +49,25 @@ export function printLayout(w: number, h: number, ppi: number, s: PrintSettings)
 const esc = (s: string) => s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
 
 /** One printed page: the image (`src`) with crop marks at the bleed edge, registration marks and a label. */
-export function printHtml(l: PrintLayout, s: PrintSettings, src: string, label: string): string {
+export const printHtml = (l: PrintLayout, s: PrintSettings, src: string, label: string) => printPages([{ l, src, label }], s);
+
+/** The printed pages (one per artboard, or one for the document), each laid out like printHtml. */
+export function printPages(pages: { l: PrintLayout; src: string; label: string }[], s: PrintSettings): string {
+  const l = pages[0].l;
+  return `<!doctype html><html><head><meta charset="utf-8"><title>${esc(pages[0].label)}</title><style>
+@page { size: ${l.pageWidthMm}mm ${l.pageHeightMm}mm; margin: 0; }
+html, body { margin: 0; padding: 0; }
+.page { position: relative; width: ${l.pageWidthMm}mm; height: ${l.pageHeightMm}mm; overflow: hidden; break-after: page; }
+.page:last-child { break-after: auto; }
+.page > * { position: absolute; }
+.mark { background: #000; }
+.reg { width: 4mm; height: 4mm; box-sizing: border-box; border: 0.2mm solid #000; border-radius: 50%;
+  background: linear-gradient(#000, #000) center / 0.2mm 100% no-repeat, linear-gradient(#000, #000) center / 100% 0.2mm no-repeat; }
+.label { font: 8pt sans-serif; white-space: nowrap; }
+</style></head><body>${pages.map(p => pageHtml(p.l, s, p.src, p.label)).join('')}</body></html>`;
+}
+
+function pageHtml(l: PrintLayout, s: PrintSettings, src: string, label: string): string {
   const marks: string[] = [];
   const b = s.bleedMm, x = l.xMm - b, y = l.yMm - b, w = l.widthMm + b * 2, h = l.heightMm + b * 2;
   if (s.cropMarks) {
@@ -58,16 +82,7 @@ export function printHtml(l: PrintLayout, s: PrintSettings, src: string, label: 
     }
   }
   if (s.labels) marks.push(`<div class="label" style="left:${l.xMm}mm;top:${Math.max(2, l.yMm - 5)}mm">${esc(label)}</div>`);
-  return `<!doctype html><html><head><meta charset="utf-8"><title>${esc(label)}</title><style>
-@page { size: ${l.pageWidthMm}mm ${l.pageHeightMm}mm; margin: 0; }
-html, body { margin: 0; padding: 0; }
-.page { position: relative; width: ${l.pageWidthMm}mm; height: ${l.pageHeightMm}mm; overflow: hidden; }
-.page > * { position: absolute; }
-.mark { background: #000; }
-.reg { width: 4mm; height: 4mm; box-sizing: border-box; border: 0.2mm solid #000; border-radius: 50%;
-  background: linear-gradient(#000, #000) center / 0.2mm 100% no-repeat, linear-gradient(#000, #000) center / 100% 0.2mm no-repeat; }
-.label { font: 8pt sans-serif; white-space: nowrap; }
-</style></head><body><div class="page"><img src="${esc(src)}" alt="" style="left:${l.xMm}mm;top:${l.yMm}mm;width:${l.widthMm}mm;height:${l.heightMm}mm">${marks.join('')}</div></body></html>`;
+  return `<div class="page"><img src="${esc(src)}" alt="" style="left:${l.xMm}mm;top:${l.yMm}mm;width:${l.widthMm}mm;height:${l.heightMm}mm">${marks.join('')}</div>`;
 }
 
 /** Opens the browser's print dialog for `html` in a hidden frame; resolves after the dialog closes. */
@@ -83,9 +98,8 @@ export function printPage(html: string): Promise<void> {
     d.open();
     d.write(html);
     d.close();
-    const img = d.querySelector('img');
     const go = () => { try { w.focus(); w.print(); done(); } catch (e) { done(e); } };
-    if (!img || img.complete) go();
-    else { img.onload = go; img.onerror = () => done(new Error(t`The print image could not be loaded.`)); }
+    Promise.all([...d.querySelectorAll('img')].map(img => img.complete ? null : new Promise((res, rej) => { img.onload = res; img.onerror = rej; })))
+      .then(go, () => done(new Error(t`The print image could not be loaded.`)));
   });
 }

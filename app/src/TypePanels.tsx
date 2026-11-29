@@ -86,7 +86,7 @@ export function CharacterPanel({ c, faces, eastAsian, toolOptions, setToolOption
       <Num label={t`Vertical Scale %`} value={Math.round(r.vertical_scale * 100)} min={1} max={1000} onCommit={v => set('', { vertical_scale: v / 100 })} />
       <Num label={t`Baseline Shift`} value={r.baseline_shift} min={-5000} max={5000} step={0.1} onCommit={baseline_shift => set('', { baseline_shift })} />
       {eastAsian && <Num label={t`Tsume %`} value={Math.round(r.tsume * 100)} min={0} max={100} onCommit={v => set('', { tsume: v / 100 })} />}
-      <label><Trans>Color</Trans> <ColorInput key={String(r.color)} label={t`Text color`} value={r.color as Rgb} onCommit={color => set('', { color })} /></label>
+      <label><Trans>Color</Trans> <ColorInput key={String(r.color)} label={t`Text color`} value={r.color as Rgb} onCommit={color => set('', { color, intensity: 0 })} /></label>
       <Sel label={t`Anti-Alias`} value={r.anti_alias} options={AA} onChange={anti_alias => applyWhole(c, x => ({ ...x, runs: x.runs.map((q: Span) => ({ ...q, anti_alias })) }), 'Character Formatting')} />
       <div className="professional-toggle-grid">
         <Check label={t`Faux Bold`} checked={r.faux_bold} onChange={faux_bold => set('', { faux_bold })} />
@@ -173,7 +173,7 @@ export function TypeProperties({ c, faces }: { c: TypeCtx; faces: FaceInfo[] }) 
       <Num label={t`Font Size`} value={r.size} min={0.1} max={1296} step={0.1} onCommit={size => run('Font Size', { size })} />
       <Num label={t`Leading (0 = auto)`} value={r.leading ?? 0} min={0} max={5000} step={0.1} onCommit={v => run('Leading', { leading: v || null })} />
       <Num label={t`Tracking`} value={r.tracking} min={-1000} max={10000} onCommit={tracking => run('Tracking', { tracking })} />
-      <label><Trans>Color</Trans> <ColorInput key={String(r.color)} label={t`Text Color`} value={r.color} onCommit={color => run('Text Color', { color })} /></label>
+      <label><Trans>Color</Trans> <ColorInput key={String(r.color)} label={t`Text Color`} value={r.color} onCommit={color => run('Text Color', { color, intensity: 0 })} /></label>
       <div className="professional-toggle-grid">
         <Check label={t`Bold`} checked={r.faux_bold} onChange={faux_bold => run('Faux Bold', { faux_bold })} />
         <Check label={t`Italic`} checked={r.faux_italic} onChange={faux_italic => run('Faux Italic', { faux_italic })} />

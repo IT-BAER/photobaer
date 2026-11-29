@@ -8,7 +8,7 @@ import { artboardIn, artboardOut, layoutIn, layoutOut } from './psd/layout.ts';
 import { rasterMaskOf, readSavedPaths, shapeIn, shapeOut, vectorMaskIn, vectorMaskOut, writeSavedPaths } from './psd/vector.ts';
 import { textIn, textOut } from './psd/text.ts';
 import { filterIn, filterOut, prepareList, opaqueFilter, readPsdRaw, writePsdRaw, type FilterJson, type RawSoLd, type SmartFilterOut } from './psd/filters.ts';
-import { compositeFit, duotoneData, finishPsd, PSD_MAX_CHANNELS, psdForAgPsd, psdLayerCount, psdTransparency, readDuotone, readPsdChannels, zipPredicted, type Depth, type DuotoneSpec, type PsdChannel } from './psd/depth.ts';
+import { compositeFit, duotoneData, finishPsd, PSD_MAX_CHANNELS, psdBottomIsBackground, psdForAgPsd, psdLayerCount, psdTransparency, readDuotone, readPsdChannels, zipPredicted, type Depth, type DuotoneSpec, type PsdChannel } from './psd/depth.ts';
 
 export { filterIn };
 
@@ -30,11 +30,11 @@ interface ManifestNode {
   visible: boolean; opacity: number; fill: number; blend: string; clipping: boolean;
   locks: { transparency: boolean; pixels: boolean; position: boolean };
   mask: { enabled: boolean; default: number; tiles?: Sparse; linked?: boolean } | null;
-  color?: string; link?: number;
+  color?: string; link?: number; background?: boolean;
   tiles?: Sparse;
   children?: ManifestNode[];
   adjustment?: Adjustment;
-  content?: any; style?: any; blending: any; shape?: any; vector_mask?: any; artboard?: any; text?: any;
+  content?: any; style?: any; blending: any; shape?: any; vector_mask?: any; artboard?: any; frame?: any; text?: any;
   smart?: {
     link: any; source: { blob: number | null }; source_size: [number, number]; transform: number[]; warp: unknown;
     filters: SmartFilterOut[]; stack_mask: { enabled: boolean; default: number; tiles?: Sparse } | null;
@@ -898,17 +898,26 @@ export function importPsd(bytes: Uint8Array, opts: { psb?: boolean } = {}): { en
         for (let i = 3; i < data.length; i += 4) data[i] = max;
       }
       place(e, 1, psd, w, h);
+      // An opaque flat image opens as the Background.
+      if (data && opaque(data)) e.background_from_layer(1, 255, 255, 255);
     } else {
       const c: ImportCtx = { e, w, h, warn, files: new Map((psd.linkedFiles ?? []).map(f => [f.id, f])), pats: importDocument(e, psd), comps: new Map(), sources, fx: psd.filterEffectsMasks ?? [], raw,
         res: layout.resolution, guides: layout.guides,
       };
       // Artboards are top-level groups only.
-      for (const l of children) {
+      const ids = children.map(l => {
         const id = addNode(c, l);
         if (l.artboard && l.children) e.set_artboard(id, JSON.stringify(artboardIn(l, layout.guides)));
-      }
+        return id;
+      });
       importLayerComps(c, psd);
       e.delete_node(1);
+      // Only a plain bottom layer over the whole canvas, so the Background looks exactly as the layer did.
+      const bottom = JSON.parse(e.layers_json())[0] as ManifestNode | undefined, l = children[0];
+      const plain = bottom?.id === ids[0] && bottom.kind === 'pixel' && !bottom.clipping && !bottom.mask && !bottom.vector_mask && !bottom.style
+        && bottom.opacity === 1 && bottom.fill === 1 && bottom.blend === 'normal';
+      const full = (l?.left ?? 0) <= 0 && (l?.top ?? 0) <= 0 && (l?.right ?? 0) >= w && (l?.bottom ?? 0) >= h;
+      if (plain && full && psdBottomIsBackground(bytes)) e.background_from_layer(ids[0], 255, 255, 255);
     }
     const duotone = readDuotone(bytes, warn);
     if (duotone) {
@@ -922,6 +931,12 @@ export function importPsd(bytes: Uint8Array, opts: { psb?: boolean } = {}): { en
     throw err;
   }
 }
+
+const opaque = (d: ArrayLike<number>) => {
+  const max = d instanceof Float32Array ? 1 : d instanceof Uint16Array ? 65535 : 255;
+  for (let i = 3; i < d.length; i += 4) if (d[i] < max) return false;
+  return true;
+};
 
 interface Rect { left: number; top: number; right: number; bottom: number }
 const fullCanvas = (w: number, h: number): Rect => ({ left: 0, top: 0, right: w, bottom: h });
@@ -1069,7 +1084,7 @@ function hiLayer({ e, w, h, hi }: ExportCtx, n: ManifestNode, l: Layer, rect: Re
     if (depth === 32) px = asBytes(e.to_linear_f32(new Float32Array(px.buffer, px.byteOffset, px.length / 4)));
     const p = planesOf(px, size, 4);
     const [rw, rh] = [rect.right - rect.left, rect.bottom - rect.top];
-    channels.push(chan(-1, p[3], rw, rh), ...colors.map(c => chan(c, p[c], rw, rh)));
+    channels.push(...(n.background ? [] : [chan(-1, p[3], rw, rh)]), ...colors.map(c => chan(c, p[c], rw, rh)));
     Object.assign(l, { top: rect.top, left: rect.left, bottom: rect.bottom, right: rect.right });
   } else {
     channels.push(...[-1, ...colors].map(id => chan(id)));
@@ -1198,6 +1213,7 @@ function smartOut({ e, w, h, warn, files, fx }: ExportCtx, n: ManifestNode): Par
 function exportNode(x: ExportCtx, n: ManifestNode): Layer {
   const { e, w, h, warn } = x;
   if (n.shape && n.vector_mask) warn('vector masks on shape layers are not stored in PSD');
+  if (n.frame) warn('frames are saved as groups with a vector mask in PSD');
   if ([n.shape, n.vector_mask].some(v => v?.path.fill_rule === 'evenodd')) warn('the even-odd fill rule of shapes and vector masks is not stored in PSD');
   const mf = maskFields(e, n, w, h, !!x.hi);
   const masks = n.vector_mask && !n.shape ? vectorMaskOut(n.vector_mask, mf.mask, w, h) : mf;
@@ -1275,6 +1291,11 @@ export function exportPsd(e: Engine, opts: { psb?: boolean } = {}): { bytes: Uin
   const stopIntensity = (v: unknown): boolean => typeof v === 'object' && v !== null && (Array.isArray(v) ? v.some(stopIntensity)
     : Object.entries(v).some(([k, x]) => (k === 'color_stops' && Array.isArray(x) ? x.some(st => st?.intensity) : stopIntensity(x))));
   if (stopIntensity(manifest.layers)) warn('the Intensity of 32-bit gradient stops is not stored in PSD');
+  // Shape fills, strokes and type runs from the 32-bit Color Picker (encoding unverified as above).
+  const paintIntensity = (v: unknown): boolean => typeof v === 'object' && v !== null && (Array.isArray(v) ? v.some(paintIntensity)
+    : Object.entries(v).some(([k, x]) => (k === 'runs' && Array.isArray(x) ? x.some(r => r?.intensity) : k === 'color_stops' ? false : paintIntensity(x)))
+      || ((v as { type?: unknown }).type === 'solid' && !!(v as { intensity?: number }).intensity));
+  if (paintIntensity(manifest.layers)) warn('the Intensity of 32-bit shape and type colors is not stored in PSD');
   const psd: Psd = {
     width: w, height: h, colorMode: 3, bitsPerChannel: 8,
     children: manifest.layers.map(n => exportNode(x, n)),
@@ -1304,7 +1325,9 @@ export function exportPsd(e: Engine, opts: { psb?: boolean } = {}): { bytes: Uin
   }
   const extras = channelsOut(e, saved, depth);
   if (extras.length) Object.assign(psd.imageResources!, { alphaChannelNames: extras.map(c => c.name), alphaIdentifiers: saved.map(c => c.id) });
-  let bytes: Uint8Array<ArrayBuffer> = new Uint8Array(writePsdRaw(psd, { generateThumbnail: false, psb: !!opts.psb }, x.raws));
+  // Photoshop reads a bottom layer without a transparency channel as the Background: only the Background is written so.
+  const noBackground = !manifest.layers[0]?.background;
+  let bytes: Uint8Array<ArrayBuffer> = new Uint8Array(writePsdRaw(psd, { generateThumbnail: false, psb: !!opts.psb, noBackground }, x.raws));
   if (out) {
     bytes = finishPsd(bytes, { psb: !!opts.psb, depth, gray, width: w, height: h, ...out, extras, ...(duotone ? { duotone: duotoneData(duotone) } : {}) }) as Uint8Array<ArrayBuffer>;
   }

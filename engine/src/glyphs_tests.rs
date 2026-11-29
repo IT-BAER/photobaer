@@ -35,6 +35,7 @@ fn run(len: usize, aa: AntiAlias) -> Run {
         language: String::new(),
         no_break: false,
         tsume: 0.0,
+        intensity: 0.0,
         features: BTreeMap::new(),
     }
 }
@@ -403,4 +404,17 @@ fn select_text_makes_the_outline_coverage_the_selection() {
     let empty = data("", AntiAlias::Sharp);
     let (mut e, eid) = text_doc(&TextData { runs: vec![run(0, AntiAlias::Sharp)], ..empty });
     assert!(e.select_text(eid, &reg(), 72.0, Mode::New).is_err(), "no outline, no selection");
+}
+
+#[test]
+fn run_intensity_splits_color_groups_and_exposes_in_32_bit_only() {
+    let mut t = data("Hi", AntiAlias::Sharp);
+    let plain = outline(&t, &reg(), 72.0);
+    assert_eq!((plain.groups.len(), plain.groups[0].2), (1, 0.0));
+    t.runs[0].intensity = 1.0;
+    let o = outline(&t, &reg(), 72.0);
+    assert_eq!((o.groups[0].0, o.groups[0].2), ([200, 30, 10], 1.0));
+    let hdr = super::paint_rgb([200, 30, 10], 1.0, true);
+    assert!((hdr[0] - crate::gradient::exposed(200.0 / 255.0, 2.0)).abs() < 1e-6, "{hdr:?}");
+    assert_eq!(super::paint_rgb([200, 30, 10], 1.0, false), [200.0f32, 30.0, 10.0].map(|v| v / 255.0));
 }

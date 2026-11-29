@@ -1,5 +1,6 @@
 import { useEffect, type RefObject } from 'react';
 import { client } from '../client.ts';
+import { backgroundRgb } from '../filters/schema.ts';
 import {
   HANDLES, cropActive, cropBox, cropCancel, cropCommit, cropDown, cropMove, cropPointerCancel, cropRatio, cropUp, croppedSize, hitCrop,
   newCropState, newPerspState, overlayLines, perspDown, perspMove, perspSize, perspUp, type CropCtx,
@@ -48,7 +49,7 @@ export function useCropTool(c: CropToolCtx) {
       draw();
       if (!r) return;
       const del = !!cropOptionsRef.current.deleteCroppedPixels;
-      void run('Cropping…', () => client.call('cropTool', r.rect.x, r.rect.y, r.rect.w, r.rect.h, r.angle, del));
+      void run('Cropping…', () => client.call('cropTool', r.rect.x, r.rect.y, r.rect.w, r.rect.h, r.angle, del, backgroundRgb()));
     };
     const cancel = () => { cropCancel(s); setOptionsOf('crop', { straighten: false }); draw(); };
     v.onPointer = e => {
@@ -109,7 +110,7 @@ export function usePerspectiveCropTool(c: PerspectiveCropToolCtx) {
       draw();
       void run('Cropping…', async () => {
         try {
-          return await client.call('perspectiveCrop', corners.flat(), w, h);
+          return await client.call('perspectiveCrop', corners.flat(), w, h, backgroundRgb());
         } catch (e) {
           if (!s.corners.length) { s.corners = corners; draw(); }
           throw e;

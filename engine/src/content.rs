@@ -71,6 +71,9 @@ pub struct PatternFill {
 #[serde(deny_unknown_fields)]
 pub struct SolidFill {
     pub color: [u8; 3],
+    /// As `ColorStop::intensity` (shape fills and solid color fill layers of 32-bit documents).
+    #[serde(default, skip_serializing_if = "is_zero")]
+    pub intensity: f32,
 }
 
 /// Fill layer content and stroke fill.
@@ -373,5 +376,21 @@ mod tests {
         assert!((hdr[0] - want).abs() < 0.01, "the left edge holds the stop color times 4 in linear light: {:?} vs {want}", &hdr[..4]);
         let eight = fill(8).flatten_tile_rgba8(0, 0).unwrap();
         assert!(eight[0] < 160, "8-bit documents ignore it: {:?}", &eight[..4]);
+    }
+
+    #[test]
+    fn a_32_bit_solid_fill_composites_its_intensity() {
+        let fill = |depth: u8| {
+            let mut d = crate::doc::Document::new(16, 16, depth).unwrap();
+            let g = serde_json::json!({ "name": "s", "content": { "type": "solid", "color": [128, 64, 32], "intensity": 2.0 } });
+            d.add_fill_layer(1, &g.to_string()).unwrap();
+            d
+        };
+        let hdr = fill(32).flatten_tile_f32(0, 0).unwrap();
+        let want = gradient::exposed(128.0 / 255.0, 4.0);
+        assert!((hdr[0] - want).abs() < 0.01, "the color times 4 in linear light: {:?} vs {want}", &hdr[..4]);
+        assert_eq!(fill(8).flatten_tile_rgba8(0, 0).unwrap()[..3], [128, 64, 32], "8-bit documents ignore it");
+        let j = serde_json::to_value(SolidFill { color: [1, 2, 3], intensity: 0.0 }).unwrap();
+        assert!(j.get("intensity").is_none(), "zero is not written");
     }
 }

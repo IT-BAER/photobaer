@@ -5,12 +5,15 @@ import { Trans } from '@lingui/react/macro';
 import { useEffect, useMemo, useRef, useState, type ComponentProps, type Dispatch, type FormEvent, type RefObject, type SetStateAction } from 'react';
 import { client } from '../client.ts';
 import type { Active } from '../LayersPanel.tsx';
-import { BLEND_MODES } from '../layers.ts';
+import { BLEND_MODES, layerZeroName } from '../layers.ts';
+import { LAYER_COLORS } from './layerLinks.ts';
 import { AdjustmentBody, filterLabel, type PickLookupFile } from '../PropertiesPanel.tsx';
 import { PatternPicker } from '../PresetPanels.tsx';
-import { MENU_LABEL, type AnyKind, type Kind } from '../adjustments.ts';
+import { MENU_LABEL, defaultDestructive, type AnyKind, type Kind } from '../adjustments.ts';
+import { LevelsCurvesBody } from '../LevelsCurvesBody.tsx';
 import { choiceLabel } from '../i18n/choices.ts';
 import { engineLabel } from '../filters/labels.ts';
+import { backgroundRgb } from '../filters/schema.ts';
 import { i18n } from '../i18n/index.ts';
 import { keysLabel } from '../i18n/keys.ts';
 import type { BrushLibrary } from '../brushes/store.ts';
@@ -20,14 +23,18 @@ import type { GradientEditorHandle } from '../shell/GradientEditor.tsx';
 import { rgbToHex, type Rgb } from '../shell/color.ts';
 import { paintModesFor } from '../shell/tools.ts';
 import { RULER_UNITS, unitToPx, type RulerUnit } from '../shell/units.ts';
-import type { BrushOutline, PaintingCursor, Preferences } from '../shell/preferences.ts';
-import type { Adjustment, DestructiveAdjustment, DocInfo, LayerNode, SmartFilterInfo } from '../worker/types.ts';
+import { getPreferences, type BrushOutline, type PaintingCursor, type Preferences } from '../shell/preferences.ts';
+import type { Adjustment, AlignProjection, DestructiveAdjustment, DocInfo, LayerNode, SmartFilterInfo } from '../worker/types.ts';
+
+type HdrToning = Extract<DestructiveAdjustment, { kind: 'hdr_toning' }>;
+type CurvesParams = Extract<Adjustment, { kind: 'curves' }>['params'];
 import {
   COLOR_RANGE_PRESETS, FILL_CONTENTS, FILL_LAYERS, MODIFY_OPS, selectCreated,
   type FillContentForm, type FillContents, type FillForm, type Item, type Run, type Show, type StrokeForm, type TrimBase,
 } from './helpers.ts';
 import { flattenMenus, searchCommands } from './commandSearch.ts';
 import { NumberInput } from '../shell/NumberInput.tsx';
+import { MAX_ASPECT_NAME, PAR_MAX, PAR_MIN, type CustomAspect } from './pixelAspect.ts';
 
 type SetState<T> = Dispatch<SetStateAction<T>>;
 type DialogRef = RefObject<HTMLDialogElement | null>;
@@ -517,6 +524,12 @@ const AUTOMATE_TITLE: Record<AutomateKind, MessageDescriptor> = { align: msg`Aut
 
 // Edit > Auto-Align / Auto-Blend Layers (on `ids`) and File > Automate > Photomerge / Merge to HDR Pro.
 export function AutomateDialog({ dialog, kind, ids, docCount, run }: { dialog: DialogRef; kind: AutomateKind; ids: number[]; docCount: number; run: Run }) {
+  const [files, setFiles] = useState<File[]>([]);
+  const [depth, setDepth] = useState(32);
+  const [toning, setToning] = useState(() => defaultDestructive('hdr_toning') as HdrToning);
+  const [curve, setCurve] = useState<CurvesParams>({ mode: 'point', composite: [[0, 0], [255, 255]] });
+  const fileInput = useRef<HTMLInputElement>(null);
+  const projections = (): [string, string][] => [['auto', t`Auto`], ['perspective', t`Perspective`], ['collage', t`Collage`], ['cylindrical', t`Cylindrical`], ['spherical', t`Spherical`], ['reposition', t`Reposition`]];
   const radios = (name: string, legend: string, items: [string, string][]) => (
     <fieldset className="stroke-location">
       <legend>{legend}</legend>
@@ -530,24 +543,47 @@ export function AutomateDialog({ dialog, kind, ids, docCount, run }: { dialog: D
         const f = new FormData(e.currentTarget);
         const on = (k: string) => f.get(k) === 'on';
         dialog.current?.close();
-        if (kind === 'align') run(t`Aligning…`, () => client.call('autoAlign', ids, f.get('projection') === 'reposition'));
+        const projection = f.get('projection') as AlignProjection;
+        if (kind === 'align') run(t`Aligning…`, () => client.call('autoAlign', ids, projection, on('vignette'), on('distortion')));
         else if (kind === 'blend') run(t`Blending…`, () => client.call('autoBlend', ids, f.get('method') === 'stack', on('seamless')));
-        else if (kind === 'photomerge') run(t`Merging…`, () => client.call('photomerge', on('blend')));
-        else run(t`Merging…`, () => client.call('mergeHdr', Number(f.get('stops'))));
+        else if (kind === 'photomerge') run(t`Merging…`, () => client.call('photomerge', on('blend'), projection, on('vignette'), on('distortion')));
+        else {
+          const params = { ...toning.params, curve: toning.params.method === 'local_adaptation' ? curve.composite : undefined };
+          const tone = depth === 32 ? undefined : { depth: depth as 8 | 16, params };
+          run(t`Merging…`, () => client.call('mergeHdr', Number(f.get('stops')), files, tone));
+        }
       }}>
         <h2>{i18n._(AUTOMATE_TITLE[kind])}</h2>
-        {kind === 'align' && radios('projection', t`Projection`, [['auto', t`Auto`], ['perspective', t`Perspective`], ['reposition', t`Reposition`]])}
+        {kind === 'align' && radios('projection', t`Projection`, projections())}
+        {(kind === 'align' || kind === 'photomerge') && <fieldset>
+          <legend><Trans>Lens Correction</Trans></legend>
+          <label><input type="checkbox" name="vignette" /> <Trans>Vignette Removal</Trans></label>
+          <label><input type="checkbox" name="distortion" /> <Trans>Geometric Distortion Correction</Trans></label>
+        </fieldset>}
         {kind === 'blend' && <>
           {radios('method', t`Blend Method`, [['panorama', t`Panorama`], ['stack', t`Stack Images`]])}
           <label><input type="checkbox" name="seamless" defaultChecked /> <Trans>Seamless Tones and Colors</Trans></label>
         </>}
         {kind === 'photomerge' && <>
           <p><Trans>Aligns and merges the pixel layers of the active document.</Trans></p>
+          {radios('projection', t`Layout`, projections())}
           <label><input type="checkbox" name="blend" defaultChecked /> <Trans>Blend Images Together</Trans></label>
         </>}
         {kind === 'hdr' && <>
-          <p><Trans>Merges the {docCount} open documents, in tab order, as an exposure bracket.</Trans></p>
+          {files.length ? <p><Trans>Merges the {files.length} chosen files, in name order, as an exposure bracket.</Trans></p> : <p><Trans>Merges the {docCount} open documents, in tab order, as an exposure bracket.</Trans></p>}
+          <button type="button" onClick={() => fileInput.current?.click()}><Trans>Browse…</Trans></button>
+          <input ref={fileInput} type="file" multiple hidden accept="image/*,.psd,.psb,.exr,.hdr,.tif,.tiff" onChange={e => setFiles([...e.currentTarget.files ?? []].sort((a, b) => a.name.localeCompare(b.name)))} />
           <label><Trans>Stops Between Exposures</Trans> <FormNumber name="stops" min={0.25} max={4} step={0.25} defaultValue={2} required /></label>
+          <label><Trans>Mode</Trans> <select value={depth} onChange={e => setDepth(Number(e.currentTarget.value))}>
+            <option value={32}>{t`32 Bit`}</option><option value={16}>{t`16 Bit`}</option><option value={8}>{t`8 Bit`}</option>
+          </select></label>
+          {depth !== 32 && <>
+            <AdjustmentBody adjustment={toning} onChange={a => setToning(a as HdrToning)} openGradientEditor={() => {}} pickLookupFile={() => {}} histogramId={0} />
+            {toning.params.method === 'local_adaptation' && <fieldset>
+              <legend><Trans>Toning Curve</Trans></legend>
+              <LevelsCurvesBody adjustment={{ kind: 'curves', params: curve }} onChange={a => { if (a.kind === 'curves') setCurve(a.params); }} histogramId={0} />
+            </fieldset>}
+          </>}
         </>}
         <div className="actions">
           <button type="button" onClick={() => dialog.current?.close()}><Trans>Cancel</Trans></button>
@@ -586,7 +622,9 @@ export function CanvasSizeDialog({ canvasSizeDialog, doc, run, fg, bg }: { canva
 function CanvasSizeForm({ dialog, doc, run, fg, bg }: { dialog: DialogRef; doc: DocInfo; run: Run; fg: Rgb; bg: Rgb }) {
   const [w, setW] = useState(String(doc.width)), [h, setH] = useState(String(doc.height));
   const [unit, setUnit] = useState<'px' | 'pct'>('px'), [relative, setRelative] = useState(false);
-  const [anchor, setAnchor] = useState<[number, number]>([0, 0]), [color, setColor] = useState('background');
+  // Only a Background takes an extension color; without one the added area is transparent.
+  const hasBg = !!doc.layers[0]?.background;
+  const [anchor, setAnchor] = useState<[number, number]>([0, 0]), [color, setColor] = useState(hasBg ? 'background' : 'transparent');
   const reset = (u: 'px' | 'pct', rel: boolean) => {
     setUnit(u); setRelative(rel);
     setW(rel ? '0' : u === 'px' ? String(doc.width) : '100'); setH(rel ? '0' : u === 'px' ? String(doc.height) : '100');
@@ -628,9 +666,9 @@ function CanvasSizeForm({ dialog, doc, run, fg, bg }: { dialog: DialogRef; doc: 
           />
         )))}
       </div>
-      <label><Trans>Canvas extension color</Trans> <select value={color} onChange={e => setColor(e.currentTarget.value)}>
+      <label><Trans>Canvas extension color</Trans> <select value={color} disabled={!hasBg} onChange={e => setColor(e.currentTarget.value)}>
         <option value="background">{t`Background`}</option><option value="foreground">{t`Foreground`}</option><option value="white">{t`White`}</option>
-        <option value="black">{t`Black`}</option><option value="transparent">{t`Transparent`}</option>
+        <option value="black">{t`Black`}</option>{!hasBg && <option value="transparent">{t`Transparent`}</option>}
       </select></label>
       <div className="actions">
         <button type="button" onClick={() => dialog.current?.close()}><Trans>Cancel</Trans></button>
@@ -652,7 +690,7 @@ export function ImageSizeDialog({ imageSizeDialog, doc, run }: { imageSizeDialog
 function ImageSizeForm({ dialog, doc, run }: { dialog: DialogRef; doc: DocInfo; run: Run }) {
   const [w, setW] = useState(String(doc.width)), [h, setH] = useState(String(doc.height)), [res, setRes] = useState(String(doc.resolution));
   const [constrain, setConstrain] = useState(true), [resample, setResample] = useState(true);
-  const [method, setMethod] = useState('auto'), [scaleStyles, setScaleStyles] = useState(true);
+  const [method, setMethod] = useState<string>(() => getPreferences().interpolation), [scaleStyles, setScaleStyles] = useState(true);
   const tw = resample ? Math.round(num(w)) : doc.width, th = resample ? Math.round(num(h)) : doc.height, r = num(res);
   const valid = tw >= 1 && th >= 1 && r > 0 && (tw !== doc.width || th !== doc.height || r !== doc.resolution);
   const sizeText = tw >= 1 && th >= 1 ? `${tw} × ${th} px` : '-';
@@ -790,6 +828,38 @@ export function LockLayersDialog({ lockLayersDialog, node, ids, run }: { lockLay
   );
 }
 
+// Layer > New > Layer from Background (and a double-click on the Background row): the New Layer dialog's
+// Name ("Layer 0", the lowest free number), Color, Mode and Opacity, then one step.
+export function LayerFromBackgroundDialog({ dialog, doc, node, run }: { dialog: DialogRef; doc: DocInfo | null; node: LayerNode | undefined; run: Run }) {
+  const name = doc ? layerZeroName(doc.layers, n => t`Layer ${n}`) : '';
+  return (
+    <dialog ref={dialog} aria-label={t`New Layer`}>
+      <form key={`${node?.id}/${name}`} onSubmit={e => {
+        e.preventDefault();
+        const f = new FormData(e.currentTarget);
+        dialog.current?.close();
+        const opacity = Math.min(100, Math.max(0, Number(f.get('opacity')) || 0)) / 100;
+        const opts = { name: String(f.get('name')), color: String(f.get('color')) as LayerNode['color'], blend: String(f.get('blend')), opacity };
+        if (node?.background) run(null, () => client.call('layerFromBackground', node.id, opts));
+      }}>
+        <h2><Trans>New Layer</Trans></h2>
+        <label><Trans>Name</Trans> <input name="name" defaultValue={name} required /></label>
+        <label><Trans>Color</Trans> <select name="color" defaultValue="none">
+          {LAYER_COLORS.map(([c, label]) => <option key={c} value={c}>{i18n._(label)}</option>)}
+        </select></label>
+        <label><Trans>Mode</Trans> <select name="blend" defaultValue="normal">
+          {BLEND_MODES.map(m => <option key={m} value={m}>{choiceLabel(m)}</option>)}
+        </select></label>
+        <label><Trans>Opacity</Trans> <input name="opacity" type="number" min={0} max={100} defaultValue={100} /> %</label>
+        <div className="actions">
+          <button type="button" onClick={() => dialog.current?.close()}><Trans>Cancel</Trans></button>
+          <button type="submit" className="primary"><Trans>OK</Trans></button>
+        </div>
+      </form>
+    </dialog>
+  );
+}
+
 // Layer > Matting > Defringe: Width 1..200 px.
 export function DefringeDialog({ dialog, node, run }: { dialog: DialogRef; node: LayerNode | undefined; run: Run }) {
   return (
@@ -863,7 +933,7 @@ export function RotateDialog({ rotateDialog, run }: { rotateDialog: DialogRef; r
         e.preventDefault();
         const f = new FormData(e.currentTarget);
         rotateDialog.current?.close();
-        run('Rotating…', () => client.call('rotateCanvasArbitrary', Number(f.get('angle')), String(f.get('interp')) as 'nearest' | 'bilinear' | 'bicubic'));
+        run('Rotating…', () => client.call('rotateCanvasArbitrary', Number(f.get('angle')), String(f.get('interp')) as 'nearest' | 'bilinear' | 'bicubic', backgroundRgb()));
       }}>
         <h2><Trans>Rotate Canvas</Trans></h2>
         <label><Trans>Angle</Trans> <FormNumber name="angle" min={-360} max={360} step="any" defaultValue={0} required /> ° <Trans>clockwise</Trans></label>
@@ -1106,6 +1176,37 @@ export function ArtboardDialog({ artboardDialog, mode, run, doc, selected, layer
         <div className="actions">
           <button type="button" onClick={close}><Trans>Cancel</Trans></button>
           <button type="submit" className="primary"><Trans>OK</Trans></button>
+        </div>
+      </form>
+    </dialog>
+  );
+}
+
+// View > Pixel Aspect Ratio > Custom Pixel Aspect Ratio… (name and factor) and Delete Pixel Aspect Ratio… (a custom entry).
+export function PixelAspectDialog({ dialog, mode, custom, save, remove }: {
+  dialog: DialogRef; mode: 'custom' | 'delete'; custom: CustomAspect[]; save: (name: string, ratio: number) => void; remove: (name: string) => void;
+}) {
+  return (
+    <dialog ref={dialog}>
+      <form key={mode} onSubmit={e => {
+        e.preventDefault();
+        const f = new FormData(e.currentTarget), name = String(f.get('name')).trim();
+        if (!name) return;
+        dialog.current?.close();
+        if (mode === 'custom') save(name, Number(f.get('factor'))); else remove(name);
+      }}>
+        <h2>{mode === 'custom' ? <Trans>Custom Pixel Aspect Ratio</Trans> : <Trans>Delete Pixel Aspect Ratio</Trans>}</h2>
+        {mode === 'custom' ? <>
+          <label><Trans>Name</Trans> <input name="name" type="text" maxLength={MAX_ASPECT_NAME} required autoFocus /></label>
+          <label><Trans>Factor</Trans> <FormNumber name="factor" min={PAR_MIN} max={PAR_MAX} step="any" defaultValue={1} required /></label>
+        </> : (
+          <label><Trans>Pixel Aspect Ratio</Trans> <select name="name">
+            {custom.map(a => <option key={a.name} value={a.name}>{a.name}</option>)}
+          </select></label>
+        )}
+        <div className="actions">
+          <button type="button" onClick={() => dialog.current?.close()}><Trans>Cancel</Trans></button>
+          <button type="submit" className="primary">{mode === 'custom' ? <Trans>OK</Trans> : <Trans>Delete</Trans>}</button>
         </div>
       </form>
     </dialog>

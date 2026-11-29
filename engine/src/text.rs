@@ -72,6 +72,13 @@ pub struct Run {
     pub tsume: f64,
     /// OpenType feature tag -> on (D6).
     pub features: BTreeMap<String, bool>,
+    /// The 32-bit Color Picker's Intensity in stops: `color` times 2^intensity in 32-bit documents.
+    #[serde(default, skip_serializing_if = "is_zero")]
+    pub intensity: f32,
+}
+
+fn is_zero(v: &f32) -> bool {
+    *v == 0.0
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]

@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { COLOR_PRESETS, DEFAULT_COLOR_SETTINGS, matchPreset, openAction, parseColorSettings } from './colorSettings.ts';
+import { COLOR_PRESETS, DEFAULT_COLOR_SETTINGS, matchPreset, openAction, parseColorSettings, pasteAction } from './colorSettings.ts';
 
 test('open policies: keep, convert, discard and the ask cases', () => {
   const s = { ...DEFAULT_COLOR_SETTINGS, rgb: 'sRGB IEC61966-2.1' };
@@ -28,6 +28,18 @@ test('gray files follow the Gray policy and working Gray', () => {
   assert.equal(openAction({ ...s, askWhenMissing: true, grayPolicy: 'off' }, null, true, 'gray'), 'leave');
 });
 
+test('paste policies: numbers kept unless both sides are managed and differ', () => {
+  const s = DEFAULT_COLOR_SETTINGS;
+  assert.equal(pasteAction(s, 'Adobe RGB (1998)', 'sRGB IEC61966-2.1'), 'convert');
+  assert.equal(pasteAction(s, 'sRGB IEC61966-2.1', 'sRGB IEC61966-2.1'), 'keep');
+  assert.equal(pasteAction(s, null, 'sRGB IEC61966-2.1'), 'keep', 'untagged source');
+  assert.equal(pasteAction(s, 'Adobe RGB (1998)', null), 'keep', 'untagged document');
+  assert.equal(pasteAction({ ...s, rgbPolicy: 'off' }, 'Adobe RGB (1998)', 'sRGB IEC61966-2.1'), 'keep');
+  assert.equal(pasteAction({ ...s, rgbPolicy: 'off' }, 'Gray Gamma 2.2', 'Dot Gain 20%', true, 'gray'), 'convert', 'the Gray policy');
+  assert.equal(pasteAction({ ...s, askWhenPasting: true }, 'Adobe RGB (1998)', 'sRGB IEC61966-2.1'), 'ask');
+  assert.equal(pasteAction({ ...s, askWhenPasting: true }, 'Adobe RGB (1998)', 'sRGB IEC61966-2.1', false), 'convert');
+});
+
 test('stored settings are checked field by field and presets are recognized', () => {
   assert.deepEqual(parseColorSettings(null), DEFAULT_COLOR_SETTINGS);
   assert.deepEqual(parseColorSettings('{broken'), DEFAULT_COLOR_SETTINGS);
@@ -44,6 +56,10 @@ test('stored settings are checked field by field and presets are recognized', ()
   const de = parseColorSettings(JSON.stringify({ ...web.settings, desaturateOn: true, desaturateBy: 35 }));
   assert.deepEqual([de.desaturateOn, de.desaturateBy], [true, 35]);
   assert.equal(parseColorSettings(JSON.stringify({ ...web.settings, desaturateBy: 0 })).desaturateBy, DEFAULT_COLOR_SETTINGS.desaturateBy, '1 to 100 %');
+  const bg = parseColorSettings(JSON.stringify({ ...web.settings, blendGammaOn: true, blendGamma: 1.5, askWhenPasting: true }));
+  assert.deepEqual([bg.blendGammaOn, bg.blendGamma, bg.askWhenPasting], [true, 1.5, true]);
+  assert.equal(parseColorSettings(JSON.stringify({ ...web.settings, blendGamma: 2.5 })).blendGamma, 1, '1.00 to 2.20');
+  assert.equal(matchPreset({ ...web.settings, blendGammaOn: true }), 'Custom');
   assert.equal(matchPreset(web.settings), web.name);
   assert.equal(matchPreset({ ...web.settings, dither: !web.settings.dither }), 'Custom');
 });

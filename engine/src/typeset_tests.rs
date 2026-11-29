@@ -38,6 +38,7 @@ fn run(len: usize) -> Run {
         language: String::new(),
         no_break: false,
         tsume: 0.0,
+        intensity: 0.0,
         features: BTreeMap::new(),
     }
 }

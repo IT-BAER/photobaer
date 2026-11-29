@@ -1,5 +1,6 @@
 // App-styled tooltips for every `title` attribute: the title is lifted off during hover or
 // focus so the native tooltip stays hidden, and restored afterwards for assistive tech.
+import { getPreferences } from './preferences.ts';
 type Box = { left: number; top: number; right: number; bottom: number; width: number };
 type Size = { width: number; height: number };
 
@@ -37,7 +38,7 @@ export function installTooltips(): () => void {
     target = el;
     el.removeAttribute('title');
     timer = window.setTimeout(() => {
-      if (!target?.isConnected) return;
+      if (!target?.isConnected || !getPreferences().showTooltips) return;
       tip.textContent = text;
       tip.showPopover();
       const p = placeTip(target.getBoundingClientRect(), tip.getBoundingClientRect(), { width: innerWidth, height: innerHeight });

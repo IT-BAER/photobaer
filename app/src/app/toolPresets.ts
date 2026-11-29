@@ -151,6 +151,12 @@ export function deleteToolPreset(library: ToolPresetLibrary, id: string): ToolPr
   return { version: TOOL_PRESET_VERSION, presets: base.presets.filter(preset => preset.id !== id) };
 }
 
+export function reorderToolPresets(library: ToolPresetLibrary, ids: string[]): ToolPresetLibrary {
+  const base = validateLibrary(library), rank = new Map(ids.map((id, i) => [id, i]));
+  const presets = [...base.presets].sort((a, b) => (rank.get(a.id) ?? -1) - (rank.get(b.id) ?? -1));
+  return { version: TOOL_PRESET_VERSION, presets };
+}
+
 export function applyToolPreset(preset: ToolPreset): Omit<ToolPreset, 'id' | 'name'> {
   const valid = validatePreset(preset);
   return structuredClone({ tool: valid.tool, options: valid.options, brushPresetId: valid.brushPresetId, ...(valid.colors ? { colors: valid.colors } : {}) });

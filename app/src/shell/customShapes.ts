@@ -96,6 +96,11 @@ export class ShapeLibrary {
       taken.add(id);
       this.#user.push({ ...s, id });
     }
+    this.setUser(this.#user);
+  }
+  user(): CustomShape[] { return structuredClone(this.#user); }
+  setUser(list: CustomShape[]) {
+    this.#user = structuredClone(list);
     try { this.#store?.setItem(KEY, JSON.stringify(this.#user)); } catch { /* session-only */ }
   }
 }

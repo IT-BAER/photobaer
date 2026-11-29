@@ -167,7 +167,7 @@ test('menu item and conditional steps: the menu hook runs, the condition picks T
 test('conditionHolds checks the document and the active layer', () => {
   const node = (id: number, name: string, more: Partial<LayerNode> = {}): LayerNode => ({ id, name, kind: 'pixel', visible: true, opacity: 1, fill: 1, blend: 'normal', clipping: false, locks: { transparency: false, pixels: false, position: false }, mask: null, style: null, blending: {} as LayerNode['blending'], ...more });
   const doc = (w: number, h: number, layers: LayerNode[], more: Partial<DocInfo> = {}) => ({ width: w, height: h, layers, mode: null, gray: false, selection: null, ...more }) as unknown as DocInfo;
-  const bg = node(1, 'Background'), text = node(2, 'Title', { kind: 'text', mask: { enabled: true, default: 0 } });
+  const bg = node(1, 'Background', { background: true }), text = node(2, 'Title', { kind: 'text', mask: { enabled: true, default: 0 } });
   const d = doc(300, 200, [bg, text]);
   assert.equal(conditionHolds('landscape', d, 2), true);
   assert.equal(conditionHolds('square', d, 2), false);
@@ -181,6 +181,9 @@ test('conditionHolds checks the document and the active layer', () => {
   assert.equal(conditionHolds('selection', doc(8, 8, [bg], { selection: { bounds: [0, 0, 4, 4], default: 0 } }), 1), true);
   assert.equal(conditionHolds('background', d, 1), true);
   assert.equal(conditionHolds('background', d, 2), false);
+  assert.equal(conditionHolds('background', doc(8, 8, [node(1, 'Background')]), 1), false, 'the flag, not the name');
+  assert.equal(conditionHolds('background', doc(8, 8, [node(1, 'Paper', { background: true })]), 1), true);
+  assert.equal(conditionHolds('layers', doc(8, 8, [node(1, 'Background')]), 1), true, 'a lone normal layer counts as layers');
   assert.equal(conditionHolds('background', doc(8, 8, [node(1, 'Background'), node(3, 'Background')]), 3), false, 'only the bottom layer');
   assert.equal(conditionHolds('text', d, 2), true);
   assert.equal(conditionHolds('pixelMask', d, 2), true);
@@ -198,4 +201,46 @@ test('actionKeyOf names F2 to F12 with Shift and Ctrl; other keys and Alt are no
   assert.equal(k('F13'), null);
   assert.equal(k('F9', { altKey: true }), null);
   assert.equal(k('a'), null);
+});
+
+test('path, channel, guide and smart filter ids move to another document by name or place', async () => {
+  const { OBJ_ARGS, encodeCall: enc, decodeCall: dec } = await import('./actions.ts');
+  assert.ok(OBJ_ARGS.setSmartFilter);
+  const before: Layers = { ...layers([1, 'Smart']), objs: { path: [{ id: 7, name: 'Path 1' }], channel: [{ id: 3, name: 'Alpha 1' }], guide: [{ id: 4 }, { id: 5 }], filter: { 1: [{ id: 8 }, { id: 9 }] } } };
+  const now: Layers = { ...layers([20, 'Smart']), objs: { path: [{ id: 70, name: 'Other' }, { id: 71, name: 'Path 1' }], channel: [{ id: 30, name: 'Alpha 1' }], guide: [{ id: 40 }, { id: 50 }], filter: { 20: [{ id: 80 }, { id: 90 }] } } };
+  const round = (op: string, args: unknown[]) => dec(enc({ op, args }, before, []), now, [], null).args;
+  assert.deepEqual(round('renamePath', [7, 'x']), [71, 'x']);
+  assert.deepEqual(round('fillPath', ['document', 7, 1, [0, 0, 0]]), ['document', 71, 20, [0, 0, 0]]);
+  assert.deepEqual(round('setPath', ['shape', 1, {}, 'Edit']), ['shape', 20, {}, 'Edit']);
+  assert.deepEqual(round('deleteChannel', [3]), [30]);
+  assert.deepEqual(round('saveSelection', [null, 3, 'add']), [null, 30, 'add']);
+  assert.deepEqual(round('moveGuide', [5, 12]), [50, 12]);
+  assert.deepEqual(round('setSmartFilter', [1, 9, {}, 'Edit']), [20, 90, {}, 'Edit']);
+  // An id the document did not have stays as recorded; a reference the target lacks fails.
+  assert.deepEqual(round('renamePath', [99, 'x']), [99, 'x']);
+  assert.throws(() => dec(enc({ op: 'deleteGuide', args: [5] }, before, []), { ...now, objs: { ...now.objs!, guide: [] } }, [], null), /no guide number 2/);
+});
+
+test('a stroke with a sampled tip carries the tip and plays with a newly registered one', async () => {
+  const { embedTips, restoreTips } = await import('./actions.ts');
+  const tip = { w: 2, h: 1, data: new Uint8Array([1, 2]) };
+  const call = { op: 'strokeBegin', args: [1, 'pixels', { tip: 'sampled', tipId: 5, dualBrush: { tip: 'sampled', tipId: 5 } }, 'Brush'] };
+  const saved = fromJson<typeof call>(toJson(embedTips(call, id => id === 5 ? tip : undefined)));
+  assert.equal(call.args[2] && (call.args[2] as { tipId: number }).tipId, 5);
+  const added: number[] = [];
+  const out = restoreTips(saved, t => { added.push(t.data.length); return 42; });
+  assert.deepEqual(out.args[2], { tip: 'sampled', tipId: 42, dualBrush: { tip: 'sampled', tipId: 42 } });
+  assert.deepEqual(added, [2, 2]);
+  assert.deepEqual(embedTips({ op: 'strokeBegin', args: [1, 'pixels', { tip: 'round' }] }, () => tip).args[2], { tip: 'round' });
+});
+
+test('tool-only steps run through the ui hook between worker segments', async () => {
+  const seen: string[] = [];
+  const s = (id: string, extra: Partial<ActionStep> = {}): ActionStep => ({ id, label: id, enabled: true, calls: [{ op: 'x', args: [] }], ...extra });
+  await playSteps([s('a'), s('fg', { calls: [], ui: { fg: [1, 2, 3] } }), s('b')], {
+    play: async seg => { seen.push(seg.map(x => x.id).join('+')); return true; },
+    stop: () => true,
+    ui: u => { seen.push(`ui ${u.fg?.join(',')}`); },
+  } as Parameters<typeof playSteps>[1]);
+  assert.deepEqual(seen, ['a', 'ui 1,2,3', 'b']);
 });

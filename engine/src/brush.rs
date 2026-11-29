@@ -759,15 +759,19 @@ pub struct EngineCore {
     pub alpha_targets: Vec<u32>,
     // What the open stroke holds for its target until it ends.
     stroke_hold: Option<Hold>,
+    stroke_channels: Option<StrokeChannels>,
 }
 
 /// A pixel edit's state for `EngineCore::release`: the layer tiles before it, or the selection
-/// set aside while a saved channel stands in for it, plus further targeted channels a stroke
-/// paints when it ends.
+/// set aside while a saved channel stands in for it.
 enum Hold {
     Color(u32, Tiles),
-    Alpha(u32, Option<SelMask>, Vec<u32>),
+    Alpha(u32, Option<SelMask>),
 }
+
+/// The saved channels an open stroke paints live: the selection it paints through, the channel
+/// value it paints, and each channel with its stroke-start mask.
+type StrokeChannels = (Option<SelMask>, f32, Vec<(u32, SelMask)>);
 
 impl EngineCore {
     pub fn new(doc: Document) -> EngineCore {
@@ -788,16 +792,14 @@ impl EngineCore {
             color_target: [true; 3],
             alpha_targets: Vec::new(),
             stroke_hold: None,
+            stroke_channels: None,
         }
     }
 
     fn hold(&mut self, id: u32, target: Target) -> Result<Option<Hold>, String> {
         let c = self.color_target;
         Ok(match (target, self.alpha_targets.split_first()) {
-            (Target::Selection, Some((&ch, rest))) => {
-                let rest = rest.to_vec();
-                Some(Hold::Alpha(ch, self.doc.channel_in(ch)?, rest))
-            }
+            (Target::Selection, Some((&ch, _))) => Some(Hold::Alpha(ch, self.doc.channel_in(ch)?)),
             (Target::Pixels, _) if c.contains(&true) && c.contains(&false) => {
                 self.doc.node(id).ok().and_then(|n| n.pixel_tiles().ok()).map(|t| Hold::Color(id, t.clone()))
             }
@@ -808,7 +810,7 @@ impl EngineCore {
     fn release(&mut self, h: Option<Hold>) -> Result<(), String> {
         match h {
             Some(Hold::Color(id, before)) => self.doc.keep_channels(id, &before, self.color_target),
-            Some(Hold::Alpha(ch, sel, _)) => {
+            Some(Hold::Alpha(ch, sel)) => {
                 self.doc.channel_out(ch, sel);
                 Ok(())
             }
@@ -816,12 +818,9 @@ impl EngineCore {
         }
     }
 
-    /// Saved channel `id`'s tile; while a stroke paints it, its live values from the selection slot.
+    /// Saved channel `id`'s tile; a stroke on it paints it live.
     pub fn channel_tile(&self, id: u32, level: u32, tx: u32, ty: u32) -> Result<Option<Vec<u8>>, String> {
-        match &self.stroke_hold {
-            Some(Hold::Alpha(ch, ..)) if *ch == id => self.doc.selection_tile(level, tx, ty),
-            _ => self.doc.channel_tile(id, level, tx, ty),
-        }
+        self.doc.channel_tile(id, level, tx, ty)
     }
 
     /// Runs one edit of `target` on layer `id` through the Channels panel target; with several
@@ -844,14 +843,14 @@ impl EngineCore {
     }
 
     /// `transform_selected_pixels` by whole pixels, reusing the cached lift for the same content.
-    pub fn move_selected_pixels(&mut self, id: u32, dx: i32, dy: i32, copy: bool) -> Result<(), String> {
+    pub fn move_selected_pixels(&mut self, id: u32, dx: i32, dy: i32, copy: bool, bg: Option<[u8; 3]>) -> Result<(), String> {
         self.doc.check_idle()?;
         self.doc.check_pixel_paint(id)?;
-        let key = self.doc.lift_key(id, None, copy)?;
+        let key = self.doc.lift_key(id, bg, copy)?;
         let lift = match &self.lift {
             Some((k, l)) if *k == key => l.clone(),
             _ => {
-                let Some(l) = self.doc.lift(id, None, copy)? else { return Ok(()) };
+                let Some(l) = self.doc.lift(id, bg, copy)? else { return Ok(()) };
                 let l = Arc::new(l);
                 self.lift = Some((key, l.clone()));
                 l
@@ -1059,7 +1058,28 @@ impl EngineCore {
                 return Err(e);
             }
         };
+        // Targeted saved channels take a selection-target stroke, and a pixel stroke too (in the gray of its color).
+        let masks = || -> Result<Vec<(u32, SelMask)>, String> {
+            let mask = |c: u32| self.doc.channels.iter().find(|x| x.id == c).map(|x| (c, x.mask.clone())).ok_or_else(|| format!("unknown channel {c}"));
+            self.alpha_targets.iter().map(|&c| mask(c)).collect()
+        };
+        let channels = match (&hold, target) {
+            (Some(Hold::Alpha(_, sel)), _) => masks().map(|m| Some((sel.clone(), stroke.value, m))),
+            (_, Target::Pixels) if !self.alpha_targets.is_empty() => {
+                let [r, g, b] = stroke.rgb;
+                masks().map(|m| Some((self.doc.selection.clone(), 0.3 * r + 0.59 * g + 0.11 * b, m)))
+            }
+            _ => Ok(None),
+        };
+        let channels = match channels {
+            Ok(c) => c,
+            Err(e) => {
+                self.release(hold)?;
+                return Err(e);
+            }
+        };
         self.stroke_hold = hold;
+        self.stroke_channels = channels;
         if target == Target::Selection && sel_was_none {
             self.doc.selection = Some(SelMask::default());
         }
@@ -1107,7 +1127,13 @@ impl EngineCore {
     /// document rect as [x, y, w, h], empty when nothing moved.
     pub fn stroke_to(&mut self, samples: &[f64]) -> Result<Vec<i32>, String> {
         let st = self.stroke.as_mut().ok_or_else(|| "no stroke is open".to_string())?;
-        self.doc.stroke_apply(st, samples)
+        let r = self.doc.stroke_apply(st, samples)?;
+        if let (Some((sel, value, all)), &[x, y, w, h]) = (&self.stroke_channels, r.as_slice()) {
+            for (ch, before) in all {
+                self.doc.stroke_into_channel(st, *ch, before, *value, sel.as_ref(), Some([x, y, x + w, y + h]));
+            }
+        }
+        Ok(r)
     }
 
     /// Closes the stroke; a heal stroke repairs what it covered first.
@@ -1117,10 +1143,20 @@ impl EngineCore {
             self.mixer_well = if clean { None } else { st.reservoir.clone() };
         }
         let r = self.doc.heal_stroke(&st).map(|_| ());
+        // The targeted channels take the whole stroke from their start masks; the channel standing in
+        // for the selection takes what the stroke left there (effect and heal strokes included).
         let h = self.stroke_hold.take();
-        if let Some(Hold::Alpha(_, sel, rest)) = &h {
-            for &ch in rest {
-                self.doc.stroke_into_channel(&st, ch, sel.as_ref());
+        let slot = match &h {
+            Some(Hold::Alpha(ch, _)) => Some(*ch),
+            _ => None,
+        };
+        if let Some((sel, value, all)) = self.stroke_channels.take() {
+            for (ch, before) in all {
+                if Some(ch) != slot {
+                    self.doc.stroke_into_channel(&st, ch, &before, value, sel.as_ref(), None);
+                } else if let Some(c) = self.doc.channels.iter_mut().find(|c| c.id == ch) {
+                    c.mask = before;
+                }
             }
         }
         self.release(h)?;
@@ -1143,10 +1179,15 @@ impl EngineCore {
             }
         }
         // The tiles are back, so a color hold has nothing left to keep.
-        match self.stroke_hold.take() {
-            Some(Hold::Color(..)) | None => Ok(()),
-            h => self.release(h),
+        for (ch, before) in self.stroke_channels.take().map(|c| c.2).unwrap_or_default() {
+            if let Some(c) = self.doc.channels.iter_mut().find(|c| c.id == ch) {
+                c.mask = before;
+            }
         }
+        if let Some(Hold::Alpha(_, sel)) = self.stroke_hold.take() {
+            self.doc.selection = sel;
+        }
+        Ok(())
     }
 
     pub fn snapshot(&mut self) -> u32 {

@@ -180,3 +180,17 @@ test('top identifies the applied state across undo/redo, new edits and trimming'
   h.undo();
   assert.notEqual(h.top, t0, 'the base after trimming is not the original state');
 });
+
+test('revert undoes the last steps and leaves nothing to redo', () => {
+  const s = store();
+  const h = new History(s);
+  h.run('A', () => { s.value = 'a'; });
+  h.run('B', () => { s.value = 'ab'; });
+  h.run('C', () => { s.value = 'abc'; });
+  assert.ok(h.revert(2));
+  assert.equal(s.value, 'a');
+  assert.deepEqual(h.labels, ['A']);
+  assert.equal(h.redoLabel, null);
+  assert.equal(s.live(), 1, 'the dropped steps free their snapshots');
+  assert.equal(h.revert(0), false);
+});

@@ -2,12 +2,12 @@ import { Engine } from '../engine-pkg/photobaer_engine.js';
 import { tileIds } from '../project.ts';
 import { importPsd, compositeRgba, grayIcc, isPsdBytes, type PendingSource } from '../psd.ts';
 import { getHandle } from '../links.ts';
-import { embedIcc } from '../app/iccFiles.ts';
+import { embedIcc, readIcc } from '../app/iccFiles.ts';
 import { embedExif, embedInfo, hasInfo, xmpPacket, type FileInfo } from '../app/fileInfo.ts';
 import { exifBlock } from '../app/exif.ts';
 import { encodeBmp, encodeTga, encodeTiff, type Raster, type TiffCompression } from '../encoders.ts';
-import { encodeGif, encodeGrayPng, encodePng8, quantize, type Dither } from '../app/webExport.ts';
-import { encodeGrayJpeg } from '../app/grayJpeg.ts';
+import { encodeGif, encodeGrayPng, encodePng8, encodeRgbPng, quantize, type Dither, type Reduction } from '../app/webExport.ts';
+import { encodeGrayJpeg, encodeJpeg } from '../app/grayJpeg.ts';
 import { icoSizes, type IcoEntry } from '../formats.ts';
 import type { Box, GlobalLight, LayerNode, SmartInfo, SmartLink, TransformKind, TransformOp } from './types.ts';
 
@@ -31,8 +31,9 @@ function propsLabel(props: Record<string, unknown>): string {
     default: return 'Layer Properties';
   }
 }
-// A string is a warp mesh (whole layer only); an array a row-major 3x3 matrix.
-function applyTransform(e: Engine, kind: TransformKind, id: number, m: TransformOp, interp: string) {
+// A string is a warp mesh (whole layer only); an array a row-major 3x3 matrix. `hole`: r,g,b that
+// fills the area selected pixels leave on the Background, empty elsewhere.
+function applyTransform(e: Engine, kind: TransformKind, id: number, m: TransformOp, interp: string, hole: number[] = []) {
   if (typeof m === 'string') {
     if (kind !== 'layer') throw new Error(WARP_LAYER_ONLY);
     e.warp_layer(id, m, interp);
@@ -40,7 +41,7 @@ function applyTransform(e: Engine, kind: TransformKind, id: number, m: Transform
   }
   const f = Float64Array.from(m);
   if (kind === 'layer') e.transform_layer(id, f, interp, true);
-  else if (kind === 'pixels') e.transform_selected_pixels(id, f, interp, new Uint8Array(), false);
+  else if (kind === 'pixels') e.transform_selected_pixels(id, f, interp, Uint8Array.from(hole), false);
   else e.transform_selection(f, interp);
 }
 const WARP_LAYER_ONLY ='Warp bends a whole layer; deselect to warp it.';
@@ -141,7 +142,8 @@ async function encodeFlattened(e: Engine, type: 'image/png' | 'image/jpeg' | 'im
     const px = e.flatten_tile_rgba8(tx, ty);
     ctx.putImageData(new ImageData(new Uint8ClampedArray(px.buffer as ArrayBuffer, px.byteOffset, px.length), 256, 256), tx * 256, ty * 256);
   });
-  // Grayscale documents write one gray channel and their Gray profile; WebP has no gray format.
+  // Grayscale documents write one gray channel and their Gray profile; WebP has no gray format, so it
+  // writes RGB with the Gray profile's tone curve as an RGB profile.
   const gray = type !== 'image/webp' ? grayIcc(e) : null;
   if (gray) {
     const px = ctx.getImageData(0, 0, w, h).data;
@@ -158,7 +160,7 @@ async function encodeFlattened(e: Engine, type: 'image/png' | 'image/jpeg' | 'im
   }
   const blob = await out.convertToBlob({ type, quality });
   if (blob.type !== type) throw new Error(`${type} export is not supported by this browser`);
-  const icc = e.profile_icc();
+  const icc = type === 'image/webp' && grayIcc(e) ? e.gray_rgb_icc() : e.profile_icc();
   return icc.length ? new Blob([await embedIcc(new Uint8Array(await blob.arrayBuffer()), type, icc) as Uint8Array<ArrayBuffer>], { type }) : blob;
 }
 
@@ -174,6 +176,11 @@ export interface ExportOptions {
   format: ExportFormat; quality: number; scale: number; colors: number; dither: Dither; icc: boolean;
   layer?: number; layers?: number[]; trim?: boolean; artboard?: number; reveal?: boolean; meta?: boolean;
   compression?: TiffCompression; size?: [number, number]; canvas?: [number, number]; resample?: string; matte?: [number, number, number];
+  /** Save for Web: GIF/PNG-8 color reduction, Web Snap and Lossy (0-100), GIF Transparency Dither; interlaced
+   * GIF/PNG or progressive JPEG. */
+  reduction?: Reduction; webSnap?: number; lossy?: number; transDither?: Dither; interlace?: boolean;
+  /** A layer comp applied to a copy of the document before rendering. */
+  comp?: number;
 }
 
 /** The document's File > File Info, or null when it has none. */
@@ -372,18 +379,23 @@ async function encodeRgba(e: Engine, src: Rgba, o: ExportOptions): Promise<{ blo
     c = s;
   }
   if (o.format === 'gif' || o.format === 'png8') {
-    const q = quantize(c.getContext('2d')!.getImageData(0, 0, width, height).data, width, o.colors, o.dither, true);
-    const bytes = o.format === 'gif' ? encodeGif(q, width, height) : await encodePng8(q, width, height);
+    const gif = o.format === 'gif';
+    const q = quantize(c.getContext('2d')!.getImageData(0, 0, width, height).data, width, o.colors, o.dither, true,
+      { reduction: o.reduction, webSnap: o.webSnap, lossy: gif ? o.lossy : 0, transDither: o.transDither, partialAlpha: !gif });
+    const bytes = gif ? encodeGif(q, width, height, o.interlace) : await encodePng8(q, width, height, o.interlace);
     return { blob: new Blob([bytes], { type: `image/${o.format === 'gif' ? 'gif' : 'png'}` }), width, height };
   }
   const type = `image/${o.format}` as 'image/png' | 'image/jpeg' | 'image/webp';
   const gray = type !== 'image/webp' ? grayIcc(e) : null;
-  const px = gray && c.getContext('2d')!.getImageData(0, 0, width, height).data;
-  const blob = px ? new Blob([type === 'image/png' ? await encodeGrayPng(px, width, height) : encodeGrayJpeg(px, width, height, o.quality)], { type })
+  // The canvas encoder writes neither interlaced PNG nor progressive JPEG; gray PNG stays non-interlaced.
+  const own = !!gray || (!!o.interlace && type !== 'image/webp');
+  const px = own && c.getContext('2d')!.getImageData(0, 0, width, height).data;
+  const blob = px ? new Blob([type === 'image/png' ? (gray ? await encodeGrayPng(px, width, height) : await encodeRgbPng(px, width, height, o.interlace))
+    : encodeJpeg(px, width, height, o.quality, { gray: !!gray, progressive: o.interlace })], { type })
     : await c.convertToBlob({ type, quality: o.quality });
   if (blob.type !== type) throw new Error(`${type} export is not supported by this browser`);
   const icc = o.icc ? gray ?? e.profile_icc() : new Uint8Array();
-  const info = o.meta && type !== 'image/webp' ? docInfo(e) : null;
+  const info = o.meta ? docInfo(e) : null;
   if (!icc.length && !hasInfo(info)) return { blob, width, height };
   let bytes: Uint8Array = new Uint8Array(await blob.arrayBuffer());
   if (icc.length) bytes = await embedIcc(bytes, type, icc);
@@ -405,6 +417,15 @@ export async function icoEntries(e: Engine): Promise<IcoEntry[]> {
 }
 
 async function exportAsset(e: Engine, o: ExportOptions) {
+  if (o.comp !== undefined) {
+    const c = loadEngine(e.manifest(), t => e.tile_bytes(BigInt(t)));
+    try {
+      c.apply_layer_comp(o.comp);
+      return await exportAsset(c, { ...o, comp: undefined });
+    } finally {
+      c.free();
+    }
+  }
   const img = renderRgba(e, o);
   if (!img) throw new Error(o.artboard !== undefined ? 'The artboard is outside the canvas.' : 'The layer has no pixels.');
   return encodeRgba(e, img, o);
@@ -543,12 +564,13 @@ function smartOf(e: Engine, id: number): { node: LayerNode; smart: SmartInfo } {
   return { node, smart: node.smart };
 }
 
-// Straight RGBA8 of an image file (a PSD/PSB: its flattened document).
-async function decodeSource(bytes: Uint8Array): Promise<{ w: number; h: number; rgba: Uint8Array }> {
+// Straight RGBA8 of an image file (a PSD/PSB: its flattened document) and its embedded ICC profile, if any.
+async function decodeSource(bytes: Uint8Array): Promise<{ w: number; h: number; rgba: Uint8Array; icc?: Uint8Array }> {
   if (isPsdBytes(bytes)) {
     const { engine } = importPsd(bytes, { psb: true });
     try { return { w: engine.width(), h: engine.height(), rgba: compositeRgba(engine) }; } finally { engine.free(); }
   }
+  const icc = await readIcc(bytes);
   const bmp = await createImageBitmap(new Blob([bytes as Uint8Array<ArrayBuffer>]), { colorSpaceConversion: 'none', premultiplyAlpha: 'none' });
   const w = bmp.width, h = bmp.height;
   if (!w || !h) { bmp.close(); throw new Error('That file has no pixels to place.'); }
@@ -556,7 +578,7 @@ async function decodeSource(bytes: Uint8Array): Promise<{ w: number; h: number; 
   ctx.drawImage(bmp, 0, 0);
   bmp.close();
   const d = ctx.getImageData(0, 0, w, h).data;
-  return { w, h, rgba: new Uint8Array(d.buffer, d.byteOffset, d.length) };
+  return { w, h, rgba: new Uint8Array(d.buffer, d.byteOffset, d.length), ...(icc ? { icc } : {}) };
 }
 
 // Imported smart objects whose sources are image files get their source pixels here (no undo step).
@@ -657,4 +679,4 @@ function smartWarpStart(e: Engine, id: number, maxSide: number) {
   return { bounds, ...lifted, mesh };
 }
 
-export { flatRaster, renderRgba, applyTransform, collectPixelIds, decodeSource, displayRegion, displayTiers, shiftedRegion, docPatterns, encodeFlattened, exportAsset, ensurePatterns, extOf, findNode, gather, intersect, layerPng, layerTile, liftPreview, loadEngine, loadSources, nodeTiles, normLight, presetPatterns, propsLabel, putRgba, RASTER, readLinked, sameOp, smartOf, smartWarpStart, sourceBytes, tierLevel, tileLoop, tileThumb, topLevelAncestor, unavailable, uuid, visibleTopDown, WARP_LAYER_ONLY, writeHandle };
+export { flatRaster, renderRgba, encodeRgba, applyTransform, collectPixelIds, decodeSource, displayRegion, displayTiers, shiftedRegion, docPatterns, encodeFlattened, exportAsset, ensurePatterns, extOf, findNode, gather, intersect, layerPng, layerTile, liftPreview, loadEngine, loadSources, nodeTiles, normLight, presetPatterns, propsLabel, putRgba, RASTER, readLinked, sameOp, smartOf, smartWarpStart, sourceBytes, tierLevel, tileLoop, tileThumb, topLevelAncestor, unavailable, uuid, visibleTopDown, WARP_LAYER_ONLY, writeHandle };

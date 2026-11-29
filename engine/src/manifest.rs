@@ -26,6 +26,7 @@ impl Document {
             locks: n.locks,
             color: n.color,
             link: n.link,
+            background: n.background,
             mask: n.mask.as_ref().map(mask_out),
             style: &n.style,
             blending: &n.blending,
@@ -36,6 +37,7 @@ impl Document {
             },
             vector_mask: &n.vector_mask,
             artboard: n.artboard.as_ref(),
+            frame: n.frame,
             shape: match &n.kind {
                 Kind::Shape(s) => Some(s),
                 _ => None,
@@ -242,6 +244,7 @@ impl Document {
                         locks: Locks::default(),
                         color: LayerColor::None,
                         link: 0,
+                        background: false,
                         mask: None,
                         tiles: Some(l.tiles.clone()),
                         children: None,
@@ -252,6 +255,7 @@ impl Document {
                         smart: None,
                         vector_mask: None,
                         artboard: None,
+                        frame: None,
                         shape: None,
                         text: None,
                     })
@@ -347,6 +351,7 @@ impl Document {
                     info: m.info,
                     variables: m.variables,
                     annotations: m.annotations,
+                    pixel_aspect: m.pixel_aspect,
                 };
                 if probe.version < 7 && !vector.vanishing_planes.is_empty() {
                     return Err("vanishing_planes need manifest v7".into());
@@ -623,6 +628,7 @@ fn spread_nodes(nodes: Vec<NodeIn<u64>>, tiles_x: u32, tiles_y: u32) -> Result<V
                 locks: n.locks,
                 color: n.color,
                 link: n.link,
+                background: n.background,
                 mask: match n.mask {
                     None => None,
                     Some(m) => Some(MaskIn {
@@ -641,6 +647,7 @@ fn spread_nodes(nodes: Vec<NodeIn<u64>>, tiles_x: u32, tiles_y: u32) -> Result<V
                 smart: n.smart,
                 vector_mask: n.vector_mask,
                 artboard: n.artboard,
+                frame: n.frame,
                 shape: n.shape,
                 text: n.text,
             })
@@ -739,6 +746,9 @@ fn build_nodes(in_nodes: &[NodeIn<Coord>], path: &mut Vec<usize>, ctx: &mut Load
             }
             ctx.vector.check_artboard(a)?;
         }
+        if n.frame.is_some() && n.kind != "group" {
+            return Err(format!("node {}: a frame is only allowed on a group", n.id));
+        }
         if let Some(vm) = &n.vector_mask {
             vm.validate()?;
         }
@@ -788,10 +798,13 @@ fn build_nodes(in_nodes: &[NodeIn<Coord>], path: &mut Vec<usize>, ctx: &mut Load
             blending,
             vector_mask: n.vector_mask.clone(),
             artboard: n.artboard.clone(),
+            frame: n.frame,
             fx_anchor: [0, 0],
             color: n.color,
             link: n.link,
+            background: n.background,
         });
+        background::conform_loaded_background(out.last_mut().expect("pushed"), path.is_empty(), i);
     }
     Ok(out)
 }
@@ -876,6 +889,10 @@ struct MaskOut {
 fn is_true(v: &bool) -> bool {
     *v
 }
+fn is_false(v: &bool) -> bool {
+    !*v
+}
+
 fn is_zero(v: &u32) -> bool {
     *v == 0
 }
@@ -926,6 +943,8 @@ struct NodeOut<'a> {
     color: LayerColor,
     #[serde(skip_serializing_if = "is_zero")]
     link: u32,
+    #[serde(skip_serializing_if = "is_false")]
+    background: bool,
     mask: Option<MaskOut>,
     style: &'a Option<Style>,
     blending: &'a Blending,
@@ -942,6 +961,8 @@ struct NodeOut<'a> {
     vector_mask: &'a Option<VectorMask>,
     #[serde(skip_serializing_if = "Option::is_none")]
     artboard: Option<&'a Artboard>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    frame: Option<FrameShape>,
     #[serde(skip_serializing_if = "Option::is_none")]
     shape: Option<&'a ShapeData>,
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -1028,6 +1049,8 @@ struct NodeIn<T> {
     color: LayerColor,
     #[serde(default)]
     link: u32,
+    #[serde(default)]
+    background: bool,
     #[serde(default = "no_mask")]
     mask: Option<MaskIn<T>>,
     #[serde(default)]
@@ -1048,6 +1071,8 @@ struct NodeIn<T> {
     vector_mask: Option<VectorMask>,
     #[serde(default)]
     artboard: Option<Artboard>,
+    #[serde(default)]
+    frame: Option<FrameShape>,
     #[serde(default)]
     shape: Option<ShapeData>,
     #[serde(default)]
@@ -1277,6 +1302,8 @@ struct ManifestV5In {
     variables: Option<crate::path::Variables>,
     #[serde(default)]
     annotations: Option<crate::path::Annotations>,
+    #[serde(default)]
+    pixel_aspect: Option<f64>,
 }
 
 // The document-level fields v4 adds; v1 to v3 load with the defaults.

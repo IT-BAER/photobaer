@@ -112,3 +112,25 @@ test('Insert Menu Item and Insert Conditional add steps after the selected step 
   const bad = text.replace('"landscape"', '"rainy"').replace('"Image Size…"', '42');
   assert.deepEqual(new ActionsStore().importSet(bad).actions[0].steps.map(x => [x.menu, x.cond, x.enabled]), [[undefined, undefined, true], [undefined, undefined, true]], 'unknown parts are dropped');
 });
+
+test('undo while recording removes the last recorded document step; color steps in a row merge and load back', () => {
+  const s = new ActionsStore();
+  const a = s.newAction('Colors');
+  s.startRecording();
+  s.addStep(step('A'));
+  const ui = (label: string, u: object) => ({ id: crypto.randomUUID(), label, enabled: true, calls: [], ui: u });
+  s.addStep(ui('Set Foreground Color', { fg: [1, 2, 3] }));
+  s.addStep(ui('Set Foreground Color', { fg: [4, 5, 6] }));
+  s.addStep(ui('Set Background Color', { bg: [7, 8, 9] }));
+  s.addStep(step('B'));
+  assert.deepEqual(a.steps.map(x => x.label), ['A', 'Set Foreground Color', 'Set Background Color', 'B']);
+  assert.deepEqual(a.steps[1].ui, { fg: [4, 5, 6] });
+  s.undoStep();
+  s.undoStep();
+  assert.deepEqual(a.steps.map(x => x.label), ['Set Foreground Color', 'Set Background Color']);
+  s.undoStep();
+  assert.equal(a.steps.length, 2);
+  s.stopRecording();
+  const back = new ActionsStore().importSet(s.exportSet(s.sets[0].id));
+  assert.deepEqual(back.actions[0].steps.map(x => x.ui), [{ fg: [4, 5, 6] }, { bg: [7, 8, 9] }]);
+});

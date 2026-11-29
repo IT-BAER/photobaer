@@ -16,6 +16,7 @@ mod seam;
 mod geom;
 mod path;
 mod pattern;
+mod raw;
 mod region;
 mod resample;
 mod selection;
@@ -102,6 +103,15 @@ fn err(e: String) -> JsError {
     JsError::new(&e)
 }
 
+// Empty for a normal layer, or r,g,b that fills the hole left on the Background.
+fn hole_color(bg: &[u8]) -> Result<Option<[u8; 3]>, JsError> {
+    match bg {
+        [] => Ok(None),
+        [r, g, b] => Ok(Some([*r, *g, *b])),
+        _ => Err(err("background colour must be empty or r,g,b".into())),
+    }
+}
+
 fn rect_js(r: Option<[i32; 4]>) -> JsValue {
     match r {
         Some(r) => js_sys::Int32Array::from(r.as_slice()).into(),
@@ -168,8 +178,34 @@ impl Engine {
         self.0.doc.group_nodes(&ids).map_err(err)
     }
 
+    /// Layer > Frame from Layers: returns the new frame ids.
+    pub fn frame_from_layers(&mut self, ids: Vec<u32>, ellipse: bool) -> Result<Vec<u32>, JsError> {
+        let shape = if ellipse { doc::FrameShape::Ellipse } else { doc::FrameShape::Rect };
+        self.0.doc.frame_from_layers(&ids, shape).map_err(err)
+    }
+
     pub fn ungroup(&mut self, id: u32) -> Result<(), JsError> {
         self.0.doc.ungroup(id).map_err(err)
+    }
+
+    /// The Background layer's id, 0 when the document has none.
+    pub fn background_id(&self) -> u32 {
+        self.0.doc.background_id().unwrap_or(0)
+    }
+
+    /// Layer > New > Background from Layer; `r, g, b` is the background color under transparency.
+    pub fn background_from_layer(&mut self, id: u32, r: u8, g: u8, b: u8) -> Result<(), JsError> {
+        self.0.doc.background_from_layer(id, [r, g, b]).map_err(err)
+    }
+
+    /// Puts `r, g, b` under the Background's transparent canvas pixels; false when it changed nothing.
+    pub fn fill_background(&mut self, r: u8, g: u8, b: u8) -> Result<bool, JsError> {
+        self.0.doc.fill_background([r, g, b]).map_err(err)
+    }
+
+    /// Layer > New > Layer from Background: unlocks it and renames it to `name` (kept when empty).
+    pub fn layer_from_background(&mut self, id: u32, name: &str) -> Result<(), JsError> {
+        self.0.doc.layer_from_background(id, name).map_err(err)
     }
 
     pub fn delete_node(&mut self, id: u32) -> Result<(), JsError> {
@@ -663,19 +699,31 @@ impl Engine {
     }
 
     /// Select and Mask's preview at the working size: the refined coverage (0..255), then the edge band (0 or 255).
-    /// `params` is `[radius, smart radius (0 or 1), smooth, feather, contrast, shift edge]`; `edits` is empty or
-    /// working-size edit codes (0 subtract, 64 refine, 128 none, 192 keep the edge, 255 add).
+    /// `params` is `[radius, smart radius (0 or 1), smooth, feather, contrast, shift edge, object aware (0 or 1),
+    /// refine hair (0 or 1)]` (the last two optional); `subject` (`sw x sh` over the canvas, 0..255, empty for none)
+    /// replaces the selection; `edits` is empty or working-size edit codes (0 subtract, 64 refine, 128 none, 192 keep
+    /// the edge, 255 add).
     #[allow(clippy::too_many_arguments)]
-    pub fn refine_preview(&self, sample_all: bool, layer_id: u32, params: &[f32], invert: bool, clear: bool, edits: &[u8]) -> Result<Vec<u8>, JsError> {
+    pub fn refine_preview(&self, sample_all: bool, layer_id: u32, params: &[f32], invert: bool, clear: bool, subject: &[u8], sw: u32, sh: u32, edits: &[u8]) -> Result<Vec<u8>, JsError> {
         let p = refine::Params::from_slice(params).map_err(err)?;
-        self.0.doc.refine_preview(sample_all, layer_id, &p, invert, clear, edits).map_err(err)
+        self.0.doc.refine_preview(sample_all, layer_id, &p, invert, clear, (subject, sw, sh), edits).map_err(err)
     }
 
     /// Select > Select and Mask: the refined selection replaces the selection; arguments as `refine_preview`.
     #[allow(clippy::too_many_arguments)]
-    pub fn select_and_mask(&mut self, sample_all: bool, layer_id: u32, params: &[f32], invert: bool, clear: bool, edits: &[u8]) -> Result<(), JsError> {
+    pub fn select_and_mask(&mut self, sample_all: bool, layer_id: u32, params: &[f32], invert: bool, clear: bool, subject: &[u8], sw: u32, sh: u32, edits: &[u8]) -> Result<(), JsError> {
         let p = refine::Params::from_slice(params).map_err(err)?;
-        self.0.doc.select_and_mask(sample_all, layer_id, &p, invert, clear, edits).map_err(err)
+        self.0.doc.select_and_mask(sample_all, layer_id, &p, invert, clear, (subject, sw, sh), edits).map_err(err)
+    }
+
+    /// Select and Mask's Select Subject without a model, at the working size (0..255); empty without a subject.
+    pub fn refine_subject(&self, layer_id: u32) -> Result<Vec<u8>, JsError> {
+        self.0.doc.refine_subject(layer_id).map_err(err)
+    }
+
+    /// The layer's (or the composite's) alpha over the canvas at `ow x oh` (0..255).
+    pub fn region_alpha(&self, sample_all: bool, layer_id: u32, ow: u32, oh: u32) -> Result<Vec<u8>, JsError> {
+        self.0.doc.region_alpha(sample_all, layer_id, ow, oh).map_err(err)
     }
 
     /// Quick selection (docs/M2.md section 3): `points` are the stroke's flat document x, y
@@ -969,9 +1017,10 @@ impl Engine {
         Ok(Engine(EngineCore::new(d)))
     }
 
-    /// Edit > Auto-Align Layers on the selected pixel layers; returns how many moved.
-    pub fn auto_align(&mut self, ids: Vec<u32>, reposition: bool) -> Result<u32, JsError> {
-        self.0.doc.auto_align(&ids, reposition).map_err(err)
+    /// Edit > Auto-Align Layers on the selected pixel layers; `projection` is auto, perspective, collage,
+    /// cylindrical, spherical or reposition. Returns how many moved.
+    pub fn auto_align(&mut self, ids: Vec<u32>, projection: &str, vignette: bool, distortion: bool) -> Result<u32, JsError> {
+        self.0.doc.auto_align(&ids, doc::Projection::parse(projection).map_err(err)?, vignette, distortion).map_err(err)
     }
 
     /// Edit > Auto-Blend Layers; `stack` picks Stack Images over Panorama.
@@ -980,8 +1029,8 @@ impl Engine {
     }
 
     /// File > Automate > Photomerge on all pixel layers; returns how many moved.
-    pub fn photomerge(&mut self, blend: bool) -> Result<u32, JsError> {
-        self.0.doc.photomerge(blend).map_err(err)
+    pub fn photomerge(&mut self, projection: &str, blend: bool, vignette: bool, distortion: bool) -> Result<u32, JsError> {
+        self.0.doc.photomerge(doc::Projection::parse(projection).map_err(err)?, blend, vignette, distortion).map_err(err)
     }
 
     /// Image > Mode > 8/16/32 Bits/Channel; false when the depth is already `depth`.
@@ -1043,6 +1092,11 @@ impl Engine {
     /// The profile of the stored numbers as ICC bytes, kept with copied pixels.
     pub fn pixels_profile_icc(&self) -> Vec<u8> {
         self.0.doc.pixels_profile_icc()
+    }
+
+    /// A Grayscale document's Gray profile as an equivalent RGB profile (WebP export); empty otherwise.
+    pub fn gray_rgb_icc(&self) -> Vec<u8> {
+        self.0.doc.gray_rgb_icc()
     }
 
     /// Straight RGBA8 whose numbers mean profile `icc`, converted to this document's numbers with
@@ -1341,17 +1395,13 @@ impl Engine {
     /// `bg` is empty for a normal layer, or r,g,b that fills the hole of a background layer; `copy` leaves no hole.
     pub fn transform_selected_pixels(&mut self, id: u32, m: Vec<f64>, interp: &str, bg: Vec<u8>, copy: bool) -> Result<(), JsError> {
         let m = resample::matrix(&m).map_err(err)?;
-        let bg = match bg.as_slice() {
-            [] => None,
-            [r, g, b] => Some([*r, *g, *b]),
-            _ => return Err(err("background colour must be empty or r,g,b".into())),
-        };
-        self.0.doc.transform_selected_pixels(id, &m, Interp::parse(interp).map_err(err)?, bg, copy).map_err(err)
+        self.0.doc.transform_selected_pixels(id, &m, Interp::parse(interp).map_err(err)?, hole_color(&bg)?, copy).map_err(err)
     }
 
     /// Moves the selected pixels by whole pixels; a drag that restores one base per step lifts it once.
-    pub fn move_selected_pixels(&mut self, id: u32, dx: i32, dy: i32, copy: bool) -> Result<(), JsError> {
-        self.0.move_selected_pixels(id, dx, dy, copy).map_err(err)
+    /// `bg` as for `transform_selected_pixels`.
+    pub fn move_selected_pixels(&mut self, id: u32, dx: i32, dy: i32, copy: bool, bg: Vec<u8>) -> Result<(), JsError> {
+        self.0.move_selected_pixels(id, dx, dy, copy, hole_color(&bg)?).map_err(err)
     }
 
     /// `kind` is cw|ccw|180|flipH|flipV.
@@ -1705,6 +1755,16 @@ pub fn icc_describe(bytes: &[u8]) -> Result<String, JsError> {
     Ok(serde_json::json!({ "name": p.name, "space": p.space.label(), "class": String::from_utf8_lossy(&p.class) }).to_string())
 }
 
+/// Color Settings > Blend RGB Colors Using Gamma for every document: 1..=2.2, 0 = off.
+#[wasm_bindgen]
+pub fn set_blend_gamma(gamma: f32) -> Result<(), JsError> {
+    if gamma != 0.0 && !(1.0..=2.2).contains(&gamma) {
+        return Err(err("the blend gamma must be within 1.00..2.20".into()));
+    }
+    crate::doc::profile::set_blend_gamma(gamma);
+    Ok(())
+}
+
 #[wasm_bindgen]
 pub fn filter_schema() -> String {
     filters::schema_json()
@@ -1736,6 +1796,36 @@ impl HdrMerge {
     /// The merged 32-bit document.
     pub fn finish(self) -> Engine {
         Engine(EngineCore::new(self.0.doc))
+    }
+}
+
+/// File > Open of a camera raw (DNG, CR2, NEF, ARW, PEF, ORF): decoded once, previewed and developed
+/// with the Camera Raw Filter params.
+#[wasm_bindgen]
+pub struct RawImage(raw::Raw);
+
+#[wasm_bindgen]
+impl RawImage {
+    #[wasm_bindgen(constructor)]
+    pub fn new(bytes: &[u8]) -> Result<RawImage, JsError> {
+        raw::decode(bytes).map(RawImage).map_err(err)
+    }
+
+    pub fn width(&self) -> u32 {
+        self.0.w as u32
+    }
+    pub fn height(&self) -> u32 {
+        self.0.h as u32
+    }
+
+    /// Straight RGBA8 at `w` x `h` with Camera Raw params JSON `json`.
+    pub fn preview(&self, json: &str, w: u32, h: u32) -> Result<Vec<u8>, JsError> {
+        raw::preview(&self.0, json, w as usize, h as usize).map_err(err)
+    }
+
+    /// The developed 16-bit document, the image in layer 1.
+    pub fn develop(&self, json: &str) -> Result<Engine, JsError> {
+        raw::develop(&self.0, json).map(|d| Engine(EngineCore::new(d))).map_err(err)
     }
 }
 

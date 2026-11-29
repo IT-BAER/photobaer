@@ -3,7 +3,7 @@ import { Download, Plus, Upload } from 'lucide-react';
 import { t } from '@lingui/core/macro';
 import { Trans } from '@lingui/react/macro';
 import { rgbToHex, type Rgb } from './color.ts';
-import { openSwatchStore, parseAco, parseAse, writeAco, writeAse, type Swatch, type SwatchStore } from './swatches.ts';
+import { openSwatchStore, swatchEvents, parseAco, parseAse, writeAco, writeAse, type Swatch, type SwatchStore } from './swatches.ts';
 
 interface Props { fg: Rgb; setFg: (rgb: Rgb) => void; setBg: (rgb: Rgb) => void }
 
@@ -15,12 +15,14 @@ export function SwatchesPanel({ fg, setFg, setBg }: Props) {
 
   useEffect(() => {
     let alive = true;
+    const reload = () => { void store.current?.list().then(l => { if (alive) setSwatches(l); }); };
     openSwatchStore().then(async s => {
       if (!alive) return;
       store.current = s;
       setSwatches(await s.list());
     });
-    return () => { alive = false; };
+    swatchEvents.addEventListener('change', reload);
+    return () => { alive = false; swatchEvents.removeEventListener('change', reload); };
   }, []);
 
   function save(next: Swatch[]) {

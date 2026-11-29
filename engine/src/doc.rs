@@ -43,7 +43,7 @@ mod filter_run;
 mod apply_image;
 #[path = "align.rs"]
 mod align;
-pub use align::HdrAcc;
+pub use align::{HdrAcc, Projection};
 #[path = "color_mode.rs"]
 pub mod color_mode;
 #[path = "profile.rs"]
@@ -62,8 +62,16 @@ mod retouch_tests;
 mod mask_tests;
 #[path = "matting.rs"]
 mod matting;
+#[path = "background.rs"]
+mod background;
+#[cfg(test)]
+#[path = "background_tests.rs"]
+mod background_tests;
 #[path = "trap.rs"]
 mod trap;
+#[path = "frame.rs"]
+mod frame;
+pub use frame::FrameShape;
 #[cfg(test)]
 #[path = "matting_tests.rs"]
 mod matting_tests;
@@ -721,6 +729,10 @@ pub struct Node {
     pub color: LayerColor,
     /// Layer > Link Layers group id; 0: not linked. Linked layers move together.
     pub link: u32,
+    /// The Background layer (see background.rs); only ever on the bottom top-level node.
+    pub background: bool,
+    /// Only on a group: a frame whose vector mask clips its content (frame.rs).
+    pub frame: Option<FrameShape>,
 }
 
 impl Node {
@@ -743,6 +755,8 @@ impl Node {
             fx_anchor: [0, 0],
             color: LayerColor::None,
             link: 0,
+            background: false,
+            frame: None,
         }
     }
 
@@ -1088,6 +1102,9 @@ impl Document {
         if paths.iter().any(|p| p[..p.len() - 1] != prefix[..]) {
             return Err("every node must have the same parent".into());
         }
+        for &id in ids {
+            self.refuse_background(id, "a group")?;
+        }
         if paths.iter().any(|p| node_at(&self.nodes, p).holds_artboard()) {
             return Err("Artboards cannot be nested.".into());
         }
@@ -1151,6 +1168,10 @@ impl Document {
         let path = self.find_path(id)?;
         let mut copy = node_at(&self.nodes, &path).clone();
         copy.name = format!("{} copy", copy.name);
+        if copy.background {
+            copy.background = false;
+            (copy.locks.transparency, copy.locks.position) = (false, false);
+        }
         self.renumber(&mut copy);
         let new_id = copy.id;
         let (last, prefix) = path.split_last().expect("path");
@@ -1161,6 +1182,7 @@ impl Document {
     pub fn move_node(&mut self, id: u32, parent: u32, index: u32) -> Result<(), String> {
         self.check_idle()?;
         let src = self.find_path(id)?;
+        self.check_background_move(id, parent, index)?;
         let mut dst: Vec<usize> = if parent == 0 {
             Vec::new()
         } else {
@@ -1210,6 +1232,7 @@ impl Document {
             Some(v) => Some(unit(v, "fill")?),
             None => None,
         };
+        self.check_background_props(id, &p, blend)?;
         let node = self.node_mut(id)?;
         let group = node.is_group();
         if blend == Some(Blend::PassThrough) && !group {
@@ -1263,6 +1286,7 @@ impl Document {
 
     pub fn add_mask(&mut self, id: u32, reveal: bool) -> Result<(), String> {
         self.check_idle()?;
+        self.refuse_background(id, "a layer mask")?;
         let max = max_value(self.depth);
         let node = self.node_mut(id)?;
         if node.mask.is_some() {
@@ -1289,6 +1313,7 @@ impl Document {
     /// A new layer mask from the selection (`hide`: inverted), then deselects (keeping it for Reselect).
     pub fn add_mask_from_selection(&mut self, id: u32, hide: bool) -> Result<(), String> {
         self.check_idle()?;
+        self.refuse_background(id, "a layer mask")?;
         if self.node(id)?.mask.is_some() {
             return Err(format!("node {id} already has a mask"));
         }
@@ -1660,6 +1685,7 @@ impl Document {
             return Ok(());
         }
         if paint { self.check_pixel_paint(id)? } else { self.check_pixel_edit(id)? }
+        self.refuse_background(id, "transparency; fill it with the background color instead")?;
         let area = match self.selected_tiles() {
             Some(a) => a,
             None => {
@@ -2738,6 +2764,9 @@ impl Document {
     pub fn set_blending(&mut self, id: u32, json: &str) -> Result<(), String> {
         self.check_idle()?;
         let b: Blending = serde_json::from_str(json).map_err(|e| format!("invalid blending options: {e}"))?;
+        if b != Blending::default() {
+            self.refuse_background(id, "blending options")?;
+        }
         self.node_mut(id)?.blending = b;
         Ok(())
     }
@@ -2779,6 +2808,7 @@ impl Document {
         self.check_idle()?;
         let style: Option<Style> = serde_json::from_str(json).map_err(|e| format!("invalid style: {e}"))?;
         if let Some(st) = &style {
+            self.refuse_background(id, "a layer style")?;
             if matches!(self.node(id)?.kind, Kind::Adjustment(_)) {
                 return Err(format!("node {id} is an adjustment layer and cannot have a layer style"));
             }
@@ -2788,8 +2818,9 @@ impl Document {
         Ok(())
     }
 
-    // Layer Style commands refuse fully locked layers (the model has no background layer).
+    // Layer Style commands refuse fully locked layers and the Background.
     fn style_target(&self, id: u32) -> Result<&Node, String> {
+        self.refuse_background(id, "a layer style")?;
         let n = self.node(id)?;
         if n.locks.transparency && n.locks.pixels && n.locks.position {
             return Err(format!("layer \"{}\" is fully locked", n.name));
@@ -3028,6 +3059,7 @@ impl Document {
         for l in &comp.layers {
             check_comp_layer(l, |id| self.patterns.iter().any(|p| p.id == id))?;
         }
+        let bg = self.background_id();
         for cl in &comp.layers {
             let Ok(n) = self.node(cl.id) else {
                 continue; // deleted since capture
@@ -3042,7 +3074,8 @@ impl Document {
             if comp.apply_visibility {
                 node.visible = cl.visible;
             }
-            if comp.apply_appearance {
+            // The Background keeps its plain look, as locked layers keep their position.
+            if comp.apply_appearance && bg != Some(cl.id) {
                 node.opacity = cl.opacity;
                 node.fill = cl.fill.clamp(0.0, 1.0);
                 if cl.blend != Blend::PassThrough || node.is_group() {

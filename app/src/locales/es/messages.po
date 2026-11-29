@@ -50,6 +50,11 @@ msgstr "{0, plural, one {# archivo} other {# archivos}}"
 msgid "{0, plural, one {# Layer} other {# Layers}}"
 msgstr "{0, plural, one {# capa} other {# capas}}"
 
+#. placeholder {0}: r.added
+#: app/src/PresetManagerDialog.tsx
+msgid "{0, plural, one {# preset} other {# presets}}"
+msgstr "{0, plural, one {# ajuste preestablecido} other {# ajustes preestablecidos}}"
+
 #. placeholder {0}: a.slices.length
 #: app/src/app/measureTools.tsx
 msgid "{0, plural, one {# slice} other {# slices}}"
@@ -59,6 +64,11 @@ msgstr "{0, plural, one {# sector} other {# sectores}}"
 #: app/src/shell/BrushPanels.tsx
 msgid "{0, plural, one {Loaded # brush from {fromName}.} other {Loaded # brushes from {fromName}.}}"
 msgstr "{0, plural, one {Se cargó # pincel de {fromName}.} other {Se cargaron # pinceles de {fromName}.}}"
+
+#. placeholder {0}: links.length
+#: app/src/App.tsx
+msgid "{0, plural, one {Packaged {file} with # linked file in Links.} other {Packaged {file} with # linked files in Links.}}"
+msgstr "{0, plural, one {{file} empaquetado con # archivo vinculado en Vínculos.} other {{file} empaquetado con # archivos vinculados en Vínculos.}}"
 
 #. placeholder {0}: picked.size
 #: app/src/PdfDialog.tsx
@@ -105,17 +115,21 @@ msgstr "{count, plural, one {# motivo importado} other {# motivos importados}}"
 msgid "{count, plural, one {# replacement made.} other {# replacements made.}}"
 msgstr "{count, plural, one {# sustitución realizada.} other {# sustituciones realizadas.}}"
 
+#: app/src/PresetManagerDialog.tsx
+msgid "{count, plural, one {Delete # preset?} other {Delete # presets?}}"
+msgstr "{count, plural, one {¿Eliminar # ajuste preestablecido?} other {¿Eliminar # ajustes preestablecidos?}}"
+
 #: app/src/i18n/errors.ts
 msgid "{count} alpha and spot channels beyond Photoshop's {limit}-channel limit were not saved"
 msgstr "{count} canales alfa y de tinta plana por encima del límite de {limit} canales de Photoshop no se guardaron"
 
+#: app/src/TimelinePanel.tsx
+msgid "{count} Times"
+msgstr "{count} veces"
+
 #: app/src/i18n/history.ts
 msgid "{depth} Bits/Channel"
 msgstr "{depth} bits/canal"
-
-#: app/src/App.tsx
-msgid "{embedded, plural, one {Packaged {file} with # linked file embedded.} other {Packaged {file} with # linked files embedded.}}"
-msgstr "{embedded, plural, one {Se empaquetó {file} con # archivo vinculado incrustado.} other {Se empaquetó {file} con # archivos vinculados incrustados.}}"
 
 #: app/src/GlyphsPanel.tsx
 msgid "{fam} could not be loaded; the fallback face is shown."
@@ -137,9 +151,45 @@ msgstr "{feature} usa un modelo de caras que se ejecuta en este equipo; tus imá
 msgid "{feature} uses a segmentation model that runs on this computer; your images are not uploaded."
 msgstr "{feature} usa un modelo de segmentación que se ejecuta en este equipo; tus imágenes no se suben."
 
+#: app/src/filters/LensTools.tsx
+msgid "{file} is not a lensfun lens profile file."
+msgstr "{file} no es un archivo de perfil de objetivo de lensfun."
+
+#: app/src/PresetManagerDialog.tsx
+msgid "{fileName} holds none of the selected preset types."
+msgstr "{fileName} no contiene ninguno de los tipos de ajustes preestablecidos seleccionados."
+
+#: app/src/shell/CustomizeToolbarDialog.tsx
+msgid "{fileName} is not a toolbar preset."
+msgstr "{fileName} no es un ajuste preestablecido de barra de herramientas."
+
 #: app/src/ai/ModelDialog.tsx
 msgid "{got} of {size} MB"
 msgstr "{got} de {size} MB"
+
+#: app/src/app/presetManager.ts
+msgid "{key} has the wrong length."
+msgstr "{key} tiene una longitud incorrecta."
+
+#: app/src/app/presetManager.ts
+msgid "{key} has the wrong type."
+msgstr "{key} tiene un tipo incorrecto."
+
+#: app/src/app/presetManager.ts
+msgid "{key} must be an object."
+msgstr "{key} debe ser un objeto."
+
+#: app/src/shell/KeyboardDialog.tsx
+msgid "{keys} is already in use and will be removed from {command} if accepted."
+msgstr "{keys} ya está en uso y se quitará de {command} si se acepta."
+
+#: app/src/shell/KeyboardDialog.tsx
+msgid "{keys} is reserved by the browser or the system and can't be assigned."
+msgstr "{keys} está reservado por el navegador o el sistema y no se puede asignar."
+
+#: app/src/shell/KeyboardDialog.tsx
+msgid "{keys} is used by a fixed photobaer key and can't be assigned."
+msgstr "{keys} es un método abreviado fijo de photobaer y no se puede asignar."
 
 #: app/src/ActionDialogs.tsx
 msgid "{keyText} is used by the action “{other}”. OK moves it to this action."
@@ -203,6 +253,10 @@ msgstr "Valor de {label}"
 msgid "{label} width"
 msgstr "Anchura de {label}"
 
+#: app/src/app/presetManager.ts
+msgid "{label}: {reason}"
+msgstr "{label}: {reason}"
+
 #: app/src/LevelsCurvesBody.tsx
 msgid "{label}: available in the Properties panel"
 msgstr "{label}: disponible en el panel Propiedades"
@@ -210,6 +264,10 @@ msgstr "{label}: disponible en el panel Propiedades"
 #: app/src/LevelsCurvesBody.tsx
 msgid "{label}: click the image to set it"
 msgstr "{label}: haz clic en la imagen para establecerlo"
+
+#: app/src/app/presetManager.ts
+msgid "{label}: the library is not available."
+msgstr "{label}: la biblioteca no está disponible."
 
 #: app/src/ChannelsPanel.tsx
 msgid "{maskName} Mask"
@@ -252,6 +310,10 @@ msgstr "{name} ({bits}bpc)"
 #: app/src/ShapesPanel.tsx
 msgid "{name} armed. Drag on the canvas to draw it."
 msgstr "{name} activada. Arrastra en el lienzo para dibujarla."
+
+#: app/src/shell/KeyboardDialog.tsx
+msgid "{name} copy"
+msgstr "Copia de {name}"
 
 #: app/src/filters/GalleryStack.tsx
 msgid "{name} enabled"
@@ -306,6 +368,10 @@ msgstr "{name}: {summary}"
 msgid "{name}: {summary}; {extra}"
 msgstr "{name}: {summary}; {extra}"
 
+#: app/src/RawDialog.tsx
+msgid "{name}: {w} x {h} px, 16 bits/channel"
+msgstr "{name}: {w} x {h} px, 16 bits/canal"
+
 #: app/src/app/toolPresets.ts
 msgid "{option} has an unsupported choice."
 msgstr "{option} tiene una opción no admitida."
@@ -346,6 +412,10 @@ msgstr "{px} px = {logical} {units}"
 msgid "{samplerCount} of {MAX_SAMPLERS}"
 msgstr "{samplerCount} de {MAX_SAMPLERS}"
 
+#: app/src/TimelinePanel.tsx
+msgid "{seconds} sec."
+msgstr "{seconds} s"
+
 #: app/src/ExportDialogs.tsx
 msgid "{size1} · {dims} · {pct}% of the uncompressed image"
 msgstr "{size1} · {dims} · {pct} % de la imagen sin comprimir"
@@ -370,6 +440,10 @@ msgstr "{toolName}: arrastra para usar, Espacio para desplazar, rueda para hacer
 msgid "{type} export is not supported by this browser"
 msgstr "Este navegador no admite la exportación a {type}"
 
+#: app/src/shell/PreferencesDialog.tsx
+msgid "{used} MB of {limit} MB"
+msgstr "{used} MB de {limit} MB"
+
 #: app/src/ShapesPanel.tsx
 msgid "{w, plural, one {# warning} other {# warnings}}"
 msgstr "{w, plural, one {# advertencia} other {# advertencias}}"
@@ -393,6 +467,10 @@ msgstr "{w} x {h} {unit} @ {ppi} ppi"
 #: app/src/NewDocumentDialog.tsx
 msgid "1 bit"
 msgstr "1 bit"
+
+#: app/src/BatchDialog.tsx
+msgid "1 Digit Serial Number"
+msgstr "Número de serie de 1 dígito"
 
 #: app/src/i18n/choices.ts
 msgid "1:1"
@@ -419,6 +497,10 @@ msgstr "Media de 11 por 11"
 msgid "16 bit"
 msgstr "16 bits"
 
+#: app/src/app/Dialogs.tsx
+msgid "16 Bit"
+msgstr "16 bits"
+
 #: app/src/i18n/choices.ts
 msgid "16:9"
 msgstr "16:9"
@@ -426,6 +508,10 @@ msgstr "16:9"
 #: app/src/app/menus.ts
 msgid "180°"
 msgstr "180°"
+
+#: app/src/BatchDialog.tsx
+msgid "2 Digit Serial Number"
+msgstr "Número de serie de 2 dígitos"
 
 #: app/src/app/menus.ts
 msgid "2-up"
@@ -451,6 +537,14 @@ msgstr "200 %"
 msgid "3 by 3 Average"
 msgstr "Media de 3 por 3"
 
+#: app/src/BatchDialog.tsx
+msgid "3 Digit Serial Number"
+msgstr "Número de serie de 3 dígitos"
+
+#: app/src/TimelinePanel.tsx
+msgid "3 Times"
+msgstr "3 veces"
+
 #: app/src/app/menus.ts
 msgid "3-up"
 msgstr "3 en 1"
@@ -463,6 +557,14 @@ msgstr "Media de 31 por 31"
 msgid "32 bit"
 msgstr "32 bits"
 
+#: app/src/app/Dialogs.tsx
+msgid "32 Bit"
+msgstr "32 bits"
+
+#: app/src/App.tsx
+msgid "32-bit images do not offer these layers' blend modes, so they were set to Normal: {names}"
+msgstr "Las imágenes de 32 bits no ofrecen los modos de fusión de estas capas, por lo que se establecieron en Normal: {names}"
+
 #: app/src/ColorDialog.tsx
 msgid "32-bit Preview Options"
 msgstr "Opciones de vista previa de 32 bits"
@@ -470,6 +572,10 @@ msgstr "Opciones de vista previa de 32 bits"
 #: app/src/app/menus.ts
 msgid "32-bit Preview Options…"
 msgstr "Opciones de vista previa de 32 bits…"
+
+#: app/src/BatchDialog.tsx
+msgid "4 Digit Serial Number"
+msgstr "Número de serie de 4 dígitos"
 
 #: app/src/app/menus.ts
 msgid "4-up"
@@ -513,6 +619,10 @@ msgstr "6 en 1"
 msgid "8 bit"
 msgstr "8 bits"
 
+#: app/src/app/Dialogs.tsx
+msgid "8 Bit"
+msgstr "8 bits"
+
 #: app/src/app/menus.ts
 #: app/src/i18n/history.ts
 msgid "90° Clockwise"
@@ -522,6 +632,22 @@ msgstr "90° a la derecha"
 #: app/src/i18n/history.ts
 msgid "90° Counter Clockwise"
 msgstr "90° a la izquierda"
+
+#: app/src/app/presetManager.ts
+msgid "A brush preset is invalid."
+msgstr "Un ajuste preestablecido de pincel no es válido."
+
+#: app/src/app/presetManager.ts
+msgid "A brush tip image is invalid."
+msgstr "Una imagen de punta de pincel no es válida."
+
+#: app/src/app/presetManager.ts
+msgid "A brush tip is invalid."
+msgstr "Una punta de pincel no es válida."
+
+#: app/src/app/presetManager.ts
+msgid "A custom shape is invalid."
+msgstr "Una forma personalizada no es válida."
 
 #: app/src/VariablesDialogs.tsx
 msgid "A data set named \"{name}\" already exists."
@@ -534,6 +660,54 @@ msgstr "Un conjunto de datos necesita un nombre."
 #: app/src/app/measureTools.tsx
 msgid "A document can have at most {MAX_SAMPLERS} color samplers."
 msgstr "Un documento puede tener como máximo {MAX_SAMPLERS} muestras de color."
+
+#: app/src/app/presetManager.ts
+msgid "A gradient color stop is invalid."
+msgstr "Una parada de color de degradado no es válida."
+
+#: app/src/app/presetManager.ts
+msgid "A gradient is invalid."
+msgstr "Un degradado no es válido."
+
+#: app/src/app/presetManager.ts
+msgid "A gradient opacity stop is invalid."
+msgstr "Una parada de opacidad de degradado no es válida."
+
+#: app/src/app/presetManager.ts
+msgid "A pattern is invalid."
+msgstr "Un motivo no es válido."
+
+#: app/src/app/presetManager.ts
+msgid "A preset name cannot be empty."
+msgstr "El nombre de un ajuste preestablecido no puede estar vacío."
+
+#: app/src/app/presetManager.ts
+msgid "A preset name must be {max} characters or fewer."
+msgstr "El nombre de un ajuste preestablecido no puede superar los {max} caracteres."
+
+#: app/src/shell/KeyboardDialog.tsx
+msgid "A set named {name} already exists."
+msgstr "Ya existe un conjunto llamado {name}."
+
+#: app/src/app/presetManager.ts
+msgid "A shape path is invalid."
+msgstr "Un trazado de forma no es válido."
+
+#: app/src/app/presetManager.ts
+msgid "A style effect is invalid."
+msgstr "Un efecto de estilo no es válido."
+
+#: app/src/app/presetManager.ts
+msgid "A style is invalid."
+msgstr "Un estilo no es válido."
+
+#: app/src/app/presetManager.ts
+msgid "A swatch is invalid."
+msgstr "Una muestra no es válida."
+
+#: app/src/app/presetManager.ts
+msgid "A texture reference is invalid."
+msgstr "Una referencia de textura no es válida."
 
 #: app/src/app/toolPresets.ts
 msgid "A tool preset named \"{name}\" already exists."
@@ -558,6 +732,10 @@ msgstr "Colorimétrico absoluto"
 #: app/src/filters/labels.ts
 msgid "Accented Edges"
 msgstr "Bordes marcados"
+
+#: app/src/shell/KeyboardDialog.tsx
+msgid "Accept"
+msgstr "Aceptar"
 
 #: app/src/BatchDialog.tsx
 #: app/src/ScriptDialogs.tsx
@@ -594,6 +772,10 @@ msgstr "Acciones"
 msgid "Actual Size"
 msgstr "Tamaño real"
 
+#: app/src/ExportDialogs.tsx
+msgid "Adaptive"
+msgstr "Adaptativa"
+
 #: app/src/filters/labels.ts
 msgid "Adaptive Wide Angle"
 msgstr "Ángulo ancho adaptable"
@@ -602,6 +784,7 @@ msgstr "Ángulo ancho adaptable"
 msgid "Adaptive Wide Angle…"
 msgstr "Ángulo ancho adaptable…"
 
+#: app/src/CheckSpellingDialog.tsx
 #: app/src/filters/LiquifyDialog.tsx
 #: app/src/filters/RenderEditors.tsx
 #: app/src/i18n/choices.ts
@@ -658,9 +841,17 @@ msgstr "Añadir ruido"
 msgid "Add opacity stop"
 msgstr "Añadir punto de opacidad"
 
+#: app/src/ScriptDialogs.tsx
+msgid "Add Open Files"
+msgstr "Añadir archivos abiertos"
+
 #: app/src/i18n/history.ts
 msgid "Add Path Component"
 msgstr "Añadir componente de trazado"
+
+#: app/src/shell/KeyboardDialog.tsx
+msgid "Add Shortcut"
+msgstr "Añadir método abreviado"
 
 #: app/src/ExportDialogs.tsx
 msgid "Add Size"
@@ -901,6 +1092,10 @@ msgid "An AI agent controls this tab. Click to disconnect."
 msgstr "Un agente de IA controla esta pestaña. Haz clic para desconectar."
 
 #: app/src/i18n/errors.ts
+msgid "An animation needs at least one frame."
+msgstr "Una animación necesita al menos un fotograma."
+
+#: app/src/i18n/errors.ts
 msgid "An ICO image is at most 256 x 256 pixels."
 msgstr "Una imagen ICO tiene como máximo 256 x 256 píxeles."
 
@@ -913,6 +1108,10 @@ msgstr "Análisis"
 #: app/src/SelectAndMaskDialog.tsx
 msgid "Analyzing…"
 msgstr "Analizando…"
+
+#: app/src/app/pixelAspect.ts
+msgid "Anamorphic 2:1 (2)"
+msgstr "Anamórfico 2:1 (2)"
 
 #: app/src/app/Dialogs.tsx
 msgid "Anchor"
@@ -1013,9 +1212,18 @@ msgid "Aperture priority"
 msgstr "Prioridad de abertura"
 
 #: app/src/PropertiesPanel.tsx
+#: app/src/shell/PreferencesDialog.tsx
 #: app/src/shell/tools.ts
 msgid "Appearance"
 msgstr "Aspecto"
+
+#: app/src/shell/KeyboardDialog.tsx
+msgid "Application Menu Command"
+msgstr "Comando de menú de la aplicación"
+
+#: app/src/shell/KeyboardDialog.tsx
+msgid "Application Menus"
+msgstr "Menús de la aplicación"
 
 #: app/src/App.tsx
 #: app/src/FileDialogs.tsx
@@ -1261,6 +1469,10 @@ msgstr "Asignar perfil…"
 msgid "Assign working {askSpace}: {askWorking}"
 msgstr "Asignar {askSpace} de trabajo: {askWorking}"
 
+#: app/src/shell/PreferencesDialog.tsx
+msgid "at least {gb} GB"
+msgstr "al menos {gb} GB"
+
 #: app/src/i18n/errors.ts
 msgid "At most 1000 replacement images can be loaded."
 msgstr "Se pueden cargar como máximo 1000 imágenes de sustitución."
@@ -1311,6 +1523,10 @@ msgstr "Opciones de corrección automática de color"
 msgid "Auto Contrast"
 msgstr "Contraste automático"
 
+#: app/src/filters/LensTools.tsx
+msgid "Auto Correction"
+msgstr "Corrección automática"
+
 #: app/src/shell/tools.ts
 msgid "Auto erase"
 msgstr "Borrado automático"
@@ -1320,8 +1536,8 @@ msgid "Auto Hide"
 msgstr "Ocultar automáticamente"
 
 #: app/src/filters/labels.ts
-msgid "Auto Scale"
-msgstr "Escala automática"
+msgid "Auto Scale Image"
+msgstr "Escalar imagen automáticamente"
 
 #: app/src/app/Dialogs.tsx
 #: app/src/app/menus.ts
@@ -1450,6 +1666,14 @@ msgstr "Contenido de fondo"
 msgid "Background Eraser"
 msgstr "Borrador de fondos"
 
+#: app/src/app/menus.ts
+msgid "Background from Layer"
+msgstr "Fondo a partir de capa"
+
+#: app/src/i18n/history.ts
+msgid "Background From Layer"
+msgstr "Fondo a partir de capa"
+
 #: app/src/filters/labels.ts
 msgid "Background Level"
 msgstr "Nivel de fondo"
@@ -1553,21 +1777,29 @@ msgstr "la profundidad de textura del bisel no se guarda en PSD"
 
 #: app/src/app/Dialogs.tsx
 #: app/src/ExportDialogs.tsx
+#: app/src/shell/PreferencesDialog.tsx
 msgid "Bicubic"
 msgstr "Bicúbica"
 
+#: app/src/shell/PreferencesDialog.tsx
+msgid "Bicubic Automatic"
+msgstr "Bicúbica automática"
+
 #: app/src/app/Dialogs.tsx
 #: app/src/ExportDialogs.tsx
+#: app/src/shell/PreferencesDialog.tsx
 msgid "Bicubic Sharper"
 msgstr "Bicúbica más nítida"
 
 #: app/src/app/Dialogs.tsx
 #: app/src/ExportDialogs.tsx
+#: app/src/shell/PreferencesDialog.tsx
 msgid "Bicubic Smoother"
 msgstr "Bicúbica más suavizada"
 
 #: app/src/app/Dialogs.tsx
 #: app/src/ExportDialogs.tsx
+#: app/src/shell/PreferencesDialog.tsx
 msgid "Bilinear"
 msgstr "Bilineal"
 
@@ -1662,6 +1894,7 @@ msgid "Black point"
 msgstr "Punto negro"
 
 #: app/src/ColorDialog.tsx
+#: app/src/FileDialogs.tsx
 msgid "Black Point Compensation"
 msgstr "Compensación de punto negro"
 
@@ -1709,6 +1942,10 @@ msgstr "Cuadro de sangrado"
 msgid "Blend Clipped Layers as Group"
 msgstr "Fusionar capas recortadas como grupo"
 
+#: app/src/ColorDialog.tsx
+msgid "Blend gamma"
+msgstr "Gamma de fusión"
+
 #: app/src/LayerStyleDialog.tsx
 msgid "Blend If"
 msgstr "Fusionar si es"
@@ -1733,6 +1970,10 @@ msgstr "Modo de fusión"
 #: app/src/LayerStyleDialog.tsx
 msgid "Blend Mode"
 msgstr "Modo de fusión"
+
+#: app/src/ColorDialog.tsx
+msgid "Blend RGB Colors Using Gamma:"
+msgstr "Fusionar colores RGB usando gamma:"
 
 #: app/src/ImageCalcDialog.tsx
 msgid "Blending"
@@ -1776,6 +2017,7 @@ msgstr "Bloques"
 #: app/src/InspectionPanels.tsx
 #: app/src/LayerStyleDialog.tsx
 #: app/src/levelsCurves.ts
+#: app/src/shell/KeyboardDialog.tsx
 msgid "Blue"
 msgstr "Azul"
 
@@ -2004,6 +2246,7 @@ msgstr "Traer al frente"
 msgid "Bristle Detail"
 msgstr "Detalle de las cerdas"
 
+#: app/src/app/Dialogs.tsx
 #: app/src/app/menus.ts
 #: app/src/ScriptDialogs.tsx
 msgid "Browse…"
@@ -2134,6 +2377,7 @@ msgstr "Vista del pincel"
 
 #: app/src/App.tsx
 #: app/src/app/menus.ts
+#: app/src/app/presetManager.ts
 #: app/src/shell/BrushPanels.tsx
 msgid "Brushes"
 msgstr "Pinceles"
@@ -2142,6 +2386,10 @@ msgstr "Pinceles"
 #: app/src/shell/BrushPanels.tsx
 msgid "Build-up"
 msgstr "Acumulación"
+
+#: app/src/app/presetManager.ts
+msgid "Built-in presets cannot be renamed or deleted."
+msgstr "Los ajustes preestablecidos integrados no se pueden cambiar de nombre ni eliminar."
 
 #: app/src/shell/TransformBar.tsx
 #: app/src/TypePanels.tsx
@@ -2166,6 +2414,10 @@ msgstr "Terminación plana"
 msgid "Button mode"
 msgstr "Modo de botón"
 
+#: app/src/App.tsx
+msgid "Calculating statistics…"
+msgstr "Calculando estadísticas…"
+
 #: app/src/i18n/history.ts
 #: app/src/ImageCalcDialog.tsx
 msgid "Calculations"
@@ -2182,6 +2434,10 @@ msgstr "Calcular…"
 #: app/src/FileDialogs.tsx
 msgid "Camera Data"
 msgstr "Datos de cámara"
+
+#: app/src/RawDialog.tsx
+msgid "Camera Raw"
+msgstr "Camera Raw"
 
 #: app/src/filters/labels.ts
 msgid "Camera Raw Filter"
@@ -2211,11 +2467,15 @@ msgstr "Filtro de Camera Raw…"
 #: app/src/MissingFonts.tsx
 #: app/src/ModeDialog.tsx
 #: app/src/PdfDialog.tsx
+#: app/src/RawDialog.tsx
 #: app/src/ScriptDialogs.tsx
 #: app/src/SelectAndMaskDialog.tsx
 #: app/src/shell/ColorPicker.tsx
+#: app/src/shell/CustomizeToolbarDialog.tsx
 #: app/src/shell/DeformSession.tsx
 #: app/src/shell/GradientEditor.tsx
+#: app/src/shell/KeyboardDialog.tsx
+#: app/src/shell/PreferencesDialog.tsx
 #: app/src/shell/TransformBar.tsx
 #: app/src/SvgDialog.tsx
 #: app/src/TypePanels.tsx
@@ -2340,14 +2600,25 @@ msgstr "Tiza y carboncillo"
 msgid "Chalk Area"
 msgstr "Área de tiza"
 
+#: app/src/CheckSpellingDialog.tsx
 #: app/src/FindReplaceDialog.tsx
 msgid "Change"
 msgstr "Cambiar"
 
+#: app/src/CheckSpellingDialog.tsx
 #: app/src/FindReplaceDialog.tsx
 msgid "Change All"
 msgstr "Cambiar todo"
 
+#: app/src/i18n/history.ts
+msgid "Change Frame Delay"
+msgstr "Cambiar retardo del fotograma"
+
+#: app/src/i18n/history.ts
+msgid "Change Looping"
+msgstr "Cambiar repetición"
+
+#: app/src/CheckSpellingDialog.tsx
 #: app/src/FindReplaceDialog.tsx
 msgid "Change To:"
 msgstr "Cambiar por:"
@@ -2448,6 +2719,19 @@ msgstr "Área de carboncillo"
 msgid "Charcoal Thickness"
 msgstr "Grosor del carboncillo"
 
+#: app/src/CheckSpellingDialog.tsx
+msgid "Check All Layers"
+msgstr "Revisar todas las capas"
+
+#: app/src/CheckSpellingDialog.tsx
+#: app/src/i18n/history.ts
+msgid "Check Spelling"
+msgstr "Revisar ortografía"
+
+#: app/src/app/menus.ts
+msgid "Check Spelling…"
+msgstr "Revisar ortografía…"
+
 #: app/src/filters/LiquifyDialog.tsx
 msgid "Chin Height"
 msgstr "Altura de la barbilla"
@@ -2477,8 +2761,16 @@ msgid "Choose a pattern first."
 msgstr "Elige primero un motivo."
 
 #: app/src/FileDialogs.tsx
+msgid "Choose a profile"
+msgstr "Elegir un perfil"
+
+#: app/src/FileDialogs.tsx
 msgid "Choose a template"
 msgstr "Elige una plantilla"
+
+#: app/src/CheckSpellingDialog.tsx
+msgid "Choose an .aff file and a .dic file together."
+msgstr "Elija juntos un archivo .aff y un archivo .dic."
 
 #: app/src/ActionDialogs.tsx
 #: app/src/app/actionsStore.ts
@@ -2489,6 +2781,14 @@ msgstr "Elige una acción para Entonces o Si no."
 msgid "Choose at least one file."
 msgstr "Elige al menos un archivo."
 
+#: app/src/ScriptDialogs.tsx
+msgid "Choose Folder…"
+msgstr "Elegir carpeta…"
+
+#: app/src/ScriptDialogs.tsx
+msgid "Choose Stack Mode"
+msgstr "Elegir modo de pila"
+
 #: app/src/BatchDialog.tsx
 #: app/src/ExportDialogs.tsx
 #: app/src/ScriptDialogs.tsx
@@ -2498,6 +2798,10 @@ msgstr "Elegir…"
 #: app/src/BatchDialog.tsx
 msgid "chosen when the droplet runs"
 msgstr "se elige al ejecutar el droplet"
+
+#: app/src/filters/LensTools.tsx
+msgid "Chromatic Aberration"
+msgstr "Aberración cromática"
 
 #: app/src/filters/labels.ts
 msgid "Chrome"
@@ -2595,6 +2899,10 @@ msgstr "Borrar selección"
 #: app/src/i18n/history.ts
 msgid "Clear Smart Filters"
 msgstr "Borrar filtros inteligentes"
+
+#: app/src/shell/CustomizeToolbarDialog.tsx
+msgid "Clear Tools"
+msgstr "Borrar herramientas"
 
 #: app/src/app/menus.ts
 msgid "Clearing…"
@@ -2754,6 +3062,10 @@ msgstr "Código con licencia <0>AGPL-3.0</0>."
 msgid "Coding agents such as Claude Code and Codex can open images from your disk in photobaer, run filters and menu commands, look at the result and save it."
 msgstr "Los agentes de programación como Claude Code y Codex pueden abrir imágenes de tu disco en photobaer, ejecutar filtros y comandos de menú, ver el resultado y guardarlo."
 
+#: app/src/app/Dialogs.tsx
+msgid "Collage"
+msgstr "Collage"
+
 #: app/src/LayersPanel.tsx
 msgid "Collapse {name}"
 msgstr "Contraer {name}"
@@ -2772,9 +3084,11 @@ msgstr "Recopilando…"
 #: app/src/app/menus.ts
 #: app/src/ChannelsPanel.tsx
 #: app/src/ColorDialog.tsx
+#: app/src/filters/LensTools.tsx
 #: app/src/i18n/choices.ts
 #: app/src/LayerStyleDialog.tsx
 #: app/src/shell/GradientEditor.tsx
+#: app/src/shell/KeyboardDialog.tsx
 #: app/src/shell/tools.ts
 #: app/src/TypePanels.tsx
 msgid "Color"
@@ -2792,6 +3106,10 @@ msgstr "Color {i}"
 #: app/src/app/Dialogs.tsx
 msgid "Color Adaptation"
 msgstr "Adaptación de color"
+
+#: app/src/SelectAndMaskDialog.tsx
+msgid "Color Aware"
+msgstr "Sensible al color"
 
 #: app/src/adjustments.ts
 msgid "Color B"
@@ -2843,6 +3161,10 @@ msgstr "Color G"
 msgid "Color Halftone"
 msgstr "Semitono de color"
 
+#: app/src/FileDialogs.tsx
+msgid "Color Handling"
+msgstr "Tratamiento del color"
+
 #: app/src/adjustments.ts
 msgid "Color Intensity"
 msgstr "Intensidad de color"
@@ -2851,6 +3173,10 @@ msgstr "Intensidad de color"
 #: app/src/filters/labels.ts
 msgid "Color Lookup"
 msgstr "Búsqueda de color"
+
+#: app/src/FileDialogs.tsx
+msgid "Color Management"
+msgstr "Gestión del color"
 
 #: app/src/app/colorSettings.ts
 msgid "Color management off: document numbers go to the display unchanged. For screen work without an ICC workflow."
@@ -2867,6 +3193,10 @@ msgstr "Modo de color"
 #: app/src/shell/GradientEditor.tsx
 msgid "Color model"
 msgstr "Modelo de color"
+
+#: app/src/shell/KeyboardDialog.tsx
+msgid "Color of {item}"
+msgstr "Color de {item}"
 
 #: app/src/i18n/history.ts
 #: app/src/layerStyle.ts
@@ -2893,6 +3223,10 @@ msgstr "Gama de colores"
 #: app/src/app/menus.ts
 msgid "Color Range…"
 msgstr "Gama de colores…"
+
+#: app/src/ExportDialogs.tsx
+msgid "Color Reduction"
+msgstr "Reducción de color"
 
 #: app/src/app/helpers.ts
 #: app/src/i18n/history.ts
@@ -2941,6 +3275,14 @@ msgstr "Tabla de colores necesita un documento en color indexado"
 #: app/src/app/menus.ts
 msgid "Color Table…"
 msgstr "Tabla de colores…"
+
+#: app/src/shell/PreferencesDialog.tsx
+msgid "Color Theme"
+msgstr "Tema de color"
+
+#: app/src/shell/PreferencesDialog.tsx
+msgid "Color Theme:"
+msgstr "Tema de color:"
 
 #: app/src/app/helpers.ts
 msgid "Color…"
@@ -2991,7 +3333,12 @@ msgstr "Combinar formas"
 msgid "Comic Book"
 msgstr "Cómic"
 
+#: app/src/VariablesDialogs.tsx
+msgid "Comma, semicolon or tab separated text; the first row names the variables."
+msgstr "Texto separado por comas, punto y coma o tabulaciones; la primera fila nombra las variables."
+
 #: app/src/HelpDialogs.tsx
+#: app/src/shell/KeyboardDialog.tsx
 msgid "Command"
 msgstr "Comando"
 
@@ -3055,6 +3402,14 @@ msgstr "Restringir proporciones"
 #: app/src/SvgDialog.tsx
 msgid "Constrain Proportions"
 msgstr "Restringir proporciones"
+
+#: app/src/filters/LensTools.tsx
+msgid "Constraint Tool"
+msgstr "Herramienta Restricción"
+
+#: app/src/filters/labels.ts
+msgid "Constraints"
+msgstr "Restricciones"
 
 #: app/src/filters/labels.ts
 msgid "Conté Crayon"
@@ -3170,6 +3525,10 @@ msgstr "Conversión"
 #: app/src/ColorDialog.tsx
 msgid "Conversion Options"
 msgstr "Opciones de conversión"
+
+#: app/src/ColorDialog.tsx
+msgid "Convert (preserve color appearance)"
+msgstr "Convertir (conservar el aspecto del color)"
 
 #: app/src/ColorDialog.tsx
 msgid "Convert document's colors to the working space"
@@ -3478,6 +3837,11 @@ msgstr "Crear droplet"
 msgid "Create Droplet…"
 msgstr "Crear droplet…"
 
+#: app/src/i18n/history.ts
+#: app/src/TimelinePanel.tsx
+msgid "Create Frame Animation"
+msgstr "Crear animación de fotogramas"
+
 #: app/src/app/menus.ts
 #: app/src/i18n/history.ts
 msgid "Create Layers"
@@ -3626,6 +3990,10 @@ msgstr "Trazado actual"
 msgid "Current size: {curW} × {curH} px"
 msgstr "Tamaño actual: {curW} × {curH} px"
 
+#: app/src/TimelinePanel.tsx
+msgid "Current time"
+msgstr "Hora actual"
+
 #: app/src/ToolPresetsPanel.tsx
 msgid "Current tool"
 msgstr "Herramienta actual"
@@ -3679,6 +4047,7 @@ msgstr "Curvas"
 #: app/src/ExportDialogs.tsx
 #: app/src/FileDialogs.tsx
 #: app/src/filters/labels.ts
+#: app/src/filters/LensTools.tsx
 #: app/src/levelsCurves.ts
 #: app/src/ModeDialog.tsx
 #: app/src/shell/TransformBar.tsx
@@ -3701,6 +4070,14 @@ msgstr "Color de relleno personalizado"
 msgid "Custom Pattern"
 msgstr "Motivo personalizado"
 
+#: app/src/app/Dialogs.tsx
+msgid "Custom Pixel Aspect Ratio"
+msgstr "Proporción de píxeles personalizada"
+
+#: app/src/app/menus.ts
+msgid "Custom Pixel Aspect Ratio…"
+msgstr "Proporción de píxeles personalizada…"
+
 #: app/src/ColorDialog.tsx
 msgid "Custom settings."
 msgstr "Ajustes personalizados."
@@ -3712,6 +4089,10 @@ msgstr "Forma personalizada"
 #: app/src/ShapesPanel.tsx
 msgid "Custom shape file"
 msgstr "Archivo de forma personalizada"
+
+#: app/src/app/presetManager.ts
+msgid "Custom Shapes"
+msgstr "Formas personalizadas"
 
 #: app/src/ModeDialog.tsx
 msgid "Custom..."
@@ -3725,6 +4106,10 @@ msgstr "Personalizado…"
 #: app/src/ColorDialog.tsx
 msgid "Customize Proof Condition"
 msgstr "Personalizar condición de prueba"
+
+#: app/src/shell/CustomizeToolbarDialog.tsx
+msgid "Customize Toolbar"
+msgstr "Personalizar barra de herramientas"
 
 #: app/src/app/menus.ts
 msgid "Cut"
@@ -3780,13 +4165,37 @@ msgstr "Cianes Y"
 msgid "Cycle Screen Modes (Shift backward)"
 msgstr "Recorrer modos de pantalla (Mayús hacia atrás)"
 
+#: app/src/app/Dialogs.tsx
+msgid "Cylindrical"
+msgstr "Cilíndrica"
+
 #: app/src/GlyphsPanel.tsx
 msgid "Cyrillic"
 msgstr "Cirílico"
 
+#: app/src/app/pixelAspect.ts
+msgid "D1/DV NTSC (0.91)"
+msgstr "D1/DV NTSC (0,91)"
+
+#: app/src/app/pixelAspect.ts
+msgid "D1/DV NTSC Widescreen (1.21)"
+msgstr "D1/DV NTSC panorámico (1,21)"
+
+#: app/src/app/pixelAspect.ts
+msgid "D1/DV PAL (1.09)"
+msgstr "D1/DV PAL (1,09)"
+
+#: app/src/app/pixelAspect.ts
+msgid "D1/DV PAL Widescreen (1.46)"
+msgstr "D1/DV PAL panorámico (1,46)"
+
 #: app/src/i18n/choices.ts
 msgid "Dab"
 msgstr "Toque"
+
+#: app/src/shell/PreferencesDialog.tsx
+msgid "Dark"
+msgstr "Oscuro"
 
 #: app/src/filters/labels.ts
 msgid "Dark Intensity"
@@ -3820,6 +4229,10 @@ msgstr "Más oscuro"
 msgid "Darker Color"
 msgstr "Color más oscuro"
 
+#: app/src/shell/PreferencesDialog.tsx
+msgid "Darkest"
+msgstr "Más oscuro"
+
 #: app/src/filters/labels.ts
 msgid "Darkness"
 msgstr "Oscuridad"
@@ -3835,6 +4248,26 @@ msgstr "Puntos de datos"
 #: app/src/VariablesDialogs.tsx
 msgid "Data Set"
 msgstr "Conjunto de datos"
+
+#: app/src/ExportDialogs.tsx
+msgid "data set name"
+msgstr "nombre del conjunto de datos"
+
+#: app/src/ExportDialogs.tsx
+msgid "Data Set Name"
+msgstr "Nombre del conjunto de datos"
+
+#: app/src/ExportDialogs.tsx
+msgid "DATA SET NAME"
+msgstr "NOMBRE DEL CONJUNTO DE DATOS"
+
+#: app/src/ExportDialogs.tsx
+msgid "Data Set Number (001)"
+msgstr "Número del conjunto de datos (001)"
+
+#: app/src/ExportDialogs.tsx
+msgid "Data Set Number (1)"
+msgstr "Número del conjunto de datos (1)"
 
 #: app/src/VariablesDialogs.tsx
 msgid "Data Sets"
@@ -3960,12 +4393,14 @@ msgid "Defringe…"
 msgstr "Eliminar halos…"
 
 #: app/src/ActionsPanel.tsx
+#: app/src/app/Dialogs.tsx
 #: app/src/app/menus.ts
 #: app/src/app/vectorCommands.ts
 #: app/src/FileDialogs.tsx
 #: app/src/filters/GalleryStack.tsx
 #: app/src/filters/RenderEditors.tsx
 #: app/src/NotesPanels.tsx
+#: app/src/PresetManagerDialog.tsx
 #: app/src/ToolPresetsPanel.tsx
 #: app/src/VariablesDialogs.tsx
 #: app/src/WorkspaceDialog.tsx
@@ -4033,6 +4468,10 @@ msgid "Delete Filter Mask"
 msgstr "Eliminar máscara de filtro"
 
 #: app/src/i18n/history.ts
+msgid "Delete Frame"
+msgstr "Eliminar fotograma"
+
+#: app/src/i18n/history.ts
 msgid "Delete Guide"
 msgstr "Eliminar guía"
 
@@ -4087,9 +4526,25 @@ msgstr "Eliminar trazado"
 msgid "Delete Path Component"
 msgstr "Eliminar componente de trazado"
 
+#: app/src/app/Dialogs.tsx
+msgid "Delete Pixel Aspect Ratio"
+msgstr "Eliminar proporción de píxeles"
+
+#: app/src/app/menus.ts
+msgid "Delete Pixel Aspect Ratio…"
+msgstr "Eliminar proporción de píxeles…"
+
 #: app/src/filters/VanishingPointDialog.tsx
 msgid "Delete Plane"
 msgstr "Eliminar plano"
+
+#: app/src/shell/KeyboardDialog.tsx
+msgid "Delete Set"
+msgstr "Eliminar conjunto"
+
+#: app/src/shell/KeyboardDialog.tsx
+msgid "Delete Shortcut"
+msgstr "Eliminar método abreviado"
 
 #: app/src/app/measureTools.tsx
 #: app/src/i18n/history.ts
@@ -4116,6 +4571,10 @@ msgstr "Eliminar espacio de trabajo"
 #: app/src/app/menus.ts
 msgid "Delete Workspace…"
 msgstr "Eliminar espacio de trabajo…"
+
+#: app/src/TimelinePanel.tsx
+msgid "Deletes selected frames"
+msgstr "Elimina los fotogramas seleccionados"
 
 #: app/src/adjustments.ts
 #: app/src/filters/labels.ts
@@ -4159,6 +4618,7 @@ msgstr "Autor de la descripción"
 msgid "Deselect"
 msgstr "Deseleccionar"
 
+#: app/src/ExportDialogs.tsx
 #: app/src/PdfDialog.tsx
 msgid "Deselect All"
 msgstr "Deseleccionar todo"
@@ -4198,6 +4658,10 @@ msgstr "Detectar caras"
 msgid "Detecting faces…"
 msgstr "Detectando caras…"
 
+#: app/src/shell/PreferencesDialog.tsx
+msgid "Device memory"
+msgstr "Memoria del dispositivo"
+
 #. placeholder {0}: bytes(nav.deviceMemory * 2 ** 30)
 #: app/src/app/systemInfo.ts
 msgid "Device memory: at least {0}"
@@ -4221,6 +4685,15 @@ msgstr "Diámetro"
 #: app/src/ModeDialog.tsx
 msgid "Diamond"
 msgstr "Rombo"
+
+#: app/src/CheckSpellingDialog.tsx
+msgid "Dictionaries"
+msgstr "Diccionarios"
+
+#: app/src/app/menus.ts
+#: app/src/CheckSpellingDialog.tsx
+msgid "Dictionaries…"
+msgstr "Diccionarios…"
 
 #: app/src/app/cameraData.ts
 msgid "Did not fire"
@@ -4423,6 +4896,21 @@ msgstr "El documento está en modo RGB"
 msgid "Document Is Square"
 msgstr "El documento es cuadrado"
 
+#: app/src/BatchDialog.tsx
+#: app/src/ExportDialogs.tsx
+msgid "document name"
+msgstr "nombre del documento"
+
+#: app/src/BatchDialog.tsx
+#: app/src/ExportDialogs.tsx
+msgid "Document Name"
+msgstr "Nombre del documento"
+
+#: app/src/BatchDialog.tsx
+#: app/src/ExportDialogs.tsx
+msgid "DOCUMENT NAME"
+msgstr "NOMBRE DEL DOCUMENTO"
+
 #: app/src/app/statusInfo.ts
 msgid "Document Profile"
 msgstr "Perfil del documento"
@@ -4445,6 +4933,10 @@ msgstr "Sobreexponer"
 msgid "Don't Color Manage This Document"
 msgstr "No gestionar el color de este documento"
 
+#: app/src/ColorDialog.tsx
+msgid "Don't convert (preserve color numbers)"
+msgstr "No convertir (conservar los valores de color)"
+
 #: app/src/app/Dialogs.tsx
 msgid "Don't Merge"
 msgstr "No combinar"
@@ -4461,7 +4953,10 @@ msgstr "Donar"
 msgid "Donate any amount"
 msgstr "Dona la cantidad que desees"
 
+#: app/src/CheckSpellingDialog.tsx
 #: app/src/FindReplaceDialog.tsx
+#: app/src/PresetManagerDialog.tsx
+#: app/src/shell/CustomizeToolbarDialog.tsx
 msgid "Done"
 msgstr "Hecho"
 
@@ -4503,6 +4998,10 @@ msgstr "Borrador"
 msgid "Drag a corner to adjust the plane, or drag inside a plane to move it."
 msgstr "Arrastra una esquina para ajustar el plano o arrastra dentro de un plano para moverlo."
 
+#: app/src/filters/LensTools.tsx
+msgid "Drag on the image to add a constraint; Shift-drag for a horizontal or vertical one. Drag the middle handle onto the curved edge."
+msgstr "Arrastre sobre la imagen para añadir una restricción; arrastre con Mayús para una horizontal o vertical. Arrastre el tirador central hasta el borde curvo."
+
 #: app/src/shell/DeformSession.tsx
 msgid "Drag pins. Shift-click an edge to straighten and lock it."
 msgstr "Arrastra los puntos. Mayús+clic en un borde para enderezarlo y bloquearlo."
@@ -4522,6 +5021,10 @@ msgstr "Arrastra para desplazar la vista previa."
 #: app/src/App.tsx
 msgid "drag to select, Shift add, Alt subtract"
 msgstr "arrastra para seleccionar, Mayús suma, Alt resta"
+
+#: app/src/shell/CustomizeToolbarDialog.tsx
+msgid "Drag tools or groups between the Toolbar list view and the Extra Tools list view to customize your toolbar."
+msgstr "Arrastre herramientas o grupos entre la vista de lista Barra de herramientas y la vista de lista Herramientas adicionales para personalizar la barra de herramientas."
 
 #: app/src/AnalysisDialogs.tsx
 msgid "Draw a ruler line first to measure a known length."
@@ -4611,6 +5114,10 @@ msgstr "Duplicar: {source}"
 msgid "Duplicate…"
 msgstr "Duplicar…"
 
+#: app/src/TimelinePanel.tsx
+msgid "Duplicates selected frames"
+msgstr "Duplica los fotogramas seleccionados"
+
 #: app/src/App.tsx
 msgid "Duplicating…"
 msgstr "Duplicando…"
@@ -4622,6 +5129,10 @@ msgstr "Duplicación"
 #: app/src/filters/labels.ts
 msgid "Dust & Scratches"
 msgstr "Polvo y rascaduras"
+
+#: app/src/app/pixelAspect.ts
+msgid "DVCPRO HD 1080 (1.5)"
+msgstr "DVCPRO HD 1080 (1,5)"
 
 #: app/src/ExportDialogs.tsx
 msgid "Each size downloads as its own file."
@@ -4697,6 +5208,10 @@ msgid "Edit gradient…"
 msgstr "Editar degradado…"
 
 #: app/src/PropertiesPanel.tsx
+msgid "Edit in {filter}…"
+msgstr "Editar en {filter}…"
+
+#: app/src/PropertiesPanel.tsx
 msgid "Edit in Liquify…"
 msgstr "Editar en Licuar…"
 
@@ -4727,6 +5242,14 @@ msgstr "Editar puntos"
 #: app/src/ModeDialog.tsx
 msgid "Edit Table..."
 msgstr "Editar tabla..."
+
+#: app/src/shell/ToolBar.tsx
+msgid "Edit Toolbar"
+msgstr "Editar barra de herramientas"
+
+#: app/src/shell/ToolBar.tsx
+msgid "Edit Toolbar…"
+msgstr "Editar barra de herramientas…"
 
 #: app/src/i18n/history.ts
 msgid "Edit Type Layer"
@@ -4773,8 +5296,8 @@ msgid "Email(s)"
 msgstr "Correo(s) electrónico(s)"
 
 #: app/src/ExportDialogs.tsx
-msgid "Embed File Info: copyright and contact (PNG and JPEG)"
-msgstr "Incrustar información de archivo: copyright y contacto (PNG y JPEG)"
+msgid "Embed File Info: copyright and contact (PNG, JPEG and WebP)"
+msgstr "Incrustar información del archivo: copyright y contacto (PNG, JPEG y WebP)"
 
 #: app/src/ExportDialogs.tsx
 msgid "Embed the color profile (PNG, JPEG and WebP)"
@@ -4796,6 +5319,10 @@ msgstr "Incrustando…"
 #: app/src/LayerStyleDialog.tsx
 msgid "Emboss"
 msgstr "Relieve"
+
+#: app/src/i18n/errors.ts
+msgid "Empty layers cannot become frames."
+msgstr "Las capas vacías no pueden convertirse en fotogramas."
 
 #: app/src/LayerStyleDialog.tsx
 #: app/src/shell/BrushPanels.tsx
@@ -4832,6 +5359,10 @@ msgstr "Activar máscara vectorial"
 msgid "Enabled"
 msgstr "Activado"
 
+#: app/src/VariablesDialogs.tsx
+msgid "Encoding"
+msgstr "Codificación"
+
 #: app/src/filters/labels.ts
 msgid "End Point Speed (end)"
 msgstr "Velocidad del punto final (final)"
@@ -4856,6 +5387,10 @@ msgstr "Mejorar contraste por canal"
 msgid "Enlarged"
 msgstr "Ampliado"
 
+#: app/src/shell/KeyboardDialog.tsx
+msgid "Enter a name for the set."
+msgstr "Escribe un nombre para el conjunto."
+
 #: app/src/shell/NumberInput.tsx
 msgid "Enter a number."
 msgstr "Introduce un número."
@@ -4878,6 +5413,7 @@ msgid "Enter a value that fits the step of {0}."
 msgstr "Introduce un valor que se ajuste al paso de {0}."
 
 #: app/src/app/helpers.ts
+#: app/src/ScriptDialogs.tsx
 msgid "Entropy"
 msgstr "Entropía"
 
@@ -5040,19 +5576,39 @@ msgstr "Preferencias de exportación"
 msgid "Export Preferences…"
 msgstr "Preferencias de exportación…"
 
+#: app/src/PresetManagerDialog.tsx
+msgid "Export Presets"
+msgstr "Exportar ajustes preestablecidos"
+
+#: app/src/ExportDialogs.tsx
+msgid "Export the layers of each layer comp"
+msgstr "Exportar las capas de cada composición de capas"
+
 #: app/src/FileDialogs.tsx
 msgid "Export..."
 msgstr "Exportar..."
 
 #: app/src/NotesPanels.tsx
+#: app/src/PresetManagerDialog.tsx
 msgid "Export…"
 msgstr "Exportar…"
 
-#. placeholder {0}: nodes.length
-#. placeholder {1}: node.name
+#: app/src/app/menus.ts
+msgctxt "preferences"
+msgid "Export…"
+msgstr "Exportar…"
+
+#: app/src/PresetManagerDialog.tsx
+msgid "Export/Import Presets"
+msgstr "Exportar/importar ajustes preestablecidos"
+
+#: app/src/app/menus.ts
+msgid "Export/Import Presets…"
+msgstr "Exportar/importar ajustes preestablecidos…"
+
 #: app/src/App.tsx
-msgid "Exporting {n} of {0}: {1}…"
-msgstr "Exportando {n} de {0}: {1}…"
+msgid "Exporting {n} of {total}: {name}…"
+msgstr "Exportando {n} de {total}: {name}…"
 
 #: app/src/App.tsx
 msgid "Exporting…"
@@ -5102,6 +5658,14 @@ msgstr "Extender"
 msgid "Extend Plane"
 msgstr "Extender plano"
 
+#: app/src/BatchDialog.tsx
+msgid "extension"
+msgstr "extensión"
+
+#: app/src/BatchDialog.tsx
+msgid "EXTENSION"
+msgstr "EXTENSIÓN"
+
 #: app/src/app/Dialogs.tsx
 msgid "Extra Bold"
 msgstr "Extranegrita"
@@ -5109,6 +5673,10 @@ msgstr "Extranegrita"
 #: app/src/app/typeMenu.ts
 msgid "Extra Large"
 msgstr "Extragrande"
+
+#: app/src/shell/CustomizeToolbarDialog.tsx
+msgid "Extra Tools"
+msgstr "Herramientas adicionales"
 
 #: app/src/filters/labels.ts
 msgid "Extrude"
@@ -5146,6 +5714,10 @@ msgstr "Ojos"
 msgid "F-Stop"
 msgstr "Número f"
 
+#: app/src/filters/labels.ts
+msgid "Face"
+msgstr "Cara"
+
 #: app/src/filters/LiquifyDialog.tsx
 msgid "Face #{n}"
 msgstr "Cara n.º {n}"
@@ -5169,6 +5741,10 @@ msgstr "Licuar con reconocimiento de caras"
 #: app/src/filters/labels.ts
 msgid "Facet"
 msgstr "Faceta"
+
+#: app/src/app/Dialogs.tsx
+msgid "Factor"
+msgstr "Factor"
 
 #: app/src/adjustments.ts
 #: app/src/shell/BrushPanels.tsx
@@ -5250,6 +5826,14 @@ msgstr "Desenfoque de campo"
 msgid "File"
 msgstr "Archivo"
 
+#: app/src/shell/PreferencesDialog.tsx
+msgid "File Handling"
+msgstr "Gestión de archivos"
+
+#: app/src/app/menus.ts
+msgid "File Handling…"
+msgstr "Gestión de archivos…"
+
 #: app/src/FileDialogs.tsx
 #: app/src/i18n/history.ts
 msgid "File Info"
@@ -5267,6 +5851,27 @@ msgstr "Se acortaron los valores de la información de archivo que superaban los
 msgid "File Info…"
 msgstr "Información de archivo…"
 
+#: app/src/shell/PreferencesDialog.tsx
+msgid "File List"
+msgstr "Lista de archivos"
+
+#: app/src/BatchDialog.tsx
+msgid "File name part {part}"
+msgstr "Parte {part} del nombre de archivo"
+
+#: app/src/ExportDialogs.tsx
+msgid "File Name Prefix"
+msgstr "Prefijo del nombre de archivo"
+
+#: app/src/BatchDialog.tsx
+#: app/src/ExportDialogs.tsx
+msgid "File Naming"
+msgstr "Nomenclatura de archivos"
+
+#: app/src/ExportDialogs.tsx
+msgid "File naming part {part}"
+msgstr "Parte {part} de la nomenclatura de archivos"
+
 #. placeholder {0}: yesNo(typeof env.showOpenFilePicker === 'function')
 #: app/src/app/systemInfo.ts
 msgid "File System Access: {0}"
@@ -5276,6 +5881,10 @@ msgstr "File System Access: {0}"
 #: app/src/ScriptDialogs.tsx
 msgid "File Type"
 msgstr "Tipo de archivo"
+
+#: app/src/shell/PreferencesDialog.tsx
+msgid "files"
+msgstr "archivos"
 
 #: app/src/BatchDialog.tsx
 #: app/src/ScriptDialogs.tsx
@@ -5480,6 +6089,10 @@ msgstr "Termina la edición actual antes de purgar la historia."
 #: app/src/app/cameraData.ts
 msgid "Fired"
 msgstr "Se disparó"
+
+#: app/src/shell/PreferencesDialog.tsx
+msgid "First grid color"
+msgstr "Primer color de cuadrícula"
 
 #: app/src/shell/TransformBar.tsx
 #: app/src/TypePanels.tsx
@@ -5763,6 +6376,10 @@ msgstr "Nivel de frontal"
 msgid "Forehead"
 msgstr "Frente"
 
+#: app/src/TimelinePanel.tsx
+msgid "Forever"
+msgstr "Siempre"
+
 #: app/src/BatchDialog.tsx
 #: app/src/ExportDialogs.tsx
 msgid "Format"
@@ -5795,13 +6412,38 @@ msgstr "Fragmento"
 msgid "Frame"
 msgstr "Marco"
 
+#: app/src/i18n/errors.ts
+msgid "frame animations are not stored in PSD; the current frame is saved"
+msgstr "las animaciones de fotogramas no se guardan en PSD; se guarda el fotograma actual"
+
 #: app/src/filters/labels.ts
 msgid "Frame Color"
 msgstr "Color del marco"
 
+#: app/src/TimelinePanel.tsx
+msgid "Frame delay"
+msgstr "Retardo del fotograma"
+
+#: app/src/TimelinePanel.tsx
+msgid "Frame delay in seconds"
+msgstr "Retardo del fotograma en segundos"
+
+#: app/src/app/menus.ts
+#: app/src/i18n/history.ts
+msgid "Frame from Layers"
+msgstr "Marco desde capas"
+
 #: app/src/filters/labels.ts
 msgid "Frame Width"
 msgstr "Anchura del marco"
+
+#: app/src/TimelinePanel.tsx
+msgid "Frames"
+msgstr "Fotogramas"
+
+#: app/src/i18n/errors.ts
+msgid "frames are saved as groups with a vector mask in PSD"
+msgstr "los fotogramas se guardan en PSD como grupos con una máscara vectorial"
 
 #: app/src/i18n/choices.ts
 msgid "Free"
@@ -5925,9 +6567,17 @@ msgstr "Gaussiano"
 msgid "Gaussian Blur"
 msgstr "Desenfoque gaussiano"
 
+#: app/src/shell/PreferencesDialog.tsx
+msgid "General"
+msgstr "General"
+
 #: app/src/app/colorSettings.ts
 msgid "General-purpose settings for screen and print. sRGB working space; embedded profiles are kept and mismatches are handled without asking."
 msgstr "Ajustes de uso general para pantalla e impresión. Espacio de trabajo sRGB; se conservan los perfiles incrustados y las discrepancias se resuelven sin preguntar."
+
+#: app/src/app/menus.ts
+msgid "General…"
+msgstr "General…"
 
 #: app/src/app/menus.ts
 msgid "Generate"
@@ -5944,6 +6594,14 @@ msgstr "Se generaron {count} recurso(s); {failed} fallaron: {list}"
 #: app/src/App.tsx
 msgid "Generated {count} asset(s)."
 msgstr "Se generaron {count} recurso(s)."
+
+#: app/src/filters/LensTools.tsx
+msgid "Geometric Distortion"
+msgstr "Distorsión geométrica"
+
+#: app/src/app/Dialogs.tsx
+msgid "Geometric Distortion Correction"
+msgstr "Corrección de distorsión geométrica"
 
 #: app/src/GlyphsPanel.tsx
 msgid "Geometric Shapes"
@@ -6012,6 +6670,10 @@ msgstr "Glifos"
 msgid "Glyphs Panel"
 msgstr "Panel Glifos"
 
+#: app/src/TimelinePanel.tsx
+msgid "Go to first frame"
+msgstr "Ir al primer fotograma"
+
 #: app/src/i18n/choices.ts
 msgid "Golden Ratio"
 msgstr "Proporción áurea"
@@ -6064,6 +6726,7 @@ msgstr "Degradado…"
 
 #: app/src/App.tsx
 #: app/src/app/menus.ts
+#: app/src/app/presetManager.ts
 #: app/src/PresetPanels.tsx
 msgid "Gradients"
 msgstr "Degradados"
@@ -6110,6 +6773,7 @@ msgstr "Pluma gráfica"
 #: app/src/filters/LiquifyDialog.tsx
 #: app/src/ImageCalcDialog.tsx
 #: app/src/LayerStyleDialog.tsx
+#: app/src/shell/KeyboardDialog.tsx
 msgid "Gray"
 msgstr "Gris"
 
@@ -6162,6 +6826,7 @@ msgstr "Griego"
 #: app/src/InspectionPanels.tsx
 #: app/src/LayerStyleDialog.tsx
 #: app/src/levelsCurves.ts
+#: app/src/shell/KeyboardDialog.tsx
 msgid "Green"
 msgstr "Verde"
 
@@ -6224,9 +6889,17 @@ msgstr "Verdes Y"
 msgid "Grid"
 msgstr "Cuadrícula"
 
+#: app/src/shell/PreferencesDialog.tsx
+msgid "Grid Colors:"
+msgstr "Colores de cuadrícula:"
+
 #: app/src/filters/VanishingPointDialog.tsx
 msgid "Grid divisions"
 msgstr "Divisiones de la cuadrícula"
+
+#: app/src/shell/PreferencesDialog.tsx
+msgid "Grid Size:"
+msgstr "Tamaño de cuadrícula:"
 
 #: app/src/i18n/history.ts
 msgid "Grid Spacing"
@@ -6236,6 +6909,10 @@ msgstr "Espaciado de la cuadrícula"
 #: app/src/i18n/choices.ts
 msgid "Group"
 msgstr "Grupo"
+
+#: app/src/shell/CustomizeToolbarDialog.tsx
+msgid "Group {n}: {first}"
+msgstr "Grupo {n}: {first}"
 
 #: app/src/app/contextMenus.ts
 msgid "Group from Layers"
@@ -6343,6 +7020,10 @@ msgstr "Tonos HDR"
 #: app/src/app/menus.ts
 msgid "HDR Toning…"
 msgstr "Tonos HDR…"
+
+#: app/src/app/pixelAspect.ts
+msgid "HDV 1080/DVCPRO HD 720 (1.33)"
+msgstr "HDV 1080/DVCPRO HD 720 (1,33)"
 
 #: app/src/FileDialogs.tsx
 msgid "Headline"
@@ -6648,6 +7329,14 @@ msgstr "Tono/saturación"
 msgid "Huge"
 msgstr "Enorme"
 
+#: app/src/CheckSpellingDialog.tsx
+msgid "Hunspell Dictionaries"
+msgstr "Diccionarios Hunspell"
+
+#: app/src/ExportDialogs.tsx
+msgid "Hyphen"
+msgstr "Guion"
+
 #: app/src/TypePanels.tsx
 msgid "Hyphen Limit"
 msgstr "Límite de guiones"
@@ -6676,6 +7365,10 @@ msgstr "Si {cond}, reproducir la acción “{then}”; si no, reproducir la acci
 msgid "If Current"
 msgstr "Si actual"
 
+#: app/src/CheckSpellingDialog.tsx
+msgid "Ignore"
+msgstr "Omitir"
+
 #: app/src/FindReplaceDialog.tsx
 msgid "Ignore Accents"
 msgstr "Ignorar acentos"
@@ -6683,6 +7376,10 @@ msgstr "Ignorar acentos"
 #: app/src/shell/tools.ts
 msgid "Ignore Adjustment Layers"
 msgstr "Ignorar capas de ajuste"
+
+#: app/src/CheckSpellingDialog.tsx
+msgid "Ignore All"
+msgstr "Omitir todo"
 
 #: app/src/App.tsx
 msgid "Image"
@@ -6708,6 +7405,10 @@ msgstr "Recursos de imagen: no se eligió ninguna carpeta. Desactiva y activa Ar
 msgid "Image Balance"
 msgstr "Equilibrio de imagen"
 
+#: app/src/app/presetManager.ts
+msgid "Image data does not match its size."
+msgstr "Los datos de la imagen no coinciden con su tamaño."
+
 #: app/src/App.tsx
 #: app/src/app/Dialogs.tsx
 msgid "Image editing in your browser"
@@ -6716,6 +7417,10 @@ msgstr "Edición de imágenes en tu navegador"
 #: app/src/ExportDialogs.tsx
 msgid "Image height"
 msgstr "Alto de la imagen"
+
+#: app/src/shell/PreferencesDialog.tsx
+msgid "Image Interpolation:"
+msgstr "Interpolación de imagen:"
 
 #: app/src/FocusAreaDialog.tsx
 msgid "Image Noise Level"
@@ -6794,6 +7499,14 @@ msgstr "Importar plantilla de metadatos"
 msgid "Import PDF"
 msgstr "Importar PDF"
 
+#: app/src/PresetManagerDialog.tsx
+msgid "Import Presets"
+msgstr "Importar ajustes preestablecidos"
+
+#: app/src/filters/LensTools.tsx
+msgid "Import Profiles…"
+msgstr "Importar perfiles…"
+
 #: app/src/shell/SwatchesPanel.tsx
 msgid "Import swatches"
 msgstr "Importar muestras"
@@ -6806,9 +7519,14 @@ msgstr "Avisos de importación ({warningCount})"
 msgid "Import..."
 msgstr "Importar..."
 
+#: app/src/PresetManagerDialog.tsx
 #: app/src/VariablesDialogs.tsx
 msgid "Import…"
 msgstr "Importar…"
+
+#: app/src/PresetManagerDialog.tsx
+msgid "Imported from {fileName}: {parts}"
+msgstr "Importado desde {fileName}: {parts}"
 
 #: app/src/shell/tools.ts
 msgid "Impressionist"
@@ -7029,6 +7747,18 @@ msgstr "Puntos de intensidad"
 msgid "Intent"
 msgstr "Propósito"
 
+#: app/src/shell/PreferencesDialog.tsx
+msgid "Interface"
+msgstr "Interfaz"
+
+#: app/src/app/menus.ts
+msgid "Interface…"
+msgstr "Interfaz…"
+
+#: app/src/ExportDialogs.tsx
+msgid "Interlaced"
+msgstr "Entrelazado"
+
 #: app/src/app/proof.ts
 msgid "Internet Standard RGB"
 msgstr "RGB estándar de Internet"
@@ -7235,8 +7965,13 @@ msgid "Kernel"
 msgstr "Núcleo"
 
 #: app/src/HelpDialogs.tsx
+#: app/src/shell/KeyboardDialog.tsx
 msgid "Keyboard Shortcuts"
 msgstr "Métodos abreviados de teclado"
+
+#: app/src/shell/KeyboardDialog.tsx
+msgid "Keyboard Shortcuts and Menus"
+msgstr "Métodos abreviados de teclado y menús"
 
 #: app/src/app/menus.ts
 msgid "Keyboard Shortcuts…"
@@ -7256,6 +7991,7 @@ msgid "Knockout"
 msgstr "Cobertura"
 
 #: app/src/app/helpers.ts
+#: app/src/ScriptDialogs.tsx
 msgid "Kurtosis"
 msgstr "Curtosis"
 
@@ -7285,6 +8021,7 @@ msgstr "Tamaño de etiqueta"
 
 #: app/src/app/Dialogs.tsx
 #: app/src/ExportDialogs.tsx
+#: app/src/shell/PreferencesDialog.tsx
 msgid "Lanczos 3"
 msgstr "Lanczos 3"
 
@@ -7302,6 +8039,10 @@ msgstr "Modo horizontal"
 msgid "Language Options"
 msgstr "Opciones de idioma"
 
+#: app/src/CheckSpellingDialog.tsx
+msgid "Language:"
+msgstr "Idioma:"
+
 #. placeholder {0}: nav.language
 #. placeholder {1}: i18n.locale
 #: app/src/app/systemInfo.ts
@@ -7310,8 +8051,21 @@ msgstr "Idioma: {0}; interfaz: {1}"
 
 #: app/src/app/typeMenu.ts
 #: app/src/filters/GalleryStack.tsx
+#: app/src/shell/PreferencesDialog.tsx
 msgid "Large"
 msgstr "Grande"
+
+#: app/src/PresetManagerDialog.tsx
+msgid "Large List"
+msgstr "Lista grande"
+
+#: app/src/shell/PreferencesDialog.tsx
+msgid "Large Tabs"
+msgstr "Pestañas grandes"
+
+#: app/src/PresetManagerDialog.tsx
+msgid "Large Thumbnail"
+msgstr "Miniatura grande"
 
 #: app/src/i18n/choices.ts
 #: app/src/i18n/history.ts
@@ -7348,11 +8102,16 @@ msgstr "Latitud"
 msgid "Layer"
 msgstr "Capa"
 
+#: app/src/app/Dialogs.tsx
+msgid "Layer {n}"
+msgstr "Capa {n}"
+
 #: app/src/i18n/history.ts
 msgid "Layer Color"
 msgstr "Color de capa"
 
 #: app/src/App.tsx
+#: app/src/ExportDialogs.tsx
 msgid "Layer Comp"
 msgstr "Composición de capas"
 
@@ -7370,17 +8129,13 @@ msgstr "Opciones de composición de capas"
 msgid "Layer Comps"
 msgstr "Composiciones de capas"
 
-#: app/src/app/menus.ts
-msgid "Layer Comps to Files (JPEG)…"
-msgstr "Composiciones de capas en archivos (JPEG)…"
+#: app/src/ExportDialogs.tsx
+msgid "Layer Comps to Files"
+msgstr "Composiciones de capas a archivos"
 
 #: app/src/app/menus.ts
-msgid "Layer Comps to Files (PNG)…"
-msgstr "Composiciones de capas en archivos (PNG)…"
-
-#: app/src/app/menus.ts
-msgid "Layer Comps to Files (WebP)…"
-msgstr "Composiciones de capas en archivos (WebP)…"
+msgid "Layer Comps to Files…"
+msgstr "Composiciones de capas a archivos…"
 
 #: app/src/i18n/history.ts
 msgid "Layer Content Options"
@@ -7401,6 +8156,14 @@ msgstr "Bordes de capa"
 #: app/src/LayersPanel.tsx
 msgid "Layer filter"
 msgstr "Filtro de capas"
+
+#: app/src/i18n/history.ts
+msgid "Layer From Background"
+msgstr "Capa a partir de fondo"
+
+#: app/src/app/menus.ts
+msgid "Layer from Background…"
+msgstr "Capa a partir de fondo…"
 
 #: app/src/ActionDialogs.tsx
 msgid "Layer Has Effects"
@@ -7500,6 +8263,7 @@ msgstr "Capa vía cortar"
 #: app/src/App.tsx
 #: app/src/app/menus.ts
 #: app/src/LayersPanel.tsx
+#: app/src/shell/KeyboardDialog.tsx
 msgid "Layers"
 msgstr "Capas"
 
@@ -7511,6 +8275,7 @@ msgstr "Capas en archivos"
 msgid "Layers to Files…"
 msgstr "Capas en archivos…"
 
+#: app/src/app/Dialogs.tsx
 #: app/src/shell/DeformSession.tsx
 msgid "Layout"
 msgstr "Diseño"
@@ -7596,6 +8361,7 @@ msgstr "Objetivo"
 msgid "Lens Blur"
 msgstr "Desenfoque de lente"
 
+#: app/src/app/Dialogs.tsx
 #: app/src/filters/labels.ts
 msgid "Lens Correction"
 msgstr "Corrección de lente"
@@ -7611,6 +8377,11 @@ msgstr "Destello"
 #: app/src/app/cameraData.ts
 msgid "Lens Make"
 msgstr "Fabricante del objetivo"
+
+#: app/src/filters/labels.ts
+#: app/src/filters/LensTools.tsx
+msgid "Lens Profile"
+msgstr "Perfil de objetivo"
 
 #: app/src/filters/labels.ts
 msgid "Lens Type"
@@ -7676,6 +8447,10 @@ msgstr "Color de la luz"
 #: app/src/filters/labels.ts
 msgid "Light Direction"
 msgstr "Dirección de la luz"
+
+#: app/src/shell/PreferencesDialog.tsx
+msgid "Light Gray"
+msgstr "Gris claro"
 
 #: app/src/filters/labels.ts
 msgid "Light Intensity"
@@ -7841,6 +8616,10 @@ msgctxt "layer link"
 msgid "Linked"
 msgstr "Vinculada"
 
+#: app/src/App.tsx
+msgid "Linked files that could not be read: {missed}"
+msgstr "Archivos vinculados que no se pudieron leer: {missed}"
+
 #: app/src/i18n/errors.ts
 msgid "linked smart objects are saved without their source file"
 msgstr "los objetos inteligentes vinculados se guardan sin su archivo de origen"
@@ -7870,6 +8649,10 @@ msgstr "Licuar…"
 msgid "Load"
 msgstr "Cargar"
 
+#: app/src/CheckSpellingDialog.tsx
+msgid "Load (.aff and .dic):"
+msgstr "Cargar (.aff y .dic):"
+
 #: app/src/PathsPanel.tsx
 msgid "Load {name} as a selection"
 msgstr "Cargar {name} como selección"
@@ -7891,8 +8674,8 @@ msgid "Load actions"
 msgstr "Cargar acciones"
 
 #: app/src/ActionsPanel.tsx
-msgid "Load actions (.json)"
-msgstr "Cargar acciones (.json)"
+msgid "Load actions (.json, .atn)"
+msgstr "Cargar acciones (.json, .atn)"
 
 #: app/src/shell/tools.ts
 msgid "Load Brush After Each Stroke"
@@ -7927,6 +8710,10 @@ msgstr "Cargar capas"
 msgid "Load path as a selection"
 msgstr "Cargar trazado como selección"
 
+#: app/src/shell/CustomizeToolbarDialog.tsx
+msgid "Load Preset…"
+msgstr "Cargar ajuste preestablecido…"
+
 #: app/src/app/Dialogs.tsx
 #: app/src/i18n/history.ts
 msgid "Load Selection"
@@ -7945,18 +8732,28 @@ msgid "Load..."
 msgstr "Cargar..."
 
 #: app/src/ColorDialog.tsx
+#: app/src/PresetManagerDialog.tsx
 #: app/src/ShapesPanel.tsx
 #: app/src/shell/BrushPanels.tsx
 msgid "Load…"
 msgstr "Cargar…"
 
+#: app/src/PresetManagerDialog.tsx
+msgid "Loaded {count} from {fileName}; {warnings}"
+msgstr "Se cargaron {count} de {fileName}; {warnings}"
+
 #: app/src/ShapesPanel.tsx
 msgid "Loaded {count} from {fileName}; {warns}: {first}"
 msgstr "Se cargaron {count} de {fileName}; {warns}: {first}"
 
+#: app/src/PresetManagerDialog.tsx
 #: app/src/ShapesPanel.tsx
 msgid "Loaded {count} from {fileName}."
 msgstr "Se cargaron {count} de {fileName}."
+
+#: app/src/CheckSpellingDialog.tsx
+msgid "Loaded {name}."
+msgstr "{name} cargado."
 
 #: app/src/App.tsx
 msgid "Loading layers…"
@@ -8081,6 +8878,10 @@ msgstr "Trazos largos"
 msgid "Longitude"
 msgstr "Longitud"
 
+#: app/src/TimelinePanel.tsx
+msgid "Looping"
+msgstr "Repetición"
+
 #: app/src/filters/LiquifyDialog.tsx
 msgid "Loose"
 msgstr "Suelto"
@@ -8100,6 +8901,10 @@ msgstr "Suelto largo"
 #: app/src/i18n/choices.ts
 msgid "Loose Medium"
 msgstr "Suelto medio"
+
+#: app/src/ExportDialogs.tsx
+msgid "Lossy"
+msgstr "Con pérdida"
 
 #: app/src/FileDialogs.tsx
 #: app/src/filters/GalleryStack.tsx
@@ -8348,6 +9153,7 @@ msgstr "Radio máximo"
 
 #: app/src/app/helpers.ts
 #: app/src/filters/labels.ts
+#: app/src/ScriptDialogs.tsx
 msgid "Maximum"
 msgstr "Máximo"
 
@@ -8361,6 +9167,7 @@ msgstr "Quizá más tarde"
 
 #: app/src/app/helpers.ts
 #: app/src/InspectionPanels.tsx
+#: app/src/ScriptDialogs.tsx
 msgid "Mean"
 msgstr "Media"
 
@@ -8395,18 +9202,24 @@ msgstr "Cuadro de medios"
 #: app/src/app/helpers.ts
 #: app/src/filters/labels.ts
 #: app/src/InspectionPanels.tsx
+#: app/src/ScriptDialogs.tsx
 msgid "Median"
 msgstr "Mediana"
 
 #: app/src/app/typeMenu.ts
 #: app/src/filters/GalleryStack.tsx
 #: app/src/filters/LiquifyDialog.tsx
+#: app/src/shell/PreferencesDialog.tsx
 msgid "Medium"
 msgstr "Medio"
 
 #: app/src/filters/GalleryStack.tsx
 msgid "Medium Dots"
 msgstr "Puntos medios"
+
+#: app/src/shell/PreferencesDialog.tsx
+msgid "Medium Gray"
+msgstr "Gris medio"
 
 #: app/src/filters/GalleryStack.tsx
 msgid "Medium Lines"
@@ -8416,9 +9229,25 @@ msgstr "Líneas medias"
 msgid "Medium Strokes"
 msgstr "Trazos medios"
 
+#: app/src/shell/PreferencesDialog.tsx
+msgid "Memory Usage"
+msgstr "Uso de memoria"
+
+#: app/src/shell/KeyboardDialog.tsx
+msgid "Menu For:"
+msgstr "Menú para:"
+
 #: app/src/ActionDialogs.tsx
 msgid "Menu Item:"
 msgstr "Elemento de menú:"
+
+#: app/src/shell/KeyboardDialog.tsx
+msgid "Menus"
+msgstr "Menús"
+
+#: app/src/app/menus.ts
+msgid "Menus…"
+msgstr "Menús…"
 
 #: app/src/app/Dialogs.tsx
 msgid "Merge"
@@ -8452,8 +9281,8 @@ msgid "Merge to HDR Pro"
 msgstr "Combinar en HDR Pro"
 
 #: app/src/i18n/errors.ts
-msgid "Merge to HDR Pro needs at least two open documents, one per exposure."
-msgstr "Combinar en HDR Pro requiere al menos dos documentos abiertos, uno por exposición."
+msgid "Merge to HDR Pro needs at least two exposures: open two documents or choose two files."
+msgstr "Fusionar a HDR Pro necesita al menos dos exposiciones: abra dos documentos o elija dos archivos."
 
 #: app/src/i18n/errors.ts
 msgid "Merge to HDR Pro needs every exposure at the same pixel size."
@@ -8471,6 +9300,11 @@ msgstr "Combinar visibles"
 #: app/src/ImageCalcDialog.tsx
 msgid "Merged"
 msgstr "Combinado"
+
+#. placeholder {0}: files.length
+#: app/src/app/Dialogs.tsx
+msgid "Merges the {0} chosen files, in name order, as an exposure bracket."
+msgstr "Fusiona los {0} archivos elegidos, en orden de nombre, como una serie de exposiciones."
 
 #: app/src/app/Dialogs.tsx
 msgid "Merges the {docCount} open documents, in tab order, as an exposure bracket."
@@ -8577,6 +9411,7 @@ msgstr "Milímetros"
 
 #: app/src/app/helpers.ts
 #: app/src/filters/labels.ts
+#: app/src/ScriptDialogs.tsx
 msgid "Minimum"
 msgstr "Mínimo"
 
@@ -8711,6 +9546,11 @@ msgctxt "history step"
 msgid "Move"
 msgstr "Mover"
 
+#. placeholder {0}: name(tool)
+#: app/src/shell/CustomizeToolbarDialog.tsx
+msgid "Move {0} to"
+msgstr "Mover {0} a"
+
 #: app/src/LayerStyleDialog.tsx
 msgid "Move {label} down"
 msgstr "Mover {label} hacia abajo"
@@ -8732,6 +9572,7 @@ msgid "Move Copy"
 msgstr "Mover copia"
 
 #: app/src/filters/GalleryStack.tsx
+#: app/src/PresetManagerDialog.tsx
 msgid "Move Down"
 msgstr "Mover hacia abajo"
 
@@ -8763,7 +9604,12 @@ msgstr "Mover las chinchetas seleccionadas hacia atrás"
 msgid "Move the selected pins forward"
 msgstr "Mover las chinchetas seleccionadas hacia delante"
 
+#: app/src/shell/CustomizeToolbarDialog.tsx
+msgid "Move to…"
+msgstr "Mover a…"
+
 #: app/src/filters/GalleryStack.tsx
+#: app/src/PresetManagerDialog.tsx
 msgid "Move Up"
 msgstr "Mover hacia arriba"
 
@@ -8814,6 +9660,10 @@ msgctxt "layer filter"
 msgid "Name"
 msgstr "Nombre"
 
+#: app/src/PresetManagerDialog.tsx
+msgid "Name:"
+msgstr "Nombre:"
+
 #: app/src/VariablesDialogs.tsx
 msgid "Names use letters, digits and underscore, not starting with a digit."
 msgstr "Los nombres usan letras, dígitos y guion bajo, y no pueden empezar por un dígito."
@@ -8826,6 +9676,7 @@ msgstr "Navegador"
 
 #: app/src/app/Dialogs.tsx
 #: app/src/ExportDialogs.tsx
+#: app/src/shell/PreferencesDialog.tsx
 msgid "Nearest Neighbor"
 msgstr "Vecino más próximo"
 
@@ -8926,6 +9777,7 @@ msgstr "Nuevo grupo"
 
 #: app/src/app/menus.ts
 #: app/src/i18n/history.ts
+#: app/src/shell/CustomizeToolbarDialog.tsx
 msgid "New Group"
 msgstr "Nuevo grupo"
 
@@ -8960,6 +9812,7 @@ msgstr "Nueva imagen"
 msgid "New layer"
 msgstr "Nueva capa"
 
+#: app/src/app/Dialogs.tsx
 #: app/src/app/menus.ts
 #: app/src/FocusAreaDialog.tsx
 #: app/src/i18n/history.ts
@@ -9000,6 +9853,14 @@ msgstr "Nueva selección"
 msgid "New set"
 msgstr "Nuevo conjunto"
 
+#: app/src/shell/KeyboardDialog.tsx
+msgid "New set name:"
+msgstr "Nombre del conjunto nuevo:"
+
+#: app/src/shell/KeyboardDialog.tsx
+msgid "New Set…"
+msgstr "Nuevo conjunto…"
+
 #: app/src/app/Dialogs.tsx
 msgid "New size: {newSize}"
 msgstr "Tamaño nuevo: {newSize}"
@@ -9038,6 +9899,14 @@ msgstr "Nombre de la herramienta preestablecida nueva"
 msgid "New Type Layer"
 msgstr "Nueva capa de texto"
 
+#: app/src/i18n/history.ts
+msgid "New Video Layer"
+msgstr "Nueva capa de vídeo"
+
+#: app/src/app/menus.ts
+msgid "New Video Layer from File…"
+msgstr "Nueva capa de vídeo desde archivo…"
+
 #: app/src/app/menus.ts
 msgid "New Workspace…"
 msgstr "Nuevo espacio de trabajo…"
@@ -9045,6 +9914,10 @@ msgstr "Nuevo espacio de trabajo…"
 #: app/src/app/menus.ts
 msgid "New…"
 msgstr "Nuevo…"
+
+#: app/src/shell/PreferencesDialog.tsx
+msgid "Next"
+msgstr "Siguiente"
 
 #: app/src/VariablesDialogs.tsx
 msgid "Next data set"
@@ -9118,6 +9991,22 @@ msgstr "No hay ningún conjunto de datos llamado \"{name}\"."
 msgid "No default type styles have been saved yet."
 msgstr "Aún no se ha guardado ningún estilo de texto predeterminado."
 
+#: app/src/TimelinePanel.tsx
+msgid "No delay"
+msgstr "Sin retardo"
+
+#: app/src/CheckSpellingDialog.tsx
+msgid "No dictionary is loaded."
+msgstr "No hay ningún diccionario cargado."
+
+#: app/src/CheckSpellingDialog.tsx
+msgid "No dictionary is loaded. Load a Hunspell dictionary (an .aff and a .dic file) in Preferences > Dictionaries."
+msgstr "No hay ningún diccionario cargado. Cargue un diccionario Hunspell (un archivo .aff y un archivo .dic) en Preferencias > Diccionarios."
+
+#: app/src/ExportDialogs.tsx
+msgid "No Dither"
+msgstr "Sin tramado"
+
 #: app/src/App.tsx
 msgid "No document"
 msgstr "Ningún documento"
@@ -9183,6 +10072,10 @@ msgstr "No se encontró ninguna coincidencia."
 msgid "No matching commands"
 msgstr "No hay comandos coincidentes"
 
+#: app/src/filters/LensTools.tsx
+msgid "No matching lens profile"
+msgstr "Ningún perfil de objetivo coincidente"
+
 #: app/src/NotesPanels.tsx
 msgid "No measurements recorded."
 msgstr "No hay medidas registradas."
@@ -9210,6 +10103,10 @@ msgstr "Sin ajuste preestablecido"
 #: app/src/NewDocumentDialog.tsx
 msgid "No presets match."
 msgstr "Ningún ajuste preestablecido coincide."
+
+#: app/src/PresetManagerDialog.tsx
+msgid "No presets."
+msgstr "No hay ajustes preestablecidos."
 
 #: app/src/App.tsx
 msgid "No properties"
@@ -9248,6 +10145,7 @@ msgid "No smart object contents are open."
 msgstr "No hay ningún contenido de objeto inteligente abierto."
 
 #: app/src/App.tsx
+#: app/src/SelectAndMaskDialog.tsx
 msgid "No subject found"
 msgstr "No se ha encontrado ningún sujeto"
 
@@ -9267,6 +10165,7 @@ msgstr "No hay ninguna sesión de Punto de fuga abierta."
 msgid "No. of Levels"
 msgstr "N.º de niveles"
 
+#: app/src/ExportDialogs.tsx
 #: app/src/filters/schema.ts
 #: app/src/LayerStyleDialog.tsx
 #: app/src/ModeDialog.tsx
@@ -9290,11 +10189,13 @@ msgstr "los degradados de ruido se importaron como un degradado de negro a blanc
 #: app/src/ExportDialogs.tsx
 #: app/src/FileDialogs.tsx
 #: app/src/filters/GalleryStack.tsx
+#: app/src/filters/LensTools.tsx
 #: app/src/i18n/choices.ts
 #: app/src/InspectionPanels.tsx
 #: app/src/LayerStyleDialog.tsx
 #: app/src/ModeDialog.tsx
 #: app/src/shell/BrushPanels.tsx
+#: app/src/shell/PreferencesDialog.tsx
 #: app/src/shell/TransformBar.tsx
 #: app/src/shell/typecommands.ts
 #: app/src/TypePanels.tsx
@@ -9314,6 +10215,11 @@ msgstr "Ninguna"
 
 #: app/src/filters/LiquifyDialog.tsx
 msgctxt "liquify mask"
+msgid "None"
+msgstr "Ninguno"
+
+#: app/src/shell/KeyboardDialog.tsx
+msgctxt "menu color"
 msgid "None"
 msgstr "Ninguno"
 
@@ -9366,6 +10272,10 @@ msgstr "Anchura de la nariz"
 msgid "Not defined"
 msgstr "No definido"
 
+#: app/src/CheckSpellingDialog.tsx
+msgid "Not in Dictionary:"
+msgstr "No está en el diccionario:"
+
 #: app/src/VariablesDialogs.tsx
 msgid "not loaded"
 msgstr "no cargado"
@@ -9394,6 +10304,10 @@ msgstr "Texto de la nota"
 msgid "Notes"
 msgstr "Notas"
 
+#: app/src/PresetManagerDialog.tsx
+msgid "Nothing was imported from {fileName}: {reason}"
+msgstr "No se importó nada de {fileName}: {reason}"
+
 #: app/src/filters/labels.ts
 msgid "NTSC Colors"
 msgstr "Colores NTSC"
@@ -9413,6 +10327,10 @@ msgstr "Número de mosaicos"
 #: app/src/filters/GalleryStack.tsx
 msgid "Oak"
 msgstr "Roble"
+
+#: app/src/SelectAndMaskDialog.tsx
+msgid "Object Aware"
+msgstr "Sensible al objeto"
 
 #: app/src/App.tsx
 #: app/src/i18n/history.ts
@@ -9453,6 +10371,7 @@ msgstr "Pintura al óleo"
 #: app/src/app/Dialogs.tsx
 #: app/src/BatchDialog.tsx
 #: app/src/ChannelsPanel.tsx
+#: app/src/CheckSpellingDialog.tsx
 #: app/src/ColorDialog.tsx
 #: app/src/DocumentDialogs.tsx
 #: app/src/ExportDialogs.tsx
@@ -9466,10 +10385,14 @@ msgstr "Pintura al óleo"
 #: app/src/MissingFonts.tsx
 #: app/src/ModeDialog.tsx
 #: app/src/PdfDialog.tsx
+#: app/src/PresetManagerDialog.tsx
+#: app/src/RawDialog.tsx
 #: app/src/ScriptDialogs.tsx
 #: app/src/SelectAndMaskDialog.tsx
 #: app/src/shell/ColorPicker.tsx
 #: app/src/shell/GradientEditor.tsx
+#: app/src/shell/KeyboardDialog.tsx
+#: app/src/shell/PreferencesDialog.tsx
 #: app/src/SvgDialog.tsx
 #: app/src/TypePanels.tsx
 #: app/src/VariablesDialogs.tsx
@@ -9509,12 +10432,9 @@ msgid "On White (T)"
 msgstr "Sobre blanco (T)"
 
 #: app/src/i18n/choices.ts
+#: app/src/TimelinePanel.tsx
 msgid "Once"
 msgstr "Una vez"
-
-#: app/src/ExportDialogs.tsx
-msgid "One file per data set, named after the document and the data set."
-msgstr "Un archivo por conjunto de datos, con el nombre del documento y del conjunto de datos."
 
 #: app/src/filters/GalleryStack.tsx
 msgid "One Flame Along Path"
@@ -9531,6 +10451,10 @@ msgstr "Papel cebolla (O)"
 #: app/src/i18n/errors.ts
 msgid "Only pixel layers and smart objects can be warped."
 msgstr "Solo se pueden deformar las capas de píxeles y los objetos inteligentes."
+
+#: app/src/i18n/errors.ts
+msgid "Only pixel layers and smart objects can become frames."
+msgstr "Solo las capas de píxeles y los objetos inteligentes pueden convertirse en fotogramas."
 
 #: app/src/i18n/errors.ts
 msgid "only the first pattern overlay is stored in PSD"
@@ -9610,6 +10534,10 @@ msgstr "Abriendo {0}…"
 msgid "Opening contents…"
 msgstr "Abriendo contenido…"
 
+#: app/src/App.tsx
+msgid "Opening video…"
+msgstr "Abriendo vídeo…"
+
 #: app/src/app/typeMenu.ts
 msgid "OpenType"
 msgstr "OpenType"
@@ -9623,6 +10551,7 @@ msgid "Optimized"
 msgstr "Optimizado"
 
 #: app/src/app/menus.ts
+#: app/src/shell/PreferencesDialog.tsx
 msgid "Options"
 msgstr "Opciones"
 
@@ -9631,6 +10560,7 @@ msgid "Options…"
 msgstr "Opciones…"
 
 #: app/src/app/layerLinks.ts
+#: app/src/shell/KeyboardDialog.tsx
 msgid "Orange"
 msgstr "Naranja"
 
@@ -9689,6 +10619,10 @@ msgstr "Otros cursores"
 #: app/src/app/shortcutList.ts
 msgid "Other Keys"
 msgstr "Otras teclas"
+
+#: app/src/TimelinePanel.tsx
+msgid "Other…"
+msgstr "Otro…"
 
 #: app/src/filters/GalleryStack.tsx
 msgid "Out From Center"
@@ -9783,6 +10717,14 @@ msgstr "Colores de sobreimpresión"
 msgid "Overprint Colors…"
 msgstr "Colores de sobreimpresión…"
 
+#: app/src/BatchDialog.tsx
+msgid "Override Action \"Open\" Commands"
+msgstr "Omitir comandos «Abrir» de la acción"
+
+#: app/src/BatchDialog.tsx
+msgid "Override Action \"Save As\" Commands"
+msgstr "Omitir comandos «Guardar como» de la acción"
+
 #: app/src/shell/BrushPanels.tsx
 msgid "Override Pressure"
 msgstr "Anular presión"
@@ -9831,6 +10773,14 @@ msgstr "Paleta"
 #: app/src/filters/labels.ts
 msgid "Palette Knife"
 msgstr "Espátula"
+
+#: app/src/shell/KeyboardDialog.tsx
+msgid "Panel Menu Command"
+msgstr "Comando del menú del panel"
+
+#: app/src/shell/KeyboardDialog.tsx
+msgid "Panel Menus"
+msgstr "Menús de panel"
 
 #: app/src/app/typeMenu.ts
 msgid "Panels"
@@ -9937,6 +10887,10 @@ msgstr "Pegar fuera"
 msgid "Paste Outside needs a selection."
 msgstr "Pegar fuera requiere una selección."
 
+#: app/src/ColorDialog.tsx
+msgid "Paste Profile Mismatch"
+msgstr "Discordancia de perfiles al pegar"
+
 #: app/src/app/vectorCommands.ts
 #: app/src/i18n/history.ts
 msgid "Paste Shape Attributes"
@@ -9991,6 +10945,10 @@ msgstr "Buscatrazos"
 msgid "Paths"
 msgstr "Trazados"
 
+#: app/src/ExportDialogs.tsx
+msgid "Paths to SVG"
+msgstr "Trazados a SVG"
+
 #: app/src/app/menus.ts
 msgid "Paths to SVG…"
 msgstr "Trazados a SVG…"
@@ -10035,6 +10993,10 @@ msgstr "Nombre del motivo"
 msgid "Pattern Overlay"
 msgstr "Superposición de motivo"
 
+#: app/src/app/menus.ts
+msgid "Pattern Preview"
+msgstr "Vista previa de motivo"
+
 #: app/src/i18n/errors.ts
 msgid "pattern scale, angle and link of fill layers and strokes are not stored in PSD"
 msgstr "la escala, el ángulo y el vínculo del motivo de las capas de relleno y los contornos no se guardan en PSD"
@@ -10055,9 +11017,14 @@ msgstr "Motivo…"
 
 #: app/src/App.tsx
 #: app/src/app/menus.ts
+#: app/src/app/presetManager.ts
 #: app/src/PresetPanels.tsx
 msgid "Patterns"
 msgstr "Motivos"
+
+#: app/src/app/presetManager.ts
+msgid "Patterns keep their order."
+msgstr "Los motivos conservan su orden."
 
 #: app/src/PdfDialog.tsx
 msgid "PDF password"
@@ -10117,11 +11084,20 @@ msgid "Percent"
 msgstr "Porcentaje"
 
 #: app/src/app/colorSettings.ts
+#: app/src/ExportDialogs.tsx
 #: app/src/i18n/choices.ts
 #: app/src/LayerStyleDialog.tsx
 #: app/src/shell/GradientEditor.tsx
 msgid "Perceptual"
 msgstr "Perceptual"
+
+#: app/src/shell/PreferencesDialog.tsx
+msgid "Performance"
+msgstr "Rendimiento"
+
+#: app/src/app/menus.ts
+msgid "Performance…"
+msgstr "Rendimiento…"
 
 #: app/src/app/measure.ts
 msgid "Perimeter"
@@ -10161,13 +11137,26 @@ msgstr "Foto"
 msgid "Photo Filter"
 msgstr "Filtro de fotografía"
 
+#: app/src/shell/KeyboardDialog.tsx
+msgid "photobaer Defaults"
+msgstr "Valores predeterminados de photobaer"
+
+#: app/src/shell/KeyboardDialog.tsx
+msgid "photobaer Defaults (modified)"
+msgstr "Valores predeterminados de photobaer (modificado)"
+
 #: app/src/app/Dialogs.tsx
 msgid "photobaer is free and open source. Your support helps keep it alive and maintained."
 msgstr "photobaer es gratuito y de código abierto. Tu apoyo ayuda a mantenerlo vivo y actualizado."
 
 #: app/src/HelpDialogs.tsx
+#: app/src/shell/KeyboardDialog.tsx
 msgid "photobaer Keyboard Shortcuts"
 msgstr "Métodos abreviados de teclado de photobaer"
+
+#: app/src/FileDialogs.tsx
+msgid "photobaer Manages Colors"
+msgstr "photobaer gestiona los colores"
 
 #: app/src/App.tsx
 msgid "photobaer on GitHub"
@@ -10245,6 +11234,16 @@ msgstr "Pino"
 #: app/src/filters/labels.ts
 msgid "Pins"
 msgstr "Chinchetas"
+
+#: app/src/app/Dialogs.tsx
+#: app/src/app/menus.ts
+#: app/src/i18n/history.ts
+msgid "Pixel Aspect Ratio"
+msgstr "Proporción de píxeles"
+
+#: app/src/app/menus.ts
+msgid "Pixel Aspect Ratio Correction"
+msgstr "Corrección de proporción de píxeles"
 
 #: app/src/app/cameraData.ts
 msgid "Pixel Dimension X"
@@ -10365,6 +11364,10 @@ msgstr "Plataforma: {platform}"
 msgid "Play"
 msgstr "Reproducir"
 
+#: app/src/TimelinePanel.tsx
+msgid "Play animation"
+msgstr "Reproducir animación"
+
 #: app/src/ActionsPanel.tsx
 msgid "Play the selected action"
 msgstr "Reproducir la acción seleccionada"
@@ -10481,8 +11484,13 @@ msgstr "Posterizar"
 msgid "Precise"
 msgstr "Preciso"
 
+#: app/src/shell/PreferencesDialog.tsx
+msgid "Preference pages"
+msgstr "Páginas de preferencias"
+
 #: app/src/app/menus.ts
 #: app/src/ScriptDialogs.tsx
+#: app/src/shell/PreferencesDialog.tsx
 msgid "Preferences"
 msgstr "Preferencias"
 
@@ -10527,9 +11535,42 @@ msgstr "Categorías de ajustes preestablecidos"
 msgid "Preset Details"
 msgstr "Detalles del ajuste preestablecido"
 
+#: app/src/app/presetManager.ts
+msgid "Preset file version {version} is not supported."
+msgstr "La versión {version} del archivo de ajustes preestablecidos no es compatible."
+
+#: app/src/PresetManagerDialog.tsx
+msgid "Preset Manager"
+msgstr "Administrador de ajustes preestablecidos"
+
+#: app/src/app/menus.ts
+msgid "Preset Manager…"
+msgstr "Administrador de ajustes preestablecidos…"
+
 #: app/src/ToolPresetsPanel.tsx
 msgid "Preset name"
 msgstr "Nombre del ajuste preestablecido"
+
+#: app/src/PresetManagerDialog.tsx
+msgid "Preset Type:"
+msgstr "Tipo de ajuste preestablecido:"
+
+#: app/src/PresetManagerDialog.tsx
+msgid "Preset Types"
+msgstr "Tipos de ajustes preestablecidos"
+
+#: app/src/app/menus.ts
+#: app/src/PresetManagerDialog.tsx
+msgid "Presets"
+msgstr "Ajustes preestablecidos"
+
+#: app/src/PresetManagerDialog.tsx
+msgid "Presets exported."
+msgstr "Ajustes preestablecidos exportados."
+
+#: app/src/shell/KeyboardDialog.tsx
+msgid "Press keys"
+msgstr "Pulsar teclas"
 
 #: app/src/filters/LiquifyDialog.tsx
 #: app/src/shell/BrushPanels.tsx
@@ -10552,12 +11593,17 @@ msgstr "Presión para intensidad"
 msgid "Pressure from a stylus is not available yet."
 msgstr "La presión de un lápiz óptico aún no está disponible."
 
+#: app/src/shell/PreferencesDialog.tsx
+msgid "Prev"
+msgstr "Anterior"
+
 #: app/src/ColorDialog.tsx
 #: app/src/filters/FilterDialog.tsx
 #: app/src/filters/VanishingPointDialog.tsx
 #: app/src/FocusAreaDialog.tsx
 #: app/src/ImageCalcDialog.tsx
 #: app/src/LayerStyleDialog.tsx
+#: app/src/RawDialog.tsx
 msgid "Preview"
 msgstr "Previsualizar"
 
@@ -10598,6 +11644,10 @@ msgctxt "New Document category"
 msgid "Print"
 msgstr "Impresión"
 
+#: app/src/FileDialogs.tsx
+msgid "Print All Artboards (one page each)"
+msgstr "Imprimir todas las mesas de trabajo (una página cada una)"
+
 #: app/src/app/menus.ts
 msgid "Print One Copy"
 msgstr "Imprimir una copia"
@@ -10619,6 +11669,14 @@ msgid "Print…"
 msgstr "Imprimir…"
 
 #: app/src/FileDialogs.tsx
+msgid "Printer Manages Colors"
+msgstr "La impresora gestiona los colores"
+
+#: app/src/FileDialogs.tsx
+msgid "Printer Profile"
+msgstr "Perfil de impresora"
+
+#: app/src/FileDialogs.tsx
 msgid "Printer, copies and \"Save as PDF\" are chosen in the browser's print dialog, which opens next."
 msgstr "La impresora, las copias y «Guardar como PDF» se eligen en el cuadro de diálogo de impresión del navegador, que se abre a continuación."
 
@@ -10637,12 +11695,20 @@ msgid "Profile Mismatches: Ask When Opening"
 msgstr "Discrepancias de perfil: preguntar al abrir"
 
 #: app/src/ColorDialog.tsx
+msgid "Profile Mismatches: Ask When Pasting"
+msgstr "Discordancias de perfiles: Preguntar al pegar"
+
+#: app/src/ColorDialog.tsx
 msgid "Profile:"
 msgstr "Perfil:"
 
 #: app/src/ColorDialog.tsx
 msgid "Profile: {sourceProfile}"
 msgstr "Perfil: {sourceProfile}"
+
+#: app/src/ExportDialogs.tsx
+msgid "Progressive"
+msgstr "Progresivo"
 
 #: app/src/app/Dialogs.tsx
 msgid "Projection"
@@ -10807,6 +11873,7 @@ msgstr "Aleatorizar formas"
 #: app/src/app/Dialogs.tsx
 #: app/src/app/helpers.ts
 #: app/src/LayerStyleDialog.tsx
+#: app/src/ScriptDialogs.tsx
 #: app/src/shell/tools.ts
 msgid "Range"
 msgstr "Rango"
@@ -10889,6 +11956,10 @@ msgstr "Recientes"
 msgid "Recent brushes"
 msgstr "Pinceles recientes"
 
+#: app/src/shell/PreferencesDialog.tsx
+msgid "Recent File List Contains:"
+msgstr "La lista de archivos recientes contiene:"
+
 #: app/src/GlyphsPanel.tsx
 msgid "Recently used"
 msgstr "Usados recientemente"
@@ -10936,6 +12007,7 @@ msgstr "Marco rectangular"
 #: app/src/InspectionPanels.tsx
 #: app/src/LayerStyleDialog.tsx
 #: app/src/levelsCurves.ts
+#: app/src/shell/KeyboardDialog.tsx
 msgid "Red"
 msgstr "Rojo"
 
@@ -11042,6 +12114,18 @@ msgid "Refine Edge Brush Tool (R)"
 msgstr "Herramienta Pincel para perfeccionar bordes (R)"
 
 #: app/src/SelectAndMaskDialog.tsx
+msgid "Refine Hair"
+msgstr "Perfeccionar pelo"
+
+#: app/src/SelectAndMaskDialog.tsx
+msgid "Refine Mode"
+msgstr "Modo de perfeccionamiento"
+
+#: app/src/SelectAndMaskDialog.tsx
+msgid "Refine the edge along the whole selection border"
+msgstr "Perfeccionar el borde a lo largo de todo el contorno de la selección"
+
+#: app/src/SelectAndMaskDialog.tsx
 msgid "Refining the selection…"
 msgstr "Perfeccionando la selección…"
 
@@ -11100,6 +12184,7 @@ msgstr "La revinculación requiere un navegador con acceso al sistema de archivo
 msgid "Remember Settings"
 msgstr "Recordar ajustes"
 
+#: app/src/CheckSpellingDialog.tsx
 #: app/src/ExportDialogs.tsx
 #: app/src/filters/labels.ts
 msgid "Remove"
@@ -11174,15 +12259,24 @@ msgstr "Cambiar nombre de capa"
 msgid "Rename Path"
 msgstr "Cambiar nombre de trazado"
 
+#: app/src/shell/KeyboardDialog.tsx
+msgid "Rename Set…"
+msgstr "Cambiar nombre del conjunto…"
+
 #: app/src/ToolPresetsPanel.tsx
 msgid "Rename tool preset"
 msgstr "Cambiar nombre de herramienta preestablecida"
+
+#: app/src/PresetManagerDialog.tsx
+msgid "Rename…"
+msgstr "Cambiar nombre…"
 
 #: app/src/filters/schema.ts
 msgid "Render"
 msgstr "Interpretar"
 
 #: app/src/ColorDialog.tsx
+#: app/src/FileDialogs.tsx
 msgid "Rendering Intent"
 msgstr "Propósito de interpretación"
 
@@ -11242,6 +12336,10 @@ msgstr "Reemplazar selección"
 #: app/src/i18n/history.ts
 msgid "Replace Text"
 msgstr "Reemplazar texto"
+
+#: app/src/App.tsx
+msgid "Replace the custom pixel aspect ratios with the defaults?"
+msgstr "¿Reemplazar las proporciones de píxeles personalizadas por las predeterminadas?"
 
 #: app/src/MissingFonts.tsx
 msgid "Replace With"
@@ -11308,6 +12406,10 @@ msgid "Reset {shownTitle}"
 msgstr "Restablecer {shownTitle}"
 
 #: app/src/app/menus.ts
+msgid "Reset Pixel Aspect Ratios…"
+msgstr "Restablecer proporciones de píxeles…"
+
+#: app/src/app/menus.ts
 msgid "Reset rotation"
 msgstr "Restablecer rotación"
 
@@ -11371,6 +12473,10 @@ msgstr "Resolver fuentes que faltan"
 msgid "Restore All"
 msgstr "Restaurar todo"
 
+#: app/src/shell/CustomizeToolbarDialog.tsx
+msgid "Restore Defaults"
+msgstr "Restaurar valores predeterminados"
+
 #: app/src/SelectAndMaskDialog.tsx
 msgid "Restore original edge"
 msgstr "Restaurar el borde original"
@@ -11378,6 +12484,10 @@ msgstr "Restaurar el borde original"
 #: app/src/shell/GradientEditor.tsx
 msgid "Restrict colors"
 msgstr "Restringir colores"
+
+#: app/src/ExportDialogs.tsx
+msgid "Restrictive (Web)"
+msgstr "Restrictiva (Web)"
 
 #: app/src/ImageCalcDialog.tsx
 msgid "Result"
@@ -11740,6 +12850,14 @@ msgstr "Guardar"
 msgid "Save a Copy…"
 msgstr "Guardar una copia…"
 
+#: app/src/BatchDialog.tsx
+msgid "Save and Close"
+msgstr "Guardar y cerrar"
+
+#: app/src/BatchDialog.tsx
+msgid "Save and Close needs Opened Files: files picked here cannot be written back."
+msgstr "Guardar y cerrar necesita archivos abiertos: los archivos elegidos aquí no se pueden volver a escribir."
+
 #: app/src/ScriptDialogs.tsx
 msgid "Save as JPEG"
 msgstr "Guardar como JPEG"
@@ -11780,6 +12898,10 @@ msgstr "Guardar para Web"
 msgid "Save for Web (Legacy)…"
 msgstr "Guardar para Web (heredado)…"
 
+#: app/src/ScriptDialogs.tsx
+msgid "Save in Same Location"
+msgstr "Guardar en la misma ubicación"
+
 #: app/src/TypePanels.tsx
 msgid "Save paragraph style"
 msgstr "Guardar estilo de párrafo"
@@ -11791,6 +12913,10 @@ msgstr "Guardar trazado"
 #: app/src/i18n/history.ts
 msgid "Save Path"
 msgstr "Guardar trazado"
+
+#: app/src/shell/CustomizeToolbarDialog.tsx
+msgid "Save Preset…"
+msgstr "Guardar ajuste preestablecido…"
 
 #: app/src/app/Dialogs.tsx
 #: app/src/i18n/history.ts
@@ -11804,6 +12930,10 @@ msgstr "Guardar selección como canal"
 #: app/src/app/menus.ts
 msgid "Save Selection…"
 msgstr "Guardar selección…"
+
+#: app/src/PresetManagerDialog.tsx
+msgid "Save Set…"
+msgstr "Guardar conjunto…"
 
 #: app/src/FileDialogs.tsx
 msgid "Save Template"
@@ -11962,10 +13092,12 @@ msgid "Search brushes"
 msgstr "Buscar pinceles"
 
 #: app/src/app/Dialogs.tsx
+#: app/src/shell/KeyboardDialog.tsx
 msgid "Search commands"
 msgstr "Buscar comandos"
 
 #: app/src/HelpDialogs.tsx
+#: app/src/shell/KeyboardDialog.tsx
 msgid "Search commands or keys"
 msgstr "Buscar comandos o teclas"
 
@@ -11992,6 +13124,10 @@ msgstr "Buscar herramientas preestablecidas"
 #: app/src/app/menus.ts
 msgid "Search…"
 msgstr "Buscar…"
+
+#: app/src/shell/PreferencesDialog.tsx
+msgid "Second grid color"
+msgstr "Segundo color de cuadrícula"
 
 #: app/src/filters/labels.ts
 msgid "Seed"
@@ -12049,6 +13185,7 @@ msgid "Select a type layer, or click into one with the Type tool, then click a g
 msgstr "Selecciona una capa de texto, o haz clic en una con la herramienta Texto, y después haz clic en un glifo."
 
 #: app/src/app/contextMenus.ts
+#: app/src/ExportDialogs.tsx
 #: app/src/i18n/history.ts
 #: app/src/NotesPanels.tsx
 #: app/src/PdfDialog.tsx
@@ -12118,6 +13255,14 @@ msgstr "Seleccionar cara"
 msgid "Select File..."
 msgstr "Seleccionar archivo..."
 
+#: app/src/TimelinePanel.tsx
+msgid "Select first frame"
+msgstr "Seleccionar primer fotograma"
+
+#: app/src/i18n/history.ts
+msgid "Select Frame"
+msgstr "Seleccionar fotograma"
+
 #: app/src/app/contextMenus.ts
 #: app/src/i18n/history.ts
 msgid "Select Inverse"
@@ -12143,9 +13288,18 @@ msgstr "Seleccionar capas vinculadas"
 msgid "Select location to save processed images"
 msgstr "Selecciona la ubicación donde guardar las imágenes procesadas"
 
+#: app/src/TimelinePanel.tsx
+msgid "Select next frame"
+msgstr "Seleccionar fotograma siguiente"
+
+#: app/src/TimelinePanel.tsx
+msgid "Select previous frame"
+msgstr "Seleccionar fotograma anterior"
+
 #: app/src/App.tsx
 #: app/src/i18n/history.ts
 #: app/src/PropertiesPanel.tsx
+#: app/src/SelectAndMaskDialog.tsx
 msgid "Select Subject"
 msgstr "Seleccionar sujeto"
 
@@ -12193,6 +13347,10 @@ msgstr "Seleccionando sujeto…"
 msgid "Selection"
 msgstr "Selección"
 
+#: app/src/ExportDialogs.tsx
+msgid "Selective"
+msgstr "Selectiva"
+
 #: app/src/adjustments.ts
 #: app/src/filters/labels.ts
 msgid "Selective Color"
@@ -12219,6 +13377,16 @@ msgstr "Separa las palabras clave con comas o punto y coma."
 #: app/src/FileDialogs.tsx
 msgid "Separate several subject codes, scene codes, phones, emails or websites with semicolons."
 msgstr "Separa varios códigos de tema, códigos de escena, teléfonos, correos electrónicos o sitios web con punto y coma."
+
+#: app/src/BatchDialog.tsx
+#: app/src/ExportDialogs.tsx
+msgid "Serial Letter (a, b, c...)"
+msgstr "Letra de serie (a, b, c...)"
+
+#: app/src/BatchDialog.tsx
+#: app/src/ExportDialogs.tsx
+msgid "Serial Letter (A, B, C...)"
+msgstr "Letra de serie (A, B, C...)"
 
 #: app/src/app/cameraData.ts
 msgid "Serial Number"
@@ -12250,9 +13418,17 @@ msgstr "Establecer escala de medida…"
 msgid "Set name"
 msgstr "Nombre del conjunto"
 
+#: app/src/shell/KeyboardDialog.tsx
+msgid "Set name:"
+msgstr "Nombre del conjunto:"
+
 #: app/src/filters/GalleryStack.tsx
 msgid "Set To Background"
 msgstr "Establecer como fondo"
+
+#: app/src/shell/KeyboardDialog.tsx
+msgid "Set:"
+msgstr "Conjunto:"
 
 #: app/src/ColorDialog.tsx
 msgid "Settings"
@@ -12463,8 +13639,21 @@ msgid "Short Strokes"
 msgstr "Trazos cortos"
 
 #: app/src/HelpDialogs.tsx
+#: app/src/shell/KeyboardDialog.tsx
 msgid "Shortcut"
 msgstr "Método abreviado"
+
+#: app/src/shell/KeyboardDialog.tsx
+msgid "Shortcut for {command}"
+msgstr "Método abreviado de {command}"
+
+#: app/src/shell/KeyboardDialog.tsx
+msgid "Shortcuts For:"
+msgstr "Métodos abreviados para:"
+
+#: app/src/shell/KeyboardDialog.tsx
+msgid "Shortcuts must include Ctrl or Alt, or be a function key (F1–F12)."
+msgstr "Los métodos abreviados deben incluir Ctrl o Alt, o ser una tecla de función (F1–F12)."
 
 #: app/src/app/menus.ts
 #: app/src/StatusInfoField.tsx
@@ -12491,6 +13680,10 @@ msgstr "Mostrar {shown}"
 msgid "Show All Effects"
 msgstr "Mostrar todos los efectos"
 
+#: app/src/App.tsx
+msgid "Show All Menu Items"
+msgstr "Mostrar todos los elementos de menú"
+
 #: app/src/filters/LiquifyDialog.tsx
 msgid "Show Backdrop"
 msgstr "Mostrar fondo"
@@ -12512,6 +13705,7 @@ msgid "Show effects of {name}"
 msgstr "Mostrar efectos de {name}"
 
 #: app/src/app/menus.ts
+#: app/src/filters/LensTools.tsx
 #: app/src/filters/VanishingPointDialog.tsx
 msgid "Show Grid"
 msgstr "Mostrar cuadrícula"
@@ -12575,6 +13769,10 @@ msgstr "Mostrar bordes de selección"
 msgid "Show the action tree"
 msgstr "Mostrar el árbol de acciones"
 
+#: app/src/shell/PreferencesDialog.tsx
+msgid "Show Tooltips"
+msgstr "Mostrar información sobre herramientas"
+
 #: app/src/shell/tools.ts
 msgid "Show transform controls"
 msgstr "Mostrar controles de transformación"
@@ -12629,6 +13827,7 @@ msgstr "Compositor de una sola línea"
 
 #: app/src/ExportDialogs.tsx
 #: app/src/filters/labels.ts
+#: app/src/filters/LensTools.tsx
 #: app/src/filters/LiquifyDialog.tsx
 #: app/src/FocusAreaDialog.tsx
 #: app/src/SelectAndMaskDialog.tsx
@@ -12652,12 +13851,17 @@ msgid "Skew"
 msgstr "Sesgar"
 
 #: app/src/app/helpers.ts
+#: app/src/ScriptDialogs.tsx
 msgid "Skewness"
 msgstr "Asimetría"
 
 #: app/src/app/Dialogs.tsx
 msgid "Skin Tones"
 msgstr "Tonos de piel"
+
+#: app/src/PresetManagerDialog.tsx
+msgid "Skip"
+msgstr "Omitir"
 
 #: app/src/MissingFonts.tsx
 msgid "Skip for Now"
@@ -12694,6 +13898,7 @@ msgstr "Marco inclinado"
 
 #: app/src/app/typeMenu.ts
 #: app/src/filters/GalleryStack.tsx
+#: app/src/shell/PreferencesDialog.tsx
 msgid "Small"
 msgstr "Pequeño"
 
@@ -12701,6 +13906,14 @@ msgstr "Pequeño"
 #: app/src/TypePanels.tsx
 msgid "Small Caps"
 msgstr "Versalitas"
+
+#: app/src/PresetManagerDialog.tsx
+msgid "Small List"
+msgstr "Lista pequeña"
+
+#: app/src/PresetManagerDialog.tsx
+msgid "Small Thumbnail"
+msgstr "Miniatura pequeña"
 
 #: app/src/filters/labels.ts
 msgid "Smart Blur"
@@ -12934,6 +14147,14 @@ msgstr "Código fuente"
 msgid "Source Space"
 msgstr "Espacio de origen"
 
+#: app/src/ColorDialog.tsx
+msgid "Source: {askEmbedded}<0/>Destination: {askFile}"
+msgstr "Origen: {askEmbedded}<0/>Destino: {askFile}"
+
+#: app/src/ExportDialogs.tsx
+msgid "Space"
+msgstr "Espacio"
+
 #: app/src/app/shortcutList.ts
 msgctxt "keyboard key"
 msgid "Space"
@@ -12979,6 +14200,10 @@ msgstr "Espectro"
 #: app/src/filters/labels.ts
 msgid "Speed"
 msgstr "Velocidad"
+
+#: app/src/app/Dialogs.tsx
+msgid "Spherical"
+msgstr "Esférica"
 
 #: app/src/filters/labels.ts
 msgid "Spherize"
@@ -13062,6 +14287,7 @@ msgid "Sprinkles"
 msgstr "Confeti"
 
 #: app/src/app/newDocument.ts
+#: app/src/app/pixelAspect.ts
 #: app/src/filters/GalleryStack.tsx
 #: app/src/ModeDialog.tsx
 #: app/src/PropertiesPanel.tsx
@@ -13087,6 +14313,7 @@ msgstr "Apilar imágenes"
 
 #: app/src/app/menus.ts
 #: app/src/i18n/history.ts
+#: app/src/ScriptDialogs.tsx
 msgid "Stack Mode"
 msgstr "Modo de pila"
 
@@ -13117,6 +14344,7 @@ msgid "Standard"
 msgstr "Estándar"
 
 #: app/src/app/helpers.ts
+#: app/src/ScriptDialogs.tsx
 msgid "Standard Deviation"
 msgstr "Desviación estándar"
 
@@ -13140,6 +14368,10 @@ msgstr "Hendidura de estrella"
 msgid "Star ratio"
 msgstr "Proporción de estrella"
 
+#: app/src/BatchDialog.tsx
+msgid "Starting serial #"
+msgstr "Número de serie inicial"
+
 #: app/src/App.tsx
 msgid "Starting…"
 msgstr "Iniciando…"
@@ -13151,6 +14383,14 @@ msgstr "Estado"
 #: app/src/FileDialogs.tsx
 msgid "State/Province"
 msgstr "Estado/provincia"
+
+#: app/src/ScriptDialogs.tsx
+msgid "Statistics"
+msgstr "Estadísticas"
+
+#: app/src/app/menus.ts
+msgid "Statistics…"
+msgstr "Estadísticas…"
 
 #: app/src/InspectionPanels.tsx
 msgid "Std Dev"
@@ -13176,6 +14416,10 @@ msgstr "Punto"
 msgctxt "history step"
 msgid "Stop"
 msgstr "Detener"
+
+#: app/src/TimelinePanel.tsx
+msgid "Stop animation"
+msgstr "Detener animación"
 
 #: app/src/shell/GradientEditor.tsx
 msgid "Stop color"
@@ -13230,6 +14474,10 @@ msgstr "Enderezar horizontal"
 #: app/src/i18n/history.ts
 msgid "Straighten Layer"
 msgstr "Enderezar capa"
+
+#: app/src/filters/LensTools.tsx
+msgid "Straighten Tool"
+msgstr "Herramienta Enderezar"
 
 #: app/src/shell/DeformSession.tsx
 msgid "Straighten Vertical"
@@ -13411,6 +14659,7 @@ msgstr "Nombre del estilo"
 
 #: app/src/App.tsx
 #: app/src/app/menus.ts
+#: app/src/app/presetManager.ts
 #: app/src/LayerStyleDialog.tsx
 #: app/src/PresetPanels.tsx
 msgid "Styles"
@@ -13485,15 +14734,21 @@ msgstr "Restar forma frontal"
 msgid "Suffix"
 msgstr "Sufijo"
 
+#: app/src/CheckSpellingDialog.tsx
+msgid "Suggestions:"
+msgstr "Sugerencias:"
+
 #: app/src/filters/labels.ts
 msgid "Sumi-e"
 msgstr "Sumi-e"
 
 #: app/src/HelpDialogs.tsx
+#: app/src/shell/KeyboardDialog.tsx
 msgid "Summarize…"
 msgstr "Resumir…"
 
 #: app/src/app/helpers.ts
+#: app/src/ScriptDialogs.tsx
 msgid "Summation"
 msgstr "Suma"
 
@@ -13532,6 +14787,7 @@ msgstr "Florituras"
 
 #: app/src/App.tsx
 #: app/src/app/menus.ts
+#: app/src/app/presetManager.ts
 #: app/src/shell/SwatchesPanel.tsx
 msgid "Swatches"
 msgstr "Muestras"
@@ -13609,6 +14865,10 @@ msgstr "Términos"
 msgid "Tetrahedral"
 msgstr "Tetraédrica"
 
+#: app/src/BatchDialog.tsx
+msgid "Text"
+msgstr "Texto"
+
 #: app/src/TypePanels.tsx
 msgid "Text color"
 msgstr "Color del texto"
@@ -13633,6 +14893,10 @@ msgstr "Capas de texto: {layerCount}"
 #: app/src/TypePanels.tsx
 msgid "Text on Path"
 msgstr "Texto en trazado"
+
+#: app/src/PresetManagerDialog.tsx
+msgid "Text Only"
+msgstr "Solo texto"
 
 #: app/src/VariablesDialogs.tsx
 msgid "Text Replacement"
@@ -13677,6 +14941,10 @@ msgstr "Ese glifo no tiene punto de código: es una alternativa de OpenType a la
 msgid "That layer is not a type layer."
 msgstr "Esa capa no es una capa de texto."
 
+#: app/src/app/presetManager.ts
+msgid "That preset no longer exists."
+msgstr "Ese ajuste preestablecido ya no existe."
+
 #: app/src/i18n/errors.ts
 msgid "That smart filter already has a mask."
 msgstr "Ese filtro inteligente ya tiene una máscara."
@@ -13709,6 +14977,18 @@ msgstr "el filtro inteligente {name} no se importó"
 msgid "The action \"{name}\" plays itself through a conditional step."
 msgstr "La acción \"{name}\" se reproduce a sí misma mediante un paso condicional."
 
+#: app/src/atn.ts
+msgid "The action file ends too early."
+msgstr "El archivo de acción termina demasiado pronto."
+
+#: app/src/atn.ts
+msgid "The action file holds an unknown value type \"{type}\"."
+msgstr "El archivo de acción contiene un tipo de valor desconocido «{type}»."
+
+#: app/src/atn.ts
+msgid "The action file is damaged."
+msgstr "El archivo de acción está dañado."
+
 #: app/src/ActionsPanel.tsx
 msgid "The action has no enabled steps."
 msgstr "La acción no tiene pasos habilitados."
@@ -13730,6 +15010,14 @@ msgid "The BMP file would be larger than 4 GB."
 msgstr "El archivo BMP superaría los 4 GB."
 
 #: app/src/i18n/errors.ts
+msgid "The browser cannot play this video file."
+msgstr "El navegador no puede reproducir este archivo de vídeo."
+
+#: app/src/shell/PreferencesDialog.tsx
+msgid "The browser manages photobaer's memory; there is no limit to set."
+msgstr "El navegador gestiona la memoria de photobaer; no hay ningún límite que establecer."
+
+#: app/src/i18n/errors.ts
 msgid "The brush is larger than 5000 x 5000 pixels."
 msgstr "El pincel es mayor que 5000 x 5000 píxeles."
 
@@ -13746,8 +15034,16 @@ msgid "The contents were not written back."
 msgstr "El contenido no se volvió a escribir."
 
 #: app/src/ColorDialog.tsx
+msgid "The data you are pasting has an embedded color profile that does not match the destination document."
+msgstr "Los datos que está pegando tienen un perfil de color incrustado que no coincide con el documento de destino."
+
+#: app/src/ColorDialog.tsx
 msgid "The document “{askFile}” has an embedded color profile that does not match the current {askSpace} working space."
 msgstr "El documento “{askFile}” tiene un perfil de color incrustado que no coincide con el espacio de trabajo {askSpace} actual."
+
+#: app/src/i18n/errors.ts
+msgid "The document already has a frame animation."
+msgstr "El documento ya tiene una animación de fotogramas."
 
 #: app/src/App.tsx
 msgid "The document could not be printed: {reason}"
@@ -13756,6 +15052,10 @@ msgstr "No se pudo imprimir el documento: {reason}"
 #: app/src/i18n/errors.ts
 msgid "The document has no data sets."
 msgstr "El documento no tiene conjuntos de datos."
+
+#: app/src/i18n/errors.ts
+msgid "The document has no frame animation."
+msgstr "El documento no tiene ninguna animación de fotogramas."
 
 #: app/src/VariablesDialogs.tsx
 msgid "The document has no layer to bind."
@@ -13768,6 +15068,10 @@ msgstr "El documento no está abierto."
 #: app/src/i18n/errors.ts
 msgid "The document to revert is no longer active."
 msgstr "El documento que se va a revertir ya no está activo."
+
+#: app/src/App.tsx
+msgid "The document was not saved."
+msgstr "El documento no se guardó."
 
 #: app/src/ai/models.ts
 msgid "The downloaded model is damaged. Try again."
@@ -13817,6 +15121,10 @@ msgstr "El tamaño de imagen EXR está fuera de rango."
 msgid "The EXR tile table is damaged."
 msgstr "La tabla de teselas EXR está dañada."
 
+#: app/src/app/presetManager.ts
+msgid "The file holds no {label} presets."
+msgstr "El archivo no contiene ajustes preestablecidos de {label}."
+
 #: app/src/i18n/errors.ts
 msgid "The File Info was not kept: {why}"
 msgstr "No se conservó la información de archivo: {why}"
@@ -13832,6 +15140,10 @@ msgstr "A continuación se elige la ubicación del archivo."
 #: app/src/filters/FilterDialog.tsx
 msgid "The filter stack is empty."
 msgstr "La pila de filtros está vacía."
+
+#: app/src/i18n/errors.ts
+msgid "The frame delay must be between 0 and 3600 seconds."
+msgstr "El retardo del fotograma debe estar entre 0 y 3600 segundos."
 
 #: app/src/i18n/errors.ts
 msgid "The HDR file is damaged."
@@ -13882,12 +15194,24 @@ msgid "the Intensity of 32-bit gradient stops is not stored in PSD"
 msgstr "la intensidad de las paradas de color de los degradados de 32 bits no se guarda en PSD"
 
 #: app/src/i18n/errors.ts
+msgid "the Intensity of 32-bit shape and type colors is not stored in PSD"
+msgstr "la intensidad de los colores de forma y texto de 32 bits no se guarda en PSD"
+
+#: app/src/i18n/errors.ts
 msgid "The layer has no pixels."
 msgstr "La capa no tiene píxeles."
+
+#: app/src/app/presetManager.ts
+msgid "The library is limited to {max} presets."
+msgstr "La biblioteca está limitada a {max} ajustes preestablecidos."
 
 #: app/src/i18n/errors.ts
 msgid "The linked source is unavailable: {name}. Relink the Smart Object to an existing file."
 msgstr "El origen vinculado no está disponible: {name}. Revincula el objeto inteligente a un archivo existente."
+
+#: app/src/i18n/errors.ts
+msgid "The loop count must be 0 (Forever) to 65535."
+msgstr "El número de repeticiones debe estar entre 0 (siempre) y 65535."
 
 #: app/src/app/measureTools.tsx
 msgid "The measured line is already straight."
@@ -13946,6 +15270,19 @@ msgstr "El PDF no tiene imágenes."
 msgid "The photobaer name and logo are not covered by the code license."
 msgstr "El nombre y el logotipo de photobaer no están cubiertos por la licencia del código."
 
+#: app/src/app/presetManager.ts
+msgid "The preset file holds an unknown preset type: {key}"
+msgstr "El archivo de ajustes preestablecidos contiene un tipo desconocido: {key}"
+
+#: app/src/app/presetManager.ts
+msgid "The preset file is not valid JSON."
+msgstr "El archivo de ajustes preestablecidos no es un JSON válido."
+
+#: app/src/app/presetManager.ts
+#: app/src/PresetManagerDialog.tsx
+msgid "The preset file is too large."
+msgstr "El archivo de ajustes preestablecidos es demasiado grande."
+
 #: app/src/app/print.ts
 msgid "The print frame could not be created."
 msgstr "No se pudo crear el marco de impresión."
@@ -13978,6 +15315,18 @@ msgstr "La biblioteca guardada de herramientas preestablecidas no es un JSON vá
 msgid "The scaled replacement image is too large."
 msgstr "La imagen de sustitución escalada es demasiado grande."
 
+#: app/src/app/presetManager.ts
+msgid "The section holds too many presets ({max} at most)."
+msgstr "La sección contiene demasiados ajustes preestablecidos ({max} como máximo)."
+
+#: app/src/app/presetManager.ts
+msgid "The section is invalid."
+msgstr "La sección no es válida."
+
+#: app/src/app/presetManager.ts
+msgid "The section is not a list."
+msgstr "La sección no es una lista."
+
 #: app/src/i18n/errors.ts
 msgid "The selected area is empty."
 msgstr "El área seleccionada está vacía."
@@ -13993,6 +15342,10 @@ msgstr "El documento de origen debe tener el mismo tamaño en píxeles."
 #: app/src/App.tsx
 msgid "The source file cannot store:"
 msgstr "El archivo de origen no puede almacenar:"
+
+#: app/src/CheckSpellingDialog.tsx
+msgid "The spelling check is complete."
+msgstr "La revisión ortográfica ha finalizado."
 
 #: app/src/i18n/errors.ts
 msgid "The straighten angle must be a number."
@@ -14029,6 +15382,10 @@ msgstr "La capa de texto no contiene texto."
 #: app/src/i18n/errors.ts
 msgid "The variables were not kept: {why}"
 msgstr "No se conservaron las variables: {why}"
+
+#: app/src/i18n/errors.ts
+msgid "The video layer is no longer in the document."
+msgstr "La capa de vídeo ya no está en el documento."
 
 #: app/src/i18n/errors.ts
 msgid "The warped image exceeds the rendering limit."
@@ -14086,6 +15443,10 @@ msgstr "No había capas vacías."
 msgid "These fonts are missing in this text layer:"
 msgstr "Faltan estas fuentes en esta capa de texto:"
 
+#: app/src/shell/KeyboardDialog.tsx
+msgid "These keys are fixed and listed for reference."
+msgstr "Estos métodos abreviados son fijos y se muestran solo como referencia."
+
 #: app/src/app/Dialogs.tsx
 msgid "Thin"
 msgstr "Fino"
@@ -14098,6 +15459,14 @@ msgstr "Este navegador también tiene WebMCP habilitado, de modo que los agentes
 msgid "This browser cannot link files, so the file was placed embedded."
 msgstr "Este navegador no puede vincular archivos, por lo que el archivo se colocó incrustado."
 
+#: app/src/CheckSpellingDialog.tsx
+msgid "This browser cannot store dictionaries."
+msgstr "Este navegador no puede almacenar diccionarios."
+
+#: app/src/shell/PreferencesDialog.tsx
+msgid "This browser does not report its memory."
+msgstr "Este navegador no informa de su memoria."
+
 #: app/src/App.tsx
 msgid "This cannot be undone."
 msgstr "Esta acción no se puede deshacer."
@@ -14105,6 +15474,10 @@ msgstr "Esta acción no se puede deshacer."
 #: app/src/FileDialogs.tsx
 msgid "This document has no camera data. It is read from the EXIF data of opened JPEG, PNG, WebP and PSD files."
 msgstr "Este documento no tiene datos de cámara. Se leen de los datos EXIF de los archivos JPEG, PNG, WebP y PSD abiertos."
+
+#: app/src/app/presetManager.ts
+msgid "This file type cannot be loaded here."
+msgstr "Este tipo de archivo no se puede cargar aquí."
 
 #: app/src/filters/GalleryStack.tsx
 msgid "This filter has no options."
@@ -14118,6 +15491,14 @@ msgstr "Este no es un archivo de acciones de photobaer."
 msgid "This is not a photobaer droplet."
 msgstr "No es un droplet de photobaer."
 
+#: app/src/atn.ts
+msgid "This is not a Photoshop action file (version 16)."
+msgstr "Este no es un archivo de acciones de Photoshop (versión 16)."
+
+#: app/src/app/presetManager.ts
+msgid "This is not a preset file."
+msgstr "Este no es un archivo de ajustes preestablecidos."
+
 #: app/src/i18n/errors.ts
 msgid "This is not a Radiance HDR file."
 msgstr "Este no es un archivo Radiance HDR."
@@ -14126,9 +15507,17 @@ msgstr "Este no es un archivo Radiance HDR."
 msgid "This is not an OpenEXR file."
 msgstr "Este no es un archivo OpenEXR."
 
+#: app/src/shell/KeyboardDialog.tsx
+msgid "This item can't be hidden."
+msgstr "Este elemento no se puede ocultar."
+
 #: app/src/LayerStyleDialog.tsx
 msgid "This Layer"
 msgstr "Esta capa"
+
+#: app/src/PresetManagerDialog.tsx
+msgid "This preset type is not available."
+msgstr "Este tipo de ajuste preestablecido no está disponible."
 
 #: app/src/i18n/errors.ts
 msgid "This Smart Object has no embedded source file. Use Replace Contents or reopen the original PSD."
@@ -14219,6 +15608,12 @@ msgstr "Inclinación Y"
 msgid "Tilt-Shift"
 msgstr "Desenfoque de cambio de inclinación"
 
+#: app/src/App.tsx
+#: app/src/app/menus.ts
+#: app/src/TimelinePanel.tsx
+msgid "Timeline"
+msgstr "Línea de tiempo"
+
 #: app/src/adjustments.ts
 #: app/src/filters/labels.ts
 msgid "Tint"
@@ -14283,6 +15678,10 @@ msgstr "Activar o desactivar el modo Máscara rápida"
 #: app/src/shell/tools.ts
 msgid "Tolerance"
 msgstr "Tolerancia"
+
+#: app/src/app/Dialogs.tsx
+msgid "Toning Curve"
+msgstr "Curva de tonos"
 
 #: app/src/app/shortcutList.ts
 msgid "Tool Flow (10 % steps)"
@@ -14359,12 +15758,31 @@ msgstr "No se pudieron cargar las herramientas preestablecidas."
 msgid "Tool presets could not be saved: {reason}"
 msgstr "No se pudieron guardar las herramientas preestablecidas: {reason}"
 
+#: app/src/shell/KeyboardDialog.tsx
+msgid "Tool shortcuts must be a single letter (A–Z)."
+msgstr "Los métodos abreviados de herramienta deben ser una sola letra (A–Z)."
+
+#: app/src/shell/CustomizeToolbarDialog.tsx
+msgid "Toolbar"
+msgstr "Barra de herramientas"
+
 #: app/src/app/menus.ts
+msgid "Toolbar…"
+msgstr "Barra de herramientas…"
+
+#: app/src/app/menus.ts
+#: app/src/app/presetManager.ts
 #: app/src/app/shortcutList.ts
 #: app/src/SelectAndMaskDialog.tsx
+#: app/src/shell/KeyboardDialog.tsx
+#: app/src/shell/PreferencesDialog.tsx
 #: app/src/shell/ToolBar.tsx
 msgid "Tools"
 msgstr "Herramientas"
+
+#: app/src/app/menus.ts
+msgid "Tools…"
+msgstr "Herramientas…"
 
 #: app/src/app/Dialogs.tsx
 #: app/src/FileDialogs.tsx
@@ -14468,6 +15886,22 @@ msgstr "Referencia de transmisión"
 msgid "Transparency"
 msgstr "Transparencia"
 
+#: app/src/shell/PreferencesDialog.tsx
+msgid "Transparency & Gamut"
+msgstr "Transparencia y gama"
+
+#: app/src/app/menus.ts
+msgid "Transparency & Gamut…"
+msgstr "Transparencia y gama…"
+
+#: app/src/ExportDialogs.tsx
+msgid "Transparency Dither"
+msgstr "Tramado de transparencia"
+
+#: app/src/shell/PreferencesDialog.tsx
+msgid "Transparency Settings"
+msgstr "Ajustes de transparencia"
+
 #: app/src/LayerStyleDialog.tsx
 msgid "Transparency Shapes Layer"
 msgstr "Transparencia define la forma de la capa"
@@ -14555,6 +15989,10 @@ msgstr "Tungsteno"
 msgid "Turbulent"
 msgstr "Turbulento"
 
+#: app/src/FileDialogs.tsx
+msgid "Turn off color management in the printer settings of the browser's print dialog."
+msgstr "Desactive la gestión del color en los ajustes de impresora del cuadro de diálogo de impresión del navegador."
+
 #: app/src/LayersPanel.tsx
 msgid "Turn the layer filter on or off"
 msgstr "Activar o desactivar el filtro de capas"
@@ -14590,6 +16028,11 @@ msgctxt "menu"
 msgid "Type"
 msgstr "Texto"
 
+#: app/src/shell/PreferencesDialog.tsx
+msgctxt "preferences page"
+msgid "Type"
+msgstr "Texto"
+
 #: app/src/app/layerFilter.ts
 msgid "Type layers"
 msgstr "Capas de texto"
@@ -14598,9 +16041,15 @@ msgstr "Capas de texto"
 msgid "Type Mask"
 msgstr "Máscara de texto"
 
+#: app/src/shell/PreferencesDialog.tsx
 #: app/src/TypePanels.tsx
 msgid "Type Options"
 msgstr "Opciones de texto"
+
+#: app/src/app/menus.ts
+msgctxt "preferences"
+msgid "Type…"
+msgstr "Texto…"
 
 #: app/src/filters/GalleryStack.tsx
 msgid "Unaltered Image"
@@ -14627,8 +16076,13 @@ msgstr "Capa subyacente"
 msgid "Underpainting"
 msgstr "Subpintura"
 
+#: app/src/ExportDialogs.tsx
+msgid "Underscore"
+msgstr "Guion bajo"
+
 #: app/src/app/menus.ts
 #: app/src/filters/VanishingPointDialog.tsx
+#: app/src/shell/KeyboardDialog.tsx
 msgid "Undo"
 msgstr "Deshacer"
 
@@ -14648,6 +16102,18 @@ msgstr "Desagrupar capas"
 #: app/src/i18n/history.ts
 msgid "Ungroup Layers"
 msgstr "Desagrupar capas"
+
+#: app/src/VariablesDialogs.tsx
+msgid "Unicode (UTF-16 Big Endian)"
+msgstr "Unicode (UTF-16 Big Endian)"
+
+#: app/src/VariablesDialogs.tsx
+msgid "Unicode (UTF-16 Little Endian)"
+msgstr "Unicode (UTF-16 Little Endian)"
+
+#: app/src/VariablesDialogs.tsx
+msgid "Unicode (UTF-8)"
+msgstr "Unicode (UTF-8)"
 
 #: app/src/filters/GalleryStack.tsx
 #: app/src/ModeDialog.tsx
@@ -14674,6 +16140,14 @@ msgstr "Unidades"
 #: app/src/FileDialogs.tsx
 msgid "Unknown"
 msgstr "Desconocido"
+
+#: app/src/app/presetManager.ts
+msgid "Unknown blend mode."
+msgstr "Modo de fusión desconocido."
+
+#: app/src/app/presetManager.ts
+msgid "Unknown brush control."
+msgstr "Control de pincel desconocido."
 
 #: app/src/app/toolPresets.ts
 msgid "Unknown tool option: {key}"
@@ -14824,6 +16298,10 @@ msgstr "Usar compensación de punto negro"
 msgid "Use Custom Color For Flames"
 msgstr "Usar color personalizado para las llamas"
 
+#: app/src/shell/KeyboardDialog.tsx
+msgid "Use Default"
+msgstr "Usar valor predeterminado"
+
 #: app/src/ColorDialog.tsx
 msgid "Use Dither (8-bit/channel images)"
 msgstr "Usar tramado (imágenes de 8 bits/canal)"
@@ -14843,6 +16321,14 @@ msgstr "Usar márgenes"
 #: app/src/ScriptDialogs.tsx
 msgid "Use Open Images"
 msgstr "Usar imágenes abiertas"
+
+#: app/src/shell/PreferencesDialog.tsx
+msgid "Use Shift Key for Tool Switch"
+msgstr "Usar la tecla Mayús para cambiar de herramienta"
+
+#: app/src/shell/PreferencesDialog.tsx
+msgid "Use Smart Quotes"
+msgstr "Usar comillas tipográficas"
 
 #: app/src/ColorDialog.tsx
 msgid "Use the embedded profile (instead of the working space)"
@@ -14864,14 +16350,18 @@ msgstr "Uso con agentes de IA…"
 msgid "Use Without Model"
 msgstr "Usar sin modelo"
 
+#: app/src/shell/PreferencesDialog.tsx
+msgid "Used by photobaer"
+msgstr "Usado por photobaer"
+
 #. placeholder {0}: nav.userAgent
 #: app/src/app/systemInfo.ts
 msgid "User agent: {0}"
 msgstr "Agente de usuario: {0}"
 
-#: app/src/VariablesDialogs.tsx
-msgid "UTF-8 text, comma, semicolon or tab separated; the first row names the variables."
-msgstr "Texto UTF-8 separado por comas, punto y coma o tabulaciones; la primera fila da nombre a las variables."
+#: app/src/CheckSpellingDialog.tsx
+msgid "User Dictionary"
+msgstr "Diccionario de usuario"
 
 #: app/src/shell/TransformBar.tsx
 msgid "V distortion"
@@ -14954,6 +16444,7 @@ msgstr "Variables sin columna: {missing}."
 
 #: app/src/app/helpers.ts
 #: app/src/filters/labels.ts
+#: app/src/ScriptDialogs.tsx
 msgid "Variance"
 msgstr "Varianza"
 
@@ -15036,6 +16527,14 @@ msgstr "Intensidad"
 msgid "Video"
 msgstr "Vídeo"
 
+#: app/src/app/menus.ts
+msgid "Video Layers"
+msgstr "Capas de vídeo"
+
+#: app/src/i18n/errors.ts
+msgid "video layers are saved as pixel layers of the current frame"
+msgstr "las capas de vídeo se guardan como capas de píxeles del fotograma actual"
+
 #: app/src/App.tsx
 #: app/src/FocusAreaDialog.tsx
 #: app/src/SelectAndMaskDialog.tsx
@@ -15050,7 +16549,12 @@ msgstr "Modo de vista"
 msgid "View Options"
 msgstr "Opciones de visualización"
 
+#: app/src/PresetManagerDialog.tsx
+msgid "View:"
+msgstr "Vista:"
+
 #: app/src/filters/labels.ts
+#: app/src/filters/LensTools.tsx
 msgid "Vignette"
 msgstr "Viñeta"
 
@@ -15062,13 +16566,23 @@ msgstr "Cantidad de viñeta"
 msgid "Vignette Midpoint"
 msgstr "Punto medio de viñeta"
 
+#: app/src/app/Dialogs.tsx
+msgid "Vignette Removal"
+msgstr "Eliminación de viñeteado"
+
 #: app/src/app/layerLinks.ts
+#: app/src/shell/KeyboardDialog.tsx
 msgid "Violet"
 msgstr "Violeta"
 
+#: app/src/shell/KeyboardDialog.tsx
 #: app/src/VariablesDialogs.tsx
 msgid "Visibility"
 msgstr "Visibilidad"
+
+#: app/src/shell/KeyboardDialog.tsx
+msgid "Visibility of {item}"
+msgstr "Visibilidad de {item}"
 
 #: app/src/app/measureTools.tsx
 msgid "Visible"
@@ -15179,6 +16693,10 @@ msgstr "Web mínimo"
 #: app/src/app/newDocument.ts
 msgid "Web Most Common"
 msgstr "Web más común"
+
+#: app/src/ExportDialogs.tsx
+msgid "Web Snap"
+msgstr "Ajuste a web"
 
 #: app/src/app/systemInfo.ts
 msgid "WebGL2 renderer: {renderer}"
@@ -15335,6 +16853,10 @@ msgstr "Windows"
 msgid "Windows LCD"
 msgstr "LCD de Windows"
 
+#: app/src/VariablesDialogs.tsx
+msgid "Windows Western (1252)"
+msgstr "Windows Western (1252)"
+
 #: app/src/TypePanels.tsx
 msgid "Word Spacing Desired %"
 msgstr "% de espaciado de palabras deseado"
@@ -15351,6 +16873,11 @@ msgstr "% de espaciado de palabras mínimo"
 msgid "Words Longer Than"
 msgstr "Palabras de más de"
 
+#: app/src/CheckSpellingDialog.tsx
+msgid "Words you add in Check Spelling appear here."
+msgstr "Las palabras que añada en Revisar ortografía aparecen aquí."
+
+#: app/src/App.tsx
 #: app/src/PathsPanel.tsx
 msgid "Work Path"
 msgstr "Trazado de trabajo"
@@ -15388,6 +16915,7 @@ msgid "Working Yellow Plate"
 msgstr "Plancha amarilla de trabajo"
 
 #: app/src/app/menus.ts
+#: app/src/shell/PreferencesDialog.tsx
 #: app/src/WorkspaceDialog.tsx
 msgid "Workspace"
 msgstr "Espacio de trabajo"
@@ -15399,6 +16927,10 @@ msgstr "No se pudo cargar la configuración del espacio de trabajo."
 #: app/src/App.tsx
 msgid "Workspace settings could not be saved: {reason}"
 msgstr "No se pudo guardar la configuración del espacio de trabajo: {reason}"
+
+#: app/src/app/menus.ts
+msgid "Workspace…"
+msgstr "Espacio de trabajo…"
 
 #: app/src/filters/GalleryStack.tsx
 msgid "Wrap Around"
@@ -15428,6 +16960,7 @@ msgstr "Y"
 
 #: app/src/app/layerLinks.ts
 #: app/src/ChannelsPanel.tsx
+#: app/src/shell/KeyboardDialog.tsx
 msgid "Yellow"
 msgstr "Amarillo"
 
@@ -15479,6 +17012,10 @@ msgstr "Zigzag"
 msgid "Zoom"
 msgstr "Zoom"
 
+#: app/src/shell/PreferencesDialog.tsx
+msgid "Zoom Clicked Point to Center"
+msgstr "Ampliar el punto en el que se hace clic al centro"
+
 #: app/src/app/menus.ts
 #: app/src/filters/LiquifyDialog.tsx
 #: app/src/filters/VanishingPointDialog.tsx
@@ -15514,6 +17051,10 @@ msgstr "Porcentaje de zoom"
 #: app/src/filters/VanishingPointDialog.tsx
 msgid "Zoom to 100%"
 msgstr "Zoom al 100%"
+
+#: app/src/shell/PreferencesDialog.tsx
+msgid "Zoom with Scroll Wheel"
+msgstr "Zoom con la rueda de desplazamiento"
 
 #: app/src/filters/GalleryStack.tsx
 msgid "Zoom50to300"
