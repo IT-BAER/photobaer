@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.7.0] - 2026-11-29
+
 ### Added
 
 - Window > Timeline: frame animations (frames with thumbnails, per-frame visibility, position and opacity, frame delays, looping, playback, undoable), saved as animated GIFs by Save for Web; Layer > Video Layers > New Video Layer from File… shows a time ruler with a playhead that updates the layer from the video. PSD keeps the current frame only, with a warning.
@@ -702,7 +704,8 @@ First public release.
 - Retouching: healing core and Content-Aware Fill.
 - Welcome screen and Help > About dialog.
 
-[unreleased]: https://github.com/IT-BAER/photobaer/compare/v0.6.0...HEAD
+[unreleased]: https://github.com/IT-BAER/photobaer/compare/v0.7.0...HEAD
+[0.7.0]: https://github.com/IT-BAER/photobaer/compare/v0.6.0...v0.7.0
 [0.6.0]: https://github.com/IT-BAER/photobaer/compare/v0.5.1...v0.6.0
 [0.5.1]: https://github.com/IT-BAER/photobaer/compare/v0.5.0...v0.5.1
 [0.5.0]: https://github.com/IT-BAER/photobaer/compare/v0.4.2...v0.5.0
