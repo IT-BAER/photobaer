@@ -43,7 +43,7 @@ export const LAYER_ARGS: Record<string, string[]> = {
   setFillContent: ['0[]'], newAdjustmentLayer: ['0'], setAdjustment: ['0'], adjust: ['0'], rasterizeFill: ['0'], setLayerStyle: ['0'],
   editLayerStyle: ['0'], copyLayerStyle: ['0'], pasteLayerStyle: ['0[]'], clearLayerStyle: ['0[]'], dragLayerStyle: ['0', '1'],
   createLayersFromStyle: ['0'], scaleEffects: ['0'], histogram: ['0'], documentHistogram: ['1'], layerThumbs: ['0[]'], sample: ['3'], documentSample: ['4'], strokeBegin: ['0'], straightenLayer: ['0'], newFrame: ['2'],
-  moveClip: ['0'], trimClip: ['0'], setKeyframing: ['0'], addKeyframe: ['0'], removeKeyframe: ['0'], moveKeyframe: ['0'], setKeyframeInterpolation: ['0'], setTransition: ['0'],
+  moveClip: ['0'], trimClip: ['0'], setKeyframing: ['0'], addKeyframe: ['0'], removeKeyframe: ['0'], moveKeyframe: ['0'], setKeyframeInterpolation: ['0'], setTransition: ['0'], splitClip: ['0'],
   placeSmart: ['0'], convertToSmart: ['0[]'], convertForSmartFilters: ['0'], applyFilter: ['0'], puppetMesh: ['0'], liquifyBegin: ['0'],
   liquifyEdit: ['0'], liquifyCommit: ['0'], liquifyBackdrop: ['0'], vpBegin: ['0'], vpCommit: ['0'], fade: ['0'], addSmartFilter: ['0'],
   setSmartFilter: ['0'], smartFilterCommand: ['0'], smartViaCopy: ['0'], rasterizeSmart: ['0'], replaceContents: ['0'], exportContents: ['0'],
@@ -62,7 +62,9 @@ export const NO_RECORD = new Set([
   'init', 'newDoc', 'setColorSettings', 'setView', 'openProfileQuestion', 'openFile', 'revertDoc', 'setDocName', 'undo', 'revertSteps', 'redo', 'historyGoto', 'toggleLastState', 'purge', 'brushTipSample', 'patternSample',
   'displayTile', 'documentDisplayTile', 'documentHistogram', 'documentSample', 'displayProgram', 'exportImage', 'savePsd', 'saveFormat', 'saveEnd', 'switchDoc', 'moveDoc',
   'closeDoc', 'editContents', 'smartEditSave', 'smartEditClose', 'iccProfiles', 'loadProfile', 'photomerge', 'mergeHdr', 'loadStack', 'statisticsStack', 'calculations',
-  'tipAdd', 'tipRemove', 'patternAdd', 'patternRemove', 'recordStart', 'recordStop', 'playAction', 'moveFloatPrepare',
+  'tipAdd', 'tipRemove', 'patternAdd', 'patternRemove', 'recordStart', 'recordStop', 'playAction', 'moveFloatPrepare', 'timelineRenderFrame',
+  // The Timeline audio track's stored copy (main-thread state handed to the worker for autosave and PSD).
+  'setTimelineAudio', 'timelineAudio',
   // Layers between documents (Duplicate Layer to another document, drags between tabs).
   'exportLayers', 'importLayers', 'duplicateLayersTo',
   'fontAdd', 'fontUpload', 'fontRestore', 'fontFaces', 'fontFamilies', 'fontMissing', 'glyphCells', 'glyphAlternates', 'fontCovers',
@@ -160,6 +162,19 @@ export function decodeCall(call: Call, now: Layers, created: number[], active: n
       return o.id;
     });
   }
+  return { op: call.op, args };
+}
+
+// Worker ops that take the Background color at this argument index. A replay supplies the current color,
+// as Photoshop's Background Color is not part of a recorded step.
+const BG_ARGS: Record<string, number> = {
+  clearSelected: 2, copy: 3, layerViaCut: 1, backgroundFromLayer: 1, movePixelsBegin: 3, transformBegin: 5, cropTool: 6, perspectiveCrop: 3,
+  revealAll: 0, rotateCanvasArbitrary: 2, applyFilter: 7, liquifyCommit: 3,
+};
+export function withBackground(call: Call, bg: readonly number[] | undefined): Call {
+  if (!bg || !Object.hasOwn(BG_ARGS, call.op)) return call;
+  const args = [...call.args];
+  args[BG_ARGS[call.op]] = [...bg];
   return { op: call.op, args };
 }
 

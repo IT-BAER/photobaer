@@ -1,11 +1,16 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { dropOffset, endLayerDrag, foreignDrag, hoverStep, importTarget, layerDrag, startLayerDrag, TAB_HOVER_MS } from './layerDrag.ts';
+import { dropOffset, reorderable,endLayerDrag, foreignDrag, hoverStep, importTarget, layerDrag, startLayerDrag, TAB_HOVER_MS } from './layerDrag.ts';
 import type { LayerNode } from '../worker/types.ts';
 
 const n = (id: number, children?: LayerNode[], background = false) => ({ id, kind: children ? 'group' : 'pixel', children, background }) as unknown as LayerNode;
 // Bottom to top: Background 1, 2, group 3 holding 4 and 5.
 const tree = [n(1, undefined, true), n(2), n(3, [n(4), n(5)])];
+
+test('the Background can be dragged to another document but not reordered in its own', () => {
+  assert.equal(reorderable(tree[0]), false);
+  assert.equal(reorderable(tree[1]), true);
+});
 
 test('dropped layers are centered as one block, or keep their place with Shift', () => {
   // Two layers whose union is 20 x 10 at (5, 7) on a 100 x 50 canvas.

@@ -5,13 +5,46 @@ import { t } from '@lingui/core/macro';
 import { Trans } from '@lingui/react/macro';
 import { client } from './client.ts';
 import { findMatches } from './app/findReplace.ts';
-import { forgetSpeller, openDictionaryStore, readDictionaryFiles, saveUserWords, spellerFor, userWords, type StoredDictionary } from './app/dictStore.ts';
+import { defaultDictionary, DICTIONARIES, dictionaryPackageUrl, downloadDictionary, forgetSpeller, openDictionaryStore, readDictionaryFiles, saveUserWords, spellerFor, userWords, type StoredDictionary } from './app/dictStore.ts';
+import { i18n } from './i18n/index.ts';
 import { nextMisspelling } from './app/spell.ts';
 import type { Run } from './app/helpers.ts';
 
 export interface DialogHandle { open(): void }
 type Cursor = { id: number; start: number; end: number };
 const LANG = 'photobaer.spellLanguage';
+
+// Download of a Hunspell dictionary on demand: the license is shown before the choice is fetched.
+function DictionaryDownload({ onLoaded }: { onLoaded: (d: StoredDictionary) => void }) {
+  const [code, setCode] = useState(() => defaultDictionary(i18n.locale));
+  const [busy, setBusy] = useState(false);
+  const [status, setStatus] = useState('');
+  const names = new Intl.DisplayNames([i18n.locale], { type: 'language' });
+  const license = DICTIONARIES[code].license, href = dictionaryPackageUrl(code);
+  const download = async () => {
+    const store = await openDictionaryStore();
+    if (!store) { setStatus(t`This browser cannot store dictionaries.`); return; }
+    setBusy(true); setStatus('');
+    try {
+      const d = await downloadDictionary(code, store);
+      forgetSpeller(d.name);
+      onLoaded(d);
+    } catch (e) { setStatus((e as Error).message); }
+    setBusy(false);
+  };
+  return (
+    <div className="fields">
+      <label><Trans>Download a dictionary:</Trans>{' '}
+        <select value={code} onChange={e => setCode(e.currentTarget.value)} disabled={busy}>
+          {Object.keys(DICTIONARIES).map(k => <option key={k} value={k}>{names.of(k) ?? k}</option>)}
+        </select>
+      </label>
+      <p className="hint"><Trans>License: <a href={href} target="_blank" rel="noreferrer">{license}</a></Trans></p>
+      <button type="button" disabled={busy} onClick={() => void download()}><Trans>Download</Trans></button>
+      <p className="hint" role="status">{status}</p>
+    </div>
+  );
+}
 
 // `activeId`: the only layer checked without Check All Layers; `select` makes the layer with the word active.
 export function CheckSpellingDialog({ ref, activeId, select, run, openDictionaries }: { ref: Ref<DialogHandle>; activeId: number | null; select: (id: number) => void; run: Run; openDictionaries: () => void }) {
@@ -75,6 +108,12 @@ export function CheckSpellingDialog({ ref, activeId, select, run, openDictionari
     for (const d of dicts ?? []) spellerFor(d).add(word);
     await skip();
   };
+  const loaded = async (d: StoredDictionary) => {
+    const list = [...(dicts ?? []).filter(x => x.name !== d.name), d];
+    setDicts(list); setLang(d.name);
+    try { localStorage.setItem(LANG, d.name); } catch { /* not remembered */ }
+    await findNext(null, list, d.name);
+  };
   const none = dicts !== null && !dicts.length;
   return (
     <dialog ref={dialog} className="find-replace-dialog" aria-labelledby="check-spelling-title">
@@ -85,6 +124,7 @@ export function CheckSpellingDialog({ ref, activeId, select, run, openDictionari
             <div className="fields">
               <p className="hint"><Trans>No dictionary is loaded. Load a Hunspell dictionary (an .aff and a .dic file) in Preferences &gt; Dictionaries.</Trans></p>
             </div>
+            <DictionaryDownload onLoaded={d => void loaded(d)} />
             <div className="buttons">
               <button type="button" onClick={() => dialog.current?.close()}><Trans>Done</Trans></button>
               <button type="button" className="primary" onClick={() => { dialog.current?.close(); openDictionaries(); }}><Trans>Dictionaries…</Trans></button>
@@ -108,6 +148,7 @@ export function CheckSpellingDialog({ ref, activeId, select, run, openDictionari
               <label><input type="checkbox" checked={all} onChange={e => { const v = e.currentTarget.checked; setAll(v); void findNext(null, dicts, lang, v); }} /> <Trans>Check All Layers</Trans></label>
               <p className="hint" role="status">{status}</p>
             </div>
+            <DictionaryDownload onLoaded={d => void loaded(d)} />
             <div className="buttons">
               <button type="button" onClick={() => dialog.current?.close()}><Trans>Done</Trans></button>
               <button type="button" disabled={!cursor} onClick={() => void skip()}><Trans>Ignore</Trans></button>
@@ -159,6 +200,7 @@ export function DictionariesDialog({ ref }: { ref: Ref<DialogHandle> }) {
             : <p className="hint"><Trans>No dictionary is loaded.</Trans></p>}
           <label><Trans>Load (.aff and .dic):</Trans> <input type="file" multiple accept=".aff,.dic" onChange={e => { const f = [...(e.currentTarget.files ?? [])]; e.currentTarget.value = ''; void load(f); }} /></label>
           <p className="hint" role="status">{status}</p>
+          <DictionaryDownload onLoaded={d => { const name = d.name; setStatus(t`Loaded ${name}.`); void refresh(); }} />
         </fieldset>
         <fieldset>
           <legend><Trans>User Dictionary</Trans></legend>

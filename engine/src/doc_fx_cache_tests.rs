@@ -1,7 +1,7 @@
 //! Layer effects cached in layer space: a moved layer reuses its effect planes, and every tile
 //! matches the per-document-tile path (`FX_LEGACY`).
 
-use super::compositor::{FX_LEGACY, FX_RENDERS, SHAPE_RASTERS};
+use super::compositor::{FX_LEGACY, FX_RENDERS, SHAPE_RASTERS, VECTOR_PLANES};
 use super::*;
 use serde_json::{json, Value};
 
@@ -814,6 +814,15 @@ fn display_region_is_the_display_tiles_unpremultiplied_like_image_data() {
     assert!(d.display_region(&Default::default(), 0, 450, 380, 60, 60).unwrap().is_none(), "nothing shows there");
 }
 
+/// The draw programs of the display tiles of `level` over doc rect `view` (document px).
+fn view_programs(d: &Document, level: u32, view: [f64; 4]) -> Vec<compositor::Program> {
+    let (nx, ny) = d.level_tiles(level);
+    let t = (TILE << level) as f64;
+    let span = |a: f64, b: f64, n: u32| (a / t).floor().max(0.0) as u32..((b / t).ceil() as u32).min(n);
+    let (xs, ys) = (span(view[0], view[0] + view[2], nx), span(view[1], view[1] + view[3], ny));
+    ys.flat_map(|ty| xs.clone().map(move |tx| (tx, ty))).map(|(tx, ty)| d.program(level, tx, ty).unwrap()).collect()
+}
+
 /// The display tiles of `level` over doc rect `view` (document px).
 fn view_tiles(d: &Document, level: u32, view: [f64; 4], legacy: bool) -> Vec<Vec<f32>> {
     FX_LEGACY.with(|c| c.set(legacy));
@@ -858,17 +867,39 @@ fn drop_renders(d: &mut Document, id: u32, level: u32, view: [f64; 4], by: (i32,
 fn effect_windows_rendered_ahead_draw_the_drop_with_no_plane_render() {
     let s = styles().into_iter().find(|s| s.0 == "shadow, gradient, stroke").unwrap().1;
     // Level px past the canvas differ from level px inside it, so the level 1 drop stays on the canvas.
-    for (level, view, by) in [(0, [0.0, 0.0, 500.0, 400.0], (-400, -350)), (0, [0.0, 0.0, 500.0, 400.0], (-37, -301)), (1, [800.0, 600.0, 500.0, 400.0], (300, 200))] {
+    // Off the level grid (odd px at level 1) the windows render on a moved copy of the document.
+    let cases = [
+        (0, [0.0, 0.0, 500.0, 400.0], (-400, -350)),
+        (0, [0.0, 0.0, 500.0, 400.0], (-37, -301)),
+        (1, [800.0, 600.0, 500.0, 400.0], (300, 200)),
+        (1, [800.0, 600.0, 500.0, 400.0], (301, 199)),
+        (2, [0.0, 0.0, 1400.0, 1100.0], (-133, 61)),
+    ];
+    for (level, view, by) in cases {
         let (mut d, id) = big_doc(&s);
         assert!(drop_renders(&mut d, id, level, view, by, false) > 0, "{by:?} at level {level} shows windows not drawn before");
         let (mut d, id) = big_doc(&s);
         assert_eq!(drop_renders(&mut d, id, level, view, by, true), 0, "{by:?} at level {level}: every window was rendered ahead");
     }
-    // A move off the level grid reads other windows, so nothing renders ahead.
-    let (d, id) = big_doc(&s);
+}
+
+#[test]
+fn group_effect_windows_rendered_ahead_off_the_level_grid_draw_the_drop_with_no_plane_render() {
+    let s = styles().into_iter().find(|s| s.0 == "drop shadow").unwrap().1;
+    let (mut d, g) = group_doc(&s);
+    let (level, view, by) = (1, [0.0, 0.0, 600.0, 500.0], (37, -13));
+    view_tiles(&d, level, view, false);
+    let mut calls = 0;
+    while d.fx_prerender(g, level, view, by.0, by.1).unwrap() {
+        calls += 1;
+        assert!(calls < 100, "the prerender ends");
+    }
+    assert!(calls > 0, "windows render ahead");
+    offset_group(&mut d, g, by.0, by.1);
     FX_RENDERS.with(|c| c.set(0));
-    assert!(!d.fx_prerender(id, 1, [800.0, 600.0, 500.0, 400.0], 301, 200).unwrap());
-    assert_eq!(fx_renders(), 0);
+    let dropped = view_tiles(&d, level, view, false);
+    assert_eq!(fx_renders(), 0, "every window was rendered ahead");
+    assert_same(&dropped, &view_tiles(&d, level, view, true), "group dropped off the grid");
 }
 
 #[test]
@@ -881,4 +912,89 @@ fn shape_effect_windows_rendered_ahead_draw_the_drop_with_no_plane_render() {
     }
 }
 
+/// A 1600 x 1200 px pixel layer at (400, 300) on a white 3000 x 2000 canvas, styled with `style`.
+fn drop_doc(style: &str) -> (Document, u32) {
+    let mut d = Document::new(3000, 2000, 8).unwrap();
+    d.fill(1, Target::Pixels, 255, 255, 255, 255).unwrap();
+    let id = d.add_layer("big", 1).unwrap();
+    let (w, h) = (1600usize, 1200usize);
+    let px: Vec<u8> = (0..w * h).flat_map(|i| [(i % 251) as u8, (i / w % 253) as u8, 9, if (i % w + i / w) % 97 < 80 { 255 } else { 0 }]).collect();
+    d.put_rgba8(id, 400, 300, w as u32, h as u32, &px).unwrap();
+    d.set_style(id, style).unwrap();
+    (d, id)
+}
 
+// The drop of a Move tool drag: the layer moves from where the view showed it and the view's display
+// tiles draw again, with no effects and with a drop shadow, after a short and a long drag, with and
+// without the windows rendered ahead (`fx_prerender`).
+// cargo test --release --manifest-path engine/Cargo.toml bench_drop -- --ignored --nocapture
+#[test]
+#[ignore = "timing guide, not a gate"]
+fn bench_drop() {
+    use std::time::Instant;
+    let none = style(|_| {});
+    let shadow = styles().into_iter().find(|s| s.0 == "drop shadow").unwrap().1;
+    for (level, view) in [(0u32, [700.0, 400.0, 1600.0, 1000.0]), (1, [0.0, 0.0, 3000.0, 2000.0])] {
+        for (name, s) in [("no effects", &none), ("drop shadow", &shadow)] {
+            for by in [(5, 3), (613, 417)] {
+                for ahead in [false, true] {
+                    if ahead && name == "no effects" {
+                        continue;
+                    }
+                    let ms: Vec<(f64, f64)> = (0..5)
+                        .map(|_| {
+                            let (mut d, id) = drop_doc(s);
+                            view_tiles(&d, level, view, false);
+                            while ahead && d.fx_prerender(id, level, view, by.0, by.1).unwrap() {}
+                            // The view's tiles: draw programs (what a GPU display builds), then run on the CPU.
+                            let t = Instant::now();
+                            d.offset_layer(id, by.0, by.1).unwrap();
+                            let programs = view_programs(&d, level, view);
+                            let built = t.elapsed().as_secs_f64() * 1000.0;
+                            programs.iter().for_each(|p| drop(Document::run_program(p)));
+                            (built, t.elapsed().as_secs_f64() * 1000.0)
+                        })
+                        .collect();
+                    let median = |mut v: Vec<f64>| {
+                        v.sort_by(f64::total_cmp);
+                        v[v.len() / 2]
+                    };
+                    let (built, all) = (median(ms.iter().map(|m| m.0).collect()), median(ms.iter().map(|m| m.1).collect()));
+                    let ahead = if ahead { ", rendered ahead" } else { "" };
+                    println!("bench_drop: level {level}, {name}, drag {by:?}{ahead}: {built:.1} ms to the programs, {all:.1} ms run");
+                }
+            }
+        }
+    }
+}
+
+#[test]
+fn a_vector_masked_window_renders_its_mask_plane_once_per_miss() {
+    let shadow = styles().into_iter().find(|s| s.0 == "drop shadow").unwrap().1;
+    let (mut d, id) = doc_with(&shadow);
+    d.set_vector_mask(id, &vector_mask(2.0, false)).unwrap();
+    VECTOR_PLANES.with(|c| c.set(0));
+    let renders = level0_renders(&d);
+    assert!(renders > 0);
+    assert_eq!(VECTOR_PLANES.with(|c| c.get()), renders, "one plane for the hash and the render of each window");
+}
+
+// Why these windows miss after a pure move: the vector mask plane itself changes. A feather past
+// `FEATHER_MAX` blurs on a coarse grid anchored at the document origin, and the blur reads the
+// canvas edge clamped, so a window there holds other mask values once the layer moved; reusing its
+// planes would draw other pixels than the per-tile path.
+#[test]
+fn vector_mask_planes_past_the_feather_cap_or_at_the_canvas_edge_change_with_a_pure_move() {
+    let mask = |feather: f64, dx: f64, dy: f64| {
+        let mut m: VectorMask = serde_json::from_str(&vector_mask(feather, false)).unwrap();
+        m.path.translate(dx, dy);
+        m
+    };
+    let plane = |m: &VectorMask, x0: i64, y0: i64| vector::feather_plane(m, (W, H), 0, x0, y0, 96, 96, vector::FEATHER_MAX);
+    // Feather 80: blurred at level 2, a 4 px grid.
+    assert_ne!(plane(&mask(80.0, 0.0, 0.0), 60, 40), plane(&mask(80.0, 5.0, 3.0), 65, 43), "off the coarse grid");
+    assert_eq!(plane(&mask(80.0, 0.0, 0.0), 60, 40), plane(&mask(80.0, 8.0, 4.0), 68, 44), "on the coarse grid");
+    // Feather 2 with the quad's left edge on the canvas edge, and clear of it.
+    assert_ne!(plane(&mask(2.0, -66.0, 0.0), -20, 40), plane(&mask(2.0, -63.0, 0.0), -17, 40), "at the canvas edge");
+    assert_eq!(plane(&mask(2.0, 0.0, 0.0), 40, 40), plane(&mask(2.0, 3.0, 0.0), 43, 40), "clear of the edge");
+}

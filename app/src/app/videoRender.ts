@@ -1,5 +1,5 @@
-// File > Export > Render Video: steps the timeline over a range at a frame rate, reads each composite through
-// the export op, encodes with WebCodecs and muxes WebM (VP9/VP8 + Opus) or MP4 (H.264 + AAC) in memory.
+// File > Export > Render Video: steps the timeline over a range at a frame rate, reads each composite as raw RGBA
+// from the worker, encodes with WebCodecs and muxes WebM (VP9/VP8 + Opus) or MP4 (H.264 + AAC) in memory.
 import { mixTrack, type AudioTrack } from './audioTrack.ts';
 import { muxWebm, type MuxChunk } from './mux/webm.ts';
 import { muxMp4 } from './mux/mp4.ts';
@@ -12,6 +12,25 @@ export interface RenderClient { call(op: string, ...args: unknown[]): Promise<un
 export const timelineInfo = (c: RenderClient) => c.call('timelineInfo') as Promise<TimelineInfo>;
 /** Shows the document at `t` seconds without a history step; `frames` are the video layers' pixels at `t` by layer id. */
 export const timelineShowAt = (c: RenderClient, t: number, frames?: Record<number, Uint8Array>) => c.call('timelineShowAt', t, frames);
+/** Shows `t` and reads it in one worker call: opaque RGBA at the document size, or resampled to `size`. */
+export const timelineRenderFrame = (c: RenderClient, t: number, frames?: Record<number, Uint8Array>, size?: [number, number]) =>
+  c.call('timelineRenderFrame', t, frames, size) as Promise<{ data: ArrayBuffer; width: number; height: number }>;
+
+/** Back to the Timeline's own time `at` with its video frames (undefined: frame mode, the selected frame shows again).
+ * A frame that fails to decode still sets the playhead; the video layers keep their committed pixels. */
+export async function restoreTimeline(c: RenderClient, at: number | undefined, frames: (t: number) => Promise<Record<number, Uint8Array>>) {
+  if (at === undefined) return c.call('playStop');
+  let px: Record<number, Uint8Array> | undefined;
+  try { px = await frames(at); } catch { px = undefined; }
+  return c.call('setTimelineTime', at, px);
+}
+
+const starts = new Set<() => void>();
+/** Calls `f` whenever a render starts (timeline playback stops then); returns the unsubscribe. */
+export function onRenderStart(f: () => void) {
+  starts.add(f);
+  return () => { starts.delete(f); };
+}
 
 export type VideoFormat = 'webm-vp9' | 'webm-vp8' | 'mp4-h264';
 export const VIDEO_FORMATS: VideoFormat[] = ['webm-vp9', 'webm-vp8', 'mp4-h264'];
@@ -34,8 +53,6 @@ export interface RenderEnv {
   client: RenderClient;
   VideoEncoder: typeof VideoEncoder; VideoFrame: typeof VideoFrame;
   AudioEncoder?: typeof AudioEncoder; AudioData?: typeof AudioData;
-  /** An export blob as a frame source (createImageBitmap in the browser). */
-  decode(blob: Blob): Promise<ImageBitmap>;
   mix?: (t: AudioTrack, from: number, to: number) => Promise<AudioBuffer | null>;
   /** The video layers' pixels at `t` (decoded on the main thread); none: video layers keep their pixels. */
   frames?: (t: number) => Promise<Record<number, Uint8Array>>;
@@ -49,7 +66,6 @@ export function browserEnv(client: RenderClient): RenderEnv | null {
   if (!g.VideoEncoder || !g.VideoFrame) return null;
   return {
     client, VideoEncoder: g.VideoEncoder, VideoFrame: g.VideoFrame, AudioEncoder: g.AudioEncoder, AudioData: g.AudioData,
-    decode: b => createImageBitmap(b),
   };
 }
 
@@ -85,6 +101,8 @@ function videoConfig(f: VideoFormat, w: number, h: number, fps: number, quality:
 }
 
 const AUDIO_RATE = 48000, AUDIO_CHANNELS = 2, AUDIO_PACKET = 1024;
+// AAC-LC encoder delay when the encoder's timestamps do not show it (one frame, as FFmpeg's AAC encoder writes).
+const AAC_PRIMING = 1024;
 
 // Opus identification header (RFC 7845) for when the encoder gives no description.
 function opusHead(channels: number, rate: number) {
@@ -136,7 +154,9 @@ async function encodeAudio(env: RenderEnv, f: VideoFormat, pcm: AudioBuffer) {
     enc.close();
   }
   if (failed) throw failed;
-  return { chunks, description: description ?? (f === 'mp4-h264' ? aacConfig(AUDIO_CHANNELS, AUDIO_RATE) : opusHead(AUDIO_CHANNELS, AUDIO_RATE)) };
+  // An encoder that reports its delay starts the first packet before 0.
+  const first = chunks[0]?.timestamp ?? 0, priming = first < 0 ? Math.round(-first * AUDIO_RATE / 1e6) : AAC_PRIMING;
+  return { chunks, priming, description: description ?? (f === 'mp4-h264' ? aacConfig(AUDIO_CHANNELS, AUDIO_RATE) : opusHead(AUDIO_CHANNELS, AUDIO_RATE)) };
 }
 
 /** Renders the video; null when cancelled. `audio` is false when the track was on but the browser cannot encode
@@ -152,19 +172,17 @@ export async function renderVideo(s: RenderSettings, env: RenderEnv, progress: (
     output: (c, m) => { chunks.push(copyChunk(c)); avcC ??= bytesOf(m?.decoderConfig?.description); },
     error: e => { failed = e; },
   });
-  const asset = {
-    format: 'bmp', quality: 1, scale: 1, colors: 256, dither: 'none', icc: false, matte: [0, 0, 0],
-    ...(s.width !== s.docWidth || s.height !== s.docHeight ? { size: [s.width, s.height] } : {}),
-  };
+  const size: [number, number] | undefined = s.width !== s.docWidth || s.height !== s.docHeight ? [s.width, s.height] : undefined;
+  for (const f of starts) f();
+  let first: unknown = null;
   try {
     enc.configure(videoConfig(s.format, s.width, s.height, s.fps, s.quality));
     for (let i = 0; i < times.length; i++) {
       if (signal.aborted) return null;
-      await timelineShowAt(env.client, times[i], await env.frames?.(times[i]));
-      const { blob } = await env.client.call('exportAsset', asset) as { blob: Blob };
-      const src = await env.decode(blob);
-      const frame = new env.VideoFrame(src, { timestamp: Math.round(i * frameUs), duration: Math.round(frameUs) });
-      src.close();
+      const img = await timelineRenderFrame(env.client, times[i], await env.frames?.(times[i]), size);
+      const frame = new env.VideoFrame(new Uint8Array(img.data), {
+        format: 'RGBA', codedWidth: img.width, codedHeight: img.height, timestamp: Math.round(i * frameUs), duration: Math.round(frameUs),
+      });
       enc.encode(frame, { keyFrame: i % gop === 0 });
       frame.close();
       while (enc.encodeQueueSize > 2) await new Promise(r => setTimeout(r, 1));
@@ -174,9 +192,13 @@ export async function renderVideo(s: RenderSettings, env: RenderEnv, progress: (
     if (signal.aborted) return null;
     await enc.flush();
     if (failed) throw failed;
+  } catch (e) {
+    first = e;
+    throw e;
   } finally {
     if (enc.state !== 'closed') enc.close();
-    await (env.restore ? env.restore() : timelineShowAt(env.client, s.restoreAt));
+    // A restore error never hides the render error.
+    try { await (env.restore ? env.restore() : timelineShowAt(env.client, s.restoreAt)); } catch (e) { if (first === null) throw e; }
   }
 
   const duration = times.length * frameUs;
@@ -186,7 +208,7 @@ export async function renderVideo(s: RenderSettings, env: RenderEnv, progress: (
     if (!avcC) throw new Error('The H.264 encoder gave no decoder configuration.');
     const bytes = muxMp4({
       video: { width: s.width, height: s.height, avcC, frameDuration: frameUs }, videoChunks: chunks,
-      ...(sound ? { audio: { sampleRate: AUDIO_RATE, channels: AUDIO_CHANNELS, asc: sound.description, frameDuration: AUDIO_PACKET / AUDIO_RATE * 1e6 }, audioChunks: sound.chunks } : {}),
+      ...(sound ? { audio: { sampleRate: AUDIO_RATE, channels: AUDIO_CHANNELS, asc: sound.description, frameDuration: AUDIO_PACKET / AUDIO_RATE * 1e6, priming: sound.priming }, audioChunks: sound.chunks } : {}),
     });
     return { blob: new Blob([bytes as Uint8Array<ArrayBuffer>], { type: 'video/mp4' }), audio: !pcm || !!sound };
   }

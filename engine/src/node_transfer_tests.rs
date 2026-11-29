@@ -156,7 +156,6 @@ fn a_group_moves_into_a_16_bit_adobe_rgb_document_with_everything_converted() {
     assert_eq!(ts.drop_shadows, ss.drop_shadows);
     assert_eq!(ts.pattern_overlays, ss.pattern_overlays);
     let pe = t.patterns.iter().find(|p| p.id == "p").expect("the pattern comes along");
-    assert_eq!(t.blobs[&pe.blob].as_slice(), s.d.blobs[&s.d.patterns[0].blob].as_slice());
     match (&s.d.node(s.text).unwrap().kind, &t.node(words).unwrap().kind) {
         (Kind::Text(a), Kind::Text(b)) => assert_eq!(a.data.text, b.data.text),
         _ => panic!("text layer expected"),
@@ -173,17 +172,28 @@ fn a_group_moves_into_a_16_bit_adobe_rgb_document_with_everything_converted() {
         assert!((got[i] as f64 - want[i]).abs() < 1e-3, "channel {i}: {} vs {}", got[i], want[i]);
     }
     assert_eq!(got[3], 1.0);
-    // It looks the same: compare linear light outside the smart object, which keeps its numbers.
+    // The smart object's source is converted and its cache rendered from it.
+    let mut want = [0.0; 3];
+    tf.apply(&[30.0 / 255.0, 60.0 / 255.0, 220.0 / 255.0], &mut want);
+    let src = sm.source_tiles.get(0, 0).unwrap().px.rgba_f32(0);
+    for i in 0..3 {
+        assert!((src[i] as f64 - want[i]).abs() < 1e-3, "source channel {i}: {} vs {}", src[i], want[i]);
+    }
+    assert_eq!(px(&t, placed, 56, 56), src, "the cache shows the converted source");
+    // The copied pattern is converted; the source document's pattern is not.
+    assert_ne!(t.blobs[&pe.blob].as_slice(), s.d.blobs[&s.d.patterns[0].blob].as_slice());
+    assert_eq!(s.d.blobs[&s.d.patterns[0].blob][..4], [100, 100, 100, 255]);
+    // It looks the same, the smart object and the pattern overlay included.
     let (mut a, mut b) = (s.d.clone(), t.clone());
     a.node_mut(1).unwrap().visible = false;
     b.node_mut(1).unwrap().visible = false;
-    // Pattern pixels keep their numbers, as in Convert to Profile; the overlay is off for the comparison.
-    a.node_mut(s.paint).unwrap().style.as_mut().unwrap().pattern_overlays[0].enabled = false;
-    b.node_mut(paint).unwrap().style.as_mut().unwrap().pattern_overlays[0].enabled = false;
+    // A fully opaque overlay shows the pattern itself; partial opacity would mix in each profile's numbers.
+    a.node_mut(s.paint).unwrap().style.as_mut().unwrap().pattern_overlays[0].opacity = 1.0;
+    b.node_mut(paint).unwrap().style.as_mut().unwrap().pattern_overlays[0].opacity = 1.0;
     let (la, lb) = (a.flatten_tile_linear(0, 0).unwrap(), b.flatten_tile_linear(0, 0).unwrap());
     let mut worst = (0f32, 0, 0);
-    for y in 0..50 {
-        for x in 0..50 {
+    for y in 0..64 {
+        for x in 0..64 {
             let o = (y * TILE + x) * 4;
             for c in 0..4 {
                 let d = (la[o + c] - lb[o + c]).abs();
@@ -197,6 +207,20 @@ fn a_group_moves_into_a_16_bit_adobe_rgb_document_with_everything_converted() {
     // The result saves and loads.
     let back = reload(&t);
     assert_eq!(back.manifest(), t.manifest());
+}
+
+#[test]
+fn a_pattern_the_target_already_holds_keeps_its_pixels() {
+    let s = source();
+    let pkg = s.d.export_nodes(&[s.paint]).unwrap();
+    let mut t = target(8, ADOBE);
+    let mine = [7u8, 8, 9, 255].repeat(16);
+    let blob = t.blob_add(&mine).unwrap();
+    t.set_document_m3(&json!({ "patterns": [{ "id": "p", "name": "Mine", "width": 4, "height": 4, "blob": blob }] }).to_string()).unwrap();
+    t.import_nodes(&pkg, &opts(false)).unwrap();
+    assert_eq!(t.patterns.len(), 1);
+    assert_eq!(t.patterns[0].blob, blob);
+    assert_eq!(t.blobs[&blob].as_slice(), mine.as_slice());
 }
 
 #[test]
@@ -314,4 +338,58 @@ fn malformed_packages_are_refused() {
     assert_eq!(t.manifest(), before, "a refused package changes nothing");
     assert!(s.d.export_nodes(&[]).is_err());
     assert!(s.d.export_nodes(&[999]).is_err());
+}
+
+// A 64 x 64 document with a 100 x 80 artboard holding one painted layer and two artboard guides.
+fn artboard_source() -> (Document, u32) {
+    let mut d = Document::new(64, 64, 8).unwrap();
+    d.assign_profile(Some(&Profile::builtin(SRGB).unwrap())).unwrap();
+    let a = d.new_artboard("Board", 100.0, 80.0, r#"{"type":"white"}"#, 0).unwrap();
+    let paint = d.add_layer("Paint", a).unwrap();
+    d.move_node(paint, a, 0).unwrap();
+    d.put_rgba8(paint, 70, 60, 4, 4, &[0u8, 0, 255, 255].repeat(16)).unwrap();
+    d.add_guide("x", 50.0, a).unwrap();
+    d.add_guide("y", 40.0, a).unwrap();
+    (d, a)
+}
+
+#[test]
+fn an_artboard_imported_at_the_root_keeps_its_rect_and_guides_and_the_canvas_grows() {
+    use crate::path::Axis;
+    let (s, a) = artboard_source();
+    assert_eq!((s.width, s.height), (100, 80));
+    let pkg = s.export_nodes(&[a]).unwrap();
+    let mut t = target(8, SRGB);
+    let r = t.import_nodes(&pkg, &ImportOpts { dx: 10, dy: 5, ..ImportOpts::default() }).unwrap();
+    let ab = t.node(r[0]).unwrap().artboard.clone().expect("the artboard stays");
+    assert_eq!(ab.rect, [10.0, 5.0, 110.0, 85.0]);
+    assert_eq!((t.width, t.height), (110, 85), "the canvas grows to hold the artboard");
+    let mut pos: Vec<(Axis, f64)> =
+        ab.guide_ids.iter().map(|id| t.vector.guides.iter().find(|g| g.id == *id).map(|g| (g.axis, g.pos)).expect("a guide of the target")).collect();
+    pos.sort_by(|x, y| x.1.total_cmp(&y.1));
+    assert_eq!(pos, vec![(Axis::Y, 45.0), (Axis::X, 60.0)]);
+    let paint = children(&t, r[0])[0].id;
+    assert_eq!(t.layer_bounds(paint).unwrap(), Some([80, 65, 4, 4]));
+    let again = t.import_nodes(&pkg, &opts(false)).unwrap();
+    let ids = &t.node(again[0]).unwrap().artboard.as_ref().unwrap().guide_ids;
+    assert_eq!(ids.len(), 2);
+    assert!(ids.iter().all(|id| !ab.guide_ids.contains(id)), "every import gets its own guides");
+    assert_eq!(reload(&t).manifest(), t.manifest());
+}
+
+#[test]
+fn an_artboard_imported_into_a_group_becomes_a_group_named_after_it() {
+    let (s, a) = artboard_source();
+    let pkg = s.export_nodes(&[a]).unwrap();
+    let mut t = target(8, SRGB);
+    let g = t.add_group("G", 1).unwrap();
+    let guides = t.vector.guides.len();
+    let r = t.import_nodes(&pkg, &ImportOpts { parent: g, ..ImportOpts::default() }).unwrap();
+    let n = t.node(r[0]).unwrap();
+    assert!(n.artboard.is_none() && n.is_group());
+    assert_eq!(n.name, "Board");
+    assert_eq!(names(&children(&t, r[0])), vec!["Paint"]);
+    assert_eq!((t.width, t.height), (64, 64), "the canvas stays");
+    assert_eq!(t.vector.guides.len(), guides, "artboard guides stay behind");
+    assert_eq!(reload(&t).manifest(), t.manifest());
 }

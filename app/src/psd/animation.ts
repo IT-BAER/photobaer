@@ -3,14 +3,35 @@
 // layer's 'shmd' metadata 'mlst' (LaID, LaSt: per frame FrLs, enab, Ofst, blendOptions.Opct). ag-psd reads and
 // writes both blocks (`imageResources.animations`, `Layer.animationFrames`); this module maps them to the model.
 import type { AnimationFrame, Layer, Psd } from 'ag-psd';
+import { resourceHandlersMap } from 'ag-psd/dist/imageResources.js';
+import { writeVersionAndDescriptor } from 'ag-psd/dist/descriptor.js';
+import { writeSection, writeSignature, writeZeros } from 'ag-psd/dist/psdWriter.js';
 import type { Animation, Frame, FrameLayer } from '../app/timeline.ts';
 import { ascii, psdResources } from '../app/iccFiles.ts';
 
 interface Node { id: number; children?: Node[] }
 
-const FRAME_SET = 1;
-// ag-psd writes FrDl as `delay * 100 | 0`, which truncates 0.29 to 28: half a centisecond more keeps the rounding.
-const delayOut = (s: number) => { const cs = Math.round(s * 100); return cs ? (cs + 0.5) / 100 : 0; };
+const FRAME_SET = 0;
+
+// Resource 4000 as Photoshop writes it (AnDs with AFSt, the active frame set's index, then an 8-byte zero 'Roll'
+// block); ag-psd's own writer leaves both out and truncates FrDl. Only 'auto' disposal is written.
+resourceHandlersMap[4000].write = (writer, target) => {
+  const a = target.animations!;
+  writeSignature(writer, 'mani');
+  writeSignature(writer, 'IRFR');
+  writeSection(writer, 1, () => {
+    writeSignature(writer, '8BIM');
+    writeSignature(writer, 'AnDs');
+    writeSection(writer, 1, () => writeVersionAndDescriptor(writer, '', 'null', {
+      AFSt: 0,
+      FrIn: a.frames.map(f => ({ FrID: f.id, ...(f.delay ? { FrDl: Math.round(f.delay * 100) } : {}), FrDs: 'FrmD.Auto' })),
+      FSts: a.animations.map(s => ({ FsID: s.id, AFrm: s.activeFrame ?? 0, FsFr: s.frames, LCnt: s.repeats ?? 0 })),
+    }));
+    writeSignature(writer, '8BIM');
+    writeSignature(writer, 'Roll');
+    writeSection(writer, 1, () => writeZeros(writer, 8));
+  });
+};
 
 /** Sets the animation resource and each layer's frame states (and its layer id, which LaID refers to) on `psd`,
  * whose `children` mirror `nodes`. Offsets are stored relative to the current frame, whose look the layer
@@ -20,7 +41,7 @@ export function animationOut(psd: Psd, nodes: Node[], a: Animation) {
   psd.imageResources = {
     ...psd.imageResources,
     animations: {
-      frames: a.frames.map((f, i) => ({ id: fid(i), delay: delayOut(f.delay), dispose: 'auto' })),
+      frames: a.frames.map((f, i) => ({ id: fid(i), delay: f.delay, dispose: 'auto' })),
       animations: [{ id: FRAME_SET, frames: a.frames.map((_, i) => fid(i)), repeats: a.loop, activeFrame: a.current }],
     },
   };

@@ -1,10 +1,12 @@
 // File > Scripts > Browse: a user script runs in its own Worker (no DOM). A photobaer .js script gets `app`, a
 // proxy whose calls the page answers through `scriptHost`; ExtendScript (.jsx) and UXP (.psjs) scripts run in
 // script.worker.ts over the Photoshop DOM, blocking on the page's answers (scriptBridge.ts). See docs/scripting.md.
-import { NO_RECORD } from '../actions.ts';
+import { NO_RECORD, type Action, type ActionSet } from '../actions.ts';
+import { nodeById } from '../layers.ts';
 import type { DocInfo } from '../worker/types.ts';
 import { syncServer, type BridgeMessage } from './scriptBridge.ts';
 import type { ScriptStart } from './script.worker.ts';
+import type { UiAnswer, UiRequest } from './scriptUi.ts';
 
 export interface ScriptDeps {
   doc(): DocInfo | null;
@@ -22,7 +24,37 @@ export interface ScriptDeps {
   // The script's open and save dialogs: picked files (null: cancelled) and a file name.
   pickFiles(o: { title: string; accept: string; multiple: boolean }): Promise<File[] | null>;
   askName(o: { title: string; name: string }): Promise<string | null>;
+  // ExtendScript ScriptUI windows (scriptUi.ts); `file` gives a picked file by token for images.
+  ui?(req: UiRequest, file: (token: string) => File | undefined): Promise<UiAnswer>;
+  // The editor's active layer (Layers panel) and its foreground and background colors.
+  activeLayer(): number | null;
+  setActiveLayer(id: number): void;
+  colors(): { fg: Rgb; bg: Rgb };
+  setColors(fg: Rgb | null, bg: Rgb | null): void;
+  // The Actions panel's sets; playAction plays one action on the active document (false: a stop ended it).
+  actionSets(): ActionSet[];
+  playAction(set: ActionSet, action: Action): Promise<boolean>;
+  // File System Access pickers, null when the browser has none; they resolve to null when cancelled.
+  saveHandle: { (o: { title: string; name: string }): Promise<FileSystemFileHandle | null> } | null;
+  folderHandle: { (o: { title: string }): Promise<FileSystemDirectoryHandle | null> } | null;
+  // Downloads bytes as a file; writes the active document into a picked file (the name's extension picks the format).
+  downloadFile(name: string, data: Blob): void;
+  saveTo(h: FileSystemFileHandle): Promise<void>;
 }
+type Rgb = [number, number, number];
+
+// Photoshop's error for app.doAction / a play descriptor naming an action the Actions panel does not have.
+export function findAction(sets: ActionSet[], action: string, set: string): { set: ActionSet; action: Action } {
+  const s = sets.find(x => x.name === set), a = s?.actions.find(x => x.name === action);
+  if (!s || !a) throw new Error(`General Photoshop error occurred. This functionality may not be available in this version of Photoshop.
+- The object “action “${action}” of set “${set}”” is not currently available.`);
+  return { set: s, action: a };
+}
+const rgbArg = (v: unknown, what: string): Rgb | null => {
+  if (v == null) return null;
+  if (!Array.isArray(v) || v.length < 3) throw new Error(`${what}: expected [r, g, b].`);
+  return v.slice(0, 3).map(c => Math.min(255, Math.max(0, Math.round(Number(c) || 0)))) as Rgb;
+};
 
 // The script's `app` object; the user text runs as the body of an async function.
 const PRELUDE = `"use strict";
@@ -89,6 +121,27 @@ export async function scriptHost(kind: string, op: unknown, args: unknown, deps:
     const bg = Array.isArray(a[5]) && a[5].length === 4 ? a[5].map(v => Math.min(255, Math.max(0, Number(v) || 0))) as [number, number, number, number] : null;
     return deps.newDoc(w, h, res, String(a[3] ?? ''), mode, bg);
   }
+  if (kind === 'activeLayer') return deps.doc() ? deps.activeLayer() : null;
+  if (kind === 'setActiveLayer') {
+    const d = deps.doc(), id = Number(a[0]);
+    if (!d || !nodeById(d.layers, id)) throw new Error('There is no layer with that id.');
+    deps.setActiveLayer(id);
+    return null;
+  }
+  if (kind === 'colors') return deps.colors();
+  if (kind === 'setColors') { deps.setColors(rgbArg(a[0], 'foregroundColor'), rgbArg(a[1], 'backgroundColor')); return null; }
+  if (kind === 'actionTree') return deps.actionSets().map(s => ({ name: s.name, actions: s.actions.map(x => x.name) }));
+  if (kind === 'doAction') {
+    const hit = findAction(deps.actionSets(), String(a[0]), String(a[1]));
+    if (!await deps.playAction(hit.set, hit.action)) throw new Error('User cancelled the operation');
+    return deps.doc();
+  }
+  if (kind === 'historyGoto') {
+    const d = deps.doc(), n = Number(a[0]);
+    if (!d) throw new Error('Open a document first.');
+    if (!Number.isInteger(n) || n < 0 || n > d.history.labels.length) throw new Error('There is no such history state.');
+    return deps.call('historyGoto', [n]);
+  }
   if (kind !== 'call') throw new Error(`Unknown request "${kind}".`);
   if (typeof op !== 'string' || !/^[a-z][A-Za-z0-9]*$/.test(op) || op in Object.prototype || NO_RECORD.has(op)) throw new Error(`"${String(op)}" cannot run in a script.`);
   if (!deps.doc()) throw new Error('Open a document first.');
@@ -139,22 +192,76 @@ export function pickMain<T extends { name: string; text: string }>(files: T[]): 
   return mains[0];
 }
 
-// The page side of a script worker's requests: picked files by token, the script's dialogs, then scriptHost.
-function syncAnswer(deps: ScriptDeps, files: Map<string, File>) {
+// The page side of a script worker's requests: picked files and File System Access handles by token, the
+// script's dialogs and file writes, then scriptHost.
+export function syncAnswer(deps: ScriptDeps, files: Map<string, File>) {
+  const handles = new Map<string, FileSystemHandle>();
   const add = (f: File) => { const token = `d${files.size + 1}`; files.set(token, f); return { token, name: f.name }; };
-  const picked = (token: unknown) => {
-    const f = files.get(String(token));
+  const addHandle = (h: FileSystemHandle) => {
+    const hit = [...handles].find(([, x]) => x === h)?.[0];
+    if (hit) return { token: hit, name: h.name };
+    const token = `h${handles.size + 1}`;
+    handles.set(token, h);
+    return { token, name: h.name };
+  };
+  const fileHandle = (token: unknown) => { const h = handles.get(String(token)); return h?.kind === 'file' ? h as FileSystemFileHandle : null; };
+  const picked = async (token: unknown): Promise<File> => {
+    const f = files.get(String(token)) ?? await fileHandle(token)?.getFile();
     if (!f) throw new Error('That file was not picked.');
     return f;
   };
+  const write = async (h: FileSystemFileHandle, data: Blob) => { const w = await h.createWritable(); await w.write(data); await w.close(); };
   return async (kind: string, op: string | null, args: unknown[]): Promise<unknown> => {
-    if (kind === 'openFile') { const f = picked(args[0]); return deps.open(f.name, new Uint8Array(await f.arrayBuffer())); }
-    if (kind === 'readFile') return picked(args[0]).text();
+    if (kind === 'openFile') { const f = await picked(args[0]); return deps.open(f.name, new Uint8Array(await f.arrayBuffer())); }
+    if (kind === 'readFile') return (await picked(args[0])).text();
     if (kind === 'openDialog') {
       const got = await deps.pickFiles({ title: String(args[0] ?? ''), accept: String(args[1] ?? ''), multiple: !!args[2] });
       return got ? got.map(add) : null;
     }
-    if (kind === 'saveDialog') return deps.askName({ title: String(args[0] ?? ''), name: String(args[1] ?? '') });
+    if (kind === 'ui') {
+      if (!deps.ui) throw new Error('ScriptUI windows need the photobaer page.');
+      return deps.ui(args[0] as UiRequest, token => files.get(token));
+    }
+    if (kind === 'saveDialog') {
+      const o = { title: String(args[0] ?? ''), name: String(args[1] ?? '') };
+      if (deps.saveHandle) { const h = await deps.saveHandle(o); return h ? addHandle(h) : null; }
+      const name = await deps.askName(o);
+      return name ? { name } : null;
+    }
+    if (kind === 'folderDialog') {
+      if (!deps.folderHandle) throw new Error('Folder.selectDialog needs a browser with the File System Access API (Chrome, Edge or Opera).');
+      const h = await deps.folderHandle({ title: String(args[0] ?? '') });
+      return h ? addHandle(h) : null;
+    }
+    if (kind === 'listFolder') {
+      const dir = handles.get(String(args[0]));
+      if (dir?.kind !== 'directory') throw new Error('That folder was not picked.');
+      const out: { token: string; name: string; folder: boolean }[] = [];
+      for await (const h of (dir as unknown as { values(): AsyncIterable<FileSystemHandle> }).values()) out.push({ ...addHandle(h), folder: h.kind === 'directory' });
+      return out;
+    }
+    // [file token | null, folder token | null, name, bytes]: a file without a handle goes through the save picker,
+    // or downloads when the browser has none. Returns the written file, null when the picker was cancelled.
+    if (kind === 'writeFile') {
+      const name = String(args[2] ?? '');
+      if (!ArrayBuffer.isView(args[3])) throw new Error('writeFile: expected bytes.');
+      const data = new Blob([new Uint8Array(args[3].buffer, args[3].byteOffset, args[3].byteLength) as BlobPart]);
+      let h = fileHandle(args[0]);
+      const dir = args[1] == null ? undefined : handles.get(String(args[1]));
+      if (!h && dir?.kind === 'directory') h = await (dir as FileSystemDirectoryHandle).getFileHandle(name, { create: true });
+      if (!h && deps.saveHandle) h = await deps.saveHandle({ title: '', name });
+      else if (!h) { deps.downloadFile(name, data); return { name }; }
+      if (!h) return null;
+      await write(h, data);
+      return addHandle(h);
+    }
+    if (kind === 'saveTo') {
+      const h = fileHandle(args[0]);
+      if (!h) return null;
+      if (!deps.doc()) throw new Error('There is no document to save.');
+      await deps.saveTo(h);
+      return deps.doc();
+    }
     return scriptHost(kind, op, args, deps);
   };
 }

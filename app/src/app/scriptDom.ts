@@ -3,12 +3,16 @@
 // (script.worker.ts blocks on the page's answer); docs/scripting.md lists what maps to what.
 import type { DocInfo, LayerNode } from '../worker/types.ts';
 import { affine, normalize, type Mat3 } from '../transform/matrix.ts';
+import { spliceText } from './findReplace.ts';
+import { newText } from '../shell/typesession.ts';
+import type { TextJson } from '../psd/text.ts';
 
 /* eslint-disable @typescript-eslint/no-explicit-any */
 type V = any;
 
 // One synchronous request to the page: `document`, `call` (an op), `alert`, `confirm`, `prompt`, `save`, `download`,
-// `close`, `activate`, `newDoc`, `openFile`, `readFile`, `openDialog`, `saveDialog`.
+// `close`, `activate`, `newDoc`, `openFile`, `readFile`, `openDialog`, `saveDialog`, `folderDialog`, `listFolder`,
+// `writeFile`, `saveTo`, `activeLayer`, `setActiveLayer`, `colors`, `setColors`, `actionTree`, `doAction`, `historyGoto`.
 export interface ScriptHost { request(kind: string, op?: string | null, args?: unknown[]): unknown }
 export type Flavor = 'es' | 'uxp';
 
@@ -73,6 +77,13 @@ const ENUM_NAMES: Record<string, string> = {
   TiffEncoding: 'JPEG NONE TIFFLZW TIFFZIP',
   OpenDocumentType: 'BMP JPEG PHOTOSHOP PNG TIFF',
   SaveEncoding: 'ASCII BINARY JPEG',
+  Justification: 'CENTER CENTERJUSTIFIED FULLYJUSTIFIED LEFT LEFTJUSTIFIED RIGHT RIGHTJUSTIFIED',
+  TextType: 'PARAGRAPHTEXT POINTTEXT',
+  ChannelType: 'COMPONENT MASKEDAREA SELECTEDAREA SPOTCOLOR',
+  PathKind: 'CLIPPINGPATH NORMALPATH TEXTMASK VECTORMASK WORKPATH',
+  ShapeOperation: 'SHAPEADD SHAPEINTERSECT SHAPESUBTRACT SHAPEXOR',
+  PointKind: 'CORNERPOINT SMOOTHPOINT',
+  ToolType: 'ARTHISTORYBRUSH BACKGROUNDERASER BLUR BRUSH BURN CLONESTAMP COLORREPLACEMENTTOOL DODGE ERASER HEALINGBRUSH HISTORYBRUSH PATTERNSTAMP PENCIL SHARPEN SMUDGE SPONGE',
 };
 
 // UXP constant strings where Photoshop documents them; other members are the lower-case name.
@@ -86,6 +97,12 @@ const UXP_VALUES: Record<string, Record<string, string>> = {
   DocumentMode: { BITMAP: 'bitmapMode', CMYK: 'CMYKColorMode', DUOTONE: 'duotoneMode', GRAYSCALE: 'grayscaleMode', INDEXEDCOLOR: 'indexedColorMode', LAB: 'labColorMode', MULTICHANNEL: 'multichannelMode', RGB: 'RGBColorMode' },
   SaveOptions: { DONOTSAVECHANGES: 'doNotSaveChanges', PROMPTTOSAVECHANGES: 'promptToSaveChanges', SAVECHANGES: 'saveChanges' },
   TrimType: { BOTTOMRIGHT: 'bottomRightPixel', TOPLEFT: 'topLeftPixel', TRANSPARENT: 'transparent' },
+  Justification: { LEFTJUSTIFIED: 'justifyLeft', CENTERJUSTIFIED: 'justifyCenter', RIGHTJUSTIFIED: 'justifyRight', FULLYJUSTIFIED: 'justifyAll' },
+  TextType: { PARAGRAPHTEXT: 'paragraphText', POINTTEXT: 'pointText' },
+  ChannelType: { MASKEDAREA: 'maskedArea', SELECTEDAREA: 'selectedArea', SPOTCOLOR: 'spotColor' },
+  PathKind: { CLIPPINGPATH: 'clippingPath', NORMALPATH: 'normalPath', TEXTMASK: 'textMask', VECTORMASK: 'vectorMask', WORKPATH: 'workPath' },
+  ShapeOperation: { SHAPEADD: 'shapeAdd', SHAPEINTERSECT: 'shapeIntersect', SHAPESUBTRACT: 'shapeSubtract', SHAPEXOR: 'shapeXOR' },
+  PointKind: { CORNERPOINT: 'cornerPoint', SMOOTHPOINT: 'smoothPoint' },
 };
 
 // An ExtendScript enum member: identity compares, and it prints as `Type.NAME`.
@@ -377,9 +394,6 @@ export class Dom {
   host: ScriptHost; flavor: Flavor;
   // The cached active document; undefined = ask the page.
   doc: DocInfo | null | undefined;
-  // Photoshop's active layer per document key; the editor's layer selection is not visible to scripts.
-  active = new Map<string, number>();
-  fg = solid([0, 0, 0]); bg = solid([255, 255, 255]);
   rulerUnits = 'PIXELS'; typeUnits = 'POINTS'; displayDialogs: unknown;
   // Runs ExtendScript code in the script's scope (Document.suspendHistory); set by the runtime.
   evaluate: ((code: string) => unknown) | null = null;
@@ -430,6 +444,14 @@ export class Dom {
     return hit;
   }
   out(type: string, name: string): unknown { return this.E[type][name]; }
+
+  // The editor's foreground and background colors (the toolbar's).
+  colors() { return this.host.request('colors') as { fg: Rgb; bg: Rgb }; }
+  get fg() { return solid(this.colors().fg); }
+  get bg() { return solid(this.colors().bg); }
+  // The editor's active layer of the active document (Layers panel), and selecting one there.
+  selected() { return this.host.request('activeLayer') as number | null; }
+  select(key: string, id: number) { this.ensure(key); this.host.request('setActiveLayer', null, [id]); }
 
   // A script length -> px: a UnitValue in its unit, a bare number in the ruler units (ExtendScript) or px (UXP).
   px(v: unknown, axis: number, what: string): number {
@@ -499,7 +521,7 @@ function addLayer(dom: Dom, doc: Document, parent: number, group: boolean, name?
       dom.call(doc.key, 'moveNode', created, parent, 0);
     }
   }
-  dom.active.set(doc.key, created);
+  dom.select(doc.key, created);
   return new Layer(dom, doc, created);
 }
 
@@ -537,7 +559,26 @@ export class Layer extends Base {
     if (k[0] === 'GROUP' && this._dom.flavor === 'es') return undefined;
     return this._dom.out('LayerKind', k[0]);
   }
-  set kind(_v: unknown) { throw new NotSupported('ArtLayer.kind (converting a layer)'); }
+  // Only LayerKind.TEXT, for an empty layer: a new type layer takes its name and place.
+  set kind(v: unknown) {
+    if (this._dom.en('LayerKind', v) !== 'TEXT') throw new NotSupported('ArtLayer.kind (converting a layer)');
+    const n = this._n, b = this._box();
+    if (n.kind === 'text') return;
+    if (n.kind !== 'pixel' || n.background || (b && b[2] && b[3])) throw new Error('kind: only an empty layer that is not the Background can become a text layer.');
+    const size = 12, t = newText({ family: '', style: '', size, color: rgbOf(this._dom.fg, 'color'), alignment: 'left', orientation: 'horizontal' }, { type: 'point' }, [0, size * this._dom.need().resolution / 72]);
+    // A single space: an empty type layer is deleted when its session ends.
+    const text = { ...t, text: ' ', runs: [{ ...t.runs[0], length: 1 }], paragraphs: [{ ...t.paragraphs[0], length: 1 }] };
+    const id = (this._dom.call(this._doc.key, 'typeBegin', { above: this.id, text }) as { id: number }).id;
+    this._dom.call(this._doc.key, 'typeCommit');
+    this._dom.call(this._doc.key, 'setProps', id, { name: n.name });
+    this._dom.call(this._doc.key, 'deleteNode', this.id);
+    this.id = id;
+    this._dom.select(this._doc.key, id);
+  }
+  get textItem() {
+    if (this._n.kind !== 'text') throw new Error('The layer is not a text layer.');
+    return this._dom.view(new TextItem(this._dom, this));
+  }
   get isBackgroundLayer() { return !!this._n.background; }
   set isBackgroundLayer(v: boolean) {
     if (!!v === this.isBackgroundLayer) return;
@@ -593,15 +634,12 @@ export class Layer extends Base {
     }
     const created = this._dom.call(this._doc.key, 'duplicateNode', this.id).created as number;
     const copy = new Layer(this._dom, this._doc, created);
-    this._dom.active.set(this._doc.key, created);
+    this._dom.select(this._doc.key, created);
     if (relativeObject) copy.move(relativeObject, placement ?? this._dom.out('ElementPlacement', 'PLACEBEFORE'));
     if (name != null) copy.name = String(name);
     return copy;
   }
-  remove() {
-    this._dom.call(this._doc.key, 'deleteNode', this.id);
-    if (this._dom.active.get(this._doc.key) === this.id) this._dom.active.delete(this._doc.key);
-  }
+  remove() { this._dom.call(this._doc.key, 'deleteNode', this.id); }
   delete() { this.remove(); }
   move(relativeObject: unknown, placement: unknown) {
     const where = this._dom.en('ElementPlacement', placement);
@@ -629,7 +667,7 @@ export class Layer extends Base {
     this._dom.call(this._doc.key, 'mergeNodes', [this.id], 'down');
     const list = f.parent ? locate(this._dom.need().layers, f.parent)?.node.children ?? [] : this._dom.need().layers;
     const n = list[Math.max(0, target)];
-    if (n) this._dom.active.set(this._doc.key, n.id);
+    if (n) this._dom.select(this._doc.key, n.id);
     return n ? this._dom.view(new Layer(this._dom, this._doc, n.id)) : undefined;
   }
   clear() { this._dom.call(this._doc.key, 'clearSelected', this.id, 'pixels', rgbOf(this._dom.bg, 'background')); }
@@ -646,7 +684,7 @@ export class Layer extends Base {
   }
   link() { throw new NotSupported('ArtLayer.link'); }
 }
-unsupported(Layer, 'ArtLayer', 'textItem linkedLayers layerMaskDensity layerMaskFeather vectorMaskDensity vectorMaskFeather filterMaskDensity filterMaskFeather xmpMetadata itemIndex unlink applyStyle rasterize adjustCurves adjustLevels adjustColorBalance mixChannels photoFilter selectiveColor shadowHighlight applyLensBlur applyLensFlare applyDisplace applyGlassEffect applyLighting applyOceanRipple applyShear applyWave applyZigZag applyNTSC applyDeInterlace applyCustomFilter applyDiffuseGlow applyPolarCoordinates applyTextureFill applyStyleChange');
+unsupported(Layer, 'ArtLayer', 'linkedLayers layerMaskDensity layerMaskFeather vectorMaskDensity vectorMaskFeather filterMaskDensity filterMaskFeather xmpMetadata itemIndex unlink applyStyle rasterize adjustCurves adjustLevels adjustColorBalance mixChannels photoFilter selectiveColor shadowHighlight applyLensBlur applyLensFlare applyDisplace applyGlassEffect applyLighting applyOceanRipple applyShear applyWave applyZigZag applyNTSC applyDeInterlace applyCustomFilter applyDiffuseGlow applyPolarCoordinates applyTextureFill applyStyleChange');
 for (const [m, [kind, label, params]] of Object.entries(FILTERS)) {
   Object.defineProperty(Layer.prototype, m, {
     configurable: true,
@@ -710,8 +748,217 @@ export class Selection extends Base {
   copy(merge?: unknown) { this._dom.call(this._doc.key, 'copy', this._doc.activeLayerId(), !!merge, false, rgbOf(this._dom.bg, 'background')); }
   cut() { this._dom.call(this._doc.key, 'copy', this._doc.activeLayerId(), false, true, rgbOf(this._dom.bg, 'background')); }
   clear() { this._dom.call(this._doc.key, 'clearSelected', this._doc.activeLayerId(), 'pixels', rgbOf(this._dom.bg, 'background')); }
+  _alpha(ch: unknown, what: string): number {
+    const c = unview(ch);
+    if (!(c instanceof Channel)) throw new Error(`${what}: expected a channel.`);
+    if (c.id === null) throw new NotSupported(`${what} with a color channel`);
+    return c.id;
+  }
+  store(into: unknown, combination?: unknown) { this._dom.call(this._doc.key, 'saveSelection', null, this._alpha(into, 'Selection.store'), this._mode(combination)); }
+  load(from: unknown, combination?: unknown, inverting?: unknown) { this._dom.call(this._doc.key, 'loadSelection', this._alpha(from, 'Selection.load'), !!inverting, this._mode(combination)); }
+  makeWorkPath(tolerance?: unknown) {
+    const id = this._dom.call(this._doc.key, 'makeWorkPath', tolerance == null ? 2 : num(tolerance, 'tolerance')).created as number;
+    return this._dom.view(new PathItem(this._dom, this._doc, id));
+  }
 }
-unsupported(Selection, 'Selection', 'translate translateBoundary rotate rotateBoundary resize resizeBoundary grow similar makeWorkPath load store selectBorder');
+unsupported(Selection, 'Selection', 'translate translateBoundary rotate rotateBoundary resize resizeBoundary grow similar selectBorder');
+
+const JUSTIFY: Record<string, string> = {
+  LEFT: 'left', CENTER: 'center', RIGHT: 'right', LEFTJUSTIFIED: 'justify_left', CENTERJUSTIFIED: 'justify_center', RIGHTJUSTIFIED: 'justify_right', FULLYJUSTIFIED: 'justify_all',
+};
+const TYPE_UNIT: Record<string, string> = { PIXELS: 'px', POINTS: 'pt', MM: 'mm' };
+
+// A type layer's text; every setter restyles the whole text (one typeSet step). Sizes are pt in the model.
+export class TextItem extends Base {
+  _layer: Layer;
+  constructor(dom: Dom, layer: Layer) { super(dom); this._layer = layer; }
+  get typename() { return 'TextItem'; }
+  get parent() { return this._dom.view(this._layer); }
+  get _t(): TextJson {
+    const n = this._layer._n;
+    if (n.kind !== 'text' || !n.text) throw new Error('The layer is not a text layer.');
+    return n.text;
+  }
+  _put(t: TextJson) { this._dom.call(this._layer._doc.key, 'typeSet', this._layer.id, t, 'Edit Type Layer'); }
+  _runs(attrs: object) { const t = this._t; this._put({ ...t, runs: t.runs.map((r: object) => ({ ...r, ...attrs })) }); }
+  get kind() { return this._dom.out('TextType', this._t.shape?.type === 'paragraph' ? 'PARAGRAPHTEXT' : 'POINTTEXT'); }
+  // Photoshop separates lines with \r; the model with \n.
+  get contents() { return String(this._t.text).replace(/\n/g, '\r'); }
+  set contents(v: string) { const t = this._t; this._put(spliceText(t, 0, t.text.length, String(v).replace(/\r\n?/g, '\n'))); }
+  get size(): V {
+    const pt = Number(this._t.runs[0]?.size ?? 12);
+    if (this._dom.flavor === 'uxp') return pt;
+    const u = new UnitValue(pt, 'pt');
+    if (this._dom.typeUnits !== 'POINTS') u.convert(TYPE_UNIT[this._dom.typeUnits]);
+    return u;
+  }
+  set size(v: V) {
+    const px = v instanceof UnitValue ? v.toPx() : typeof v === 'string' ? new UnitValue(v).toPx() : null;
+    const pt = px !== null ? px * 72 / (this._dom.need().resolution || 72)
+      : this._dom.flavor === 'uxp' ? num(v, 'size') : new UnitValue(num(v, 'size'), TYPE_UNIT[this._dom.typeUnits]).toPx() * 72 / (this._dom.need().resolution || 72);
+    this._runs({ size: clamp(round(pt), 0.01, 10000) });
+  }
+  // The PostScript name; a set name resolves by PostScript name or family.
+  get font() { const r = this._t.runs[0]; return String(r?.postscript_name || r?.family || ''); }
+  set font(v: string) { const name = String(v); this._runs({ family: name, style: '', postscript_name: name }); }
+  get color() { return solid((this._t.runs[0]?.color ?? [0, 0, 0]) as Rgb); }
+  set color(c: SolidColor) { this._runs({ color: rgbOf(c, 'color') }); }
+  get position(): V {
+    const m = this._t.transform as number[], d = this._dom.need();
+    return this._dom.flavor === 'uxp' ? [m[4], m[5]] : [this._dom.length(m[4], d.width), this._dom.length(m[5], d.height)];
+  }
+  set position(p: V) {
+    const t = this._t, d = this._dom.need();
+    const [x, y] = Array.isArray(p) ? p : [p?.x, p?.y];
+    this._put({ ...t, transform: [...(t.transform as number[]).slice(0, 4), this._dom.px(x, d.width, 'x'), this._dom.px(y, d.height, 'y')] });
+  }
+  get justification() {
+    const a = String(this._t.paragraphs[0]?.alignment ?? 'left');
+    return this._dom.out('Justification', Object.keys(JUSTIFY).find(k => JUSTIFY[k] === a) ?? 'LEFT');
+  }
+  set justification(v: unknown) {
+    const t = this._t, alignment = JUSTIFY[this._dom.en('Justification', v)];
+    this._put({ ...t, paragraphs: t.paragraphs.map((p: object) => ({ ...p, alignment })) });
+  }
+  // UXP groups the run and paragraph attributes.
+  get characterStyle() {
+    const ti = this;
+    return { get size() { return ti.size; }, set size(v) { ti.size = v; }, get font() { return ti.font; }, set font(v) { ti.font = v; }, get color() { return ti.color; }, set color(v) { ti.color = v; } };
+  }
+  get paragraphStyle() { const ti = this; return { get justification() { return ti.justification; }, set justification(v) { ti.justification = v; } }; }
+}
+
+// Color channel names by image mode; alpha and spot channels follow them.
+function componentNames(d: DocInfo): string[] {
+  switch (d.mode?.kind) {
+    case 'cmyk': return ['Cyan', 'Magenta', 'Yellow', 'Black'];
+    case 'lab': return ['Lightness', 'a', 'b'];
+    case 'indexed': return ['Index'];
+    case 'bitmap': return ['Bitmap'];
+    case 'duotone': return ['Duotone'];
+    case 'multichannel': return [];
+    default: return d.gray ? ['Gray'] : ['Red', 'Green', 'Blue'];
+  }
+}
+
+// A color channel (`component` index) or an alpha or spot channel (`id`).
+export class Channel extends Base {
+  _doc: Document; component: number | null; id: number | null;
+  constructor(dom: Dom, doc: Document, component: number | null, id: number | null) { super(dom); this._doc = doc; this.component = component; this.id = id; }
+  get typename() { return 'Channel'; }
+  get parent() { return this._dom.view(this._doc); }
+  get _c() {
+    const d = this._doc._d, c = this.id === null ? null : d.channels.find(x => x.id === this.id);
+    if (this.id !== null && !c) throw new Error('The channel no longer exists.');
+    return { d, c };
+  }
+  get name() { const { d, c } = this._c; return c ? c.name : componentNames(d)[this.component!]; }
+  set name(v: string) {
+    if (this.id === null) throw new Error('A color channel cannot be renamed.');
+    this._dom.call(this._doc.key, 'renameChannel', this.id, String(v));
+  }
+  get kind() { const { c } = this._c; return this._dom.out('ChannelType', !c ? 'COMPONENT' : c.spot ? 'SPOTCOLOR' : 'MASKEDAREA'); }
+  get visible() { return true; }
+  get color() { const { c } = this._c; return solid((c?.spot?.color?.slice(0, 3) ?? [255, 0, 0]) as Rgb); }
+  get opacity() { const { c } = this._c; return c?.spot ? round(c.spot.solidity * 100) : 50; }
+  remove() {
+    if (this.id === null) throw new NotSupported('removing a color channel');
+    this._dom.call(this._doc.key, 'deleteChannel', this.id);
+  }
+  duplicate() {
+    if (this.id === null) throw new NotSupported('duplicating a color channel');
+    const created = this._dom.call(this._doc.key, 'duplicateChannel', this.id).created as number;
+    return this._dom.view(new Channel(this._dom, this._doc, null, created));
+  }
+}
+unsupported(Channel, 'Channel', 'histogram merge');
+
+const SHAPE_OPS: Record<string, string> = { SHAPEADD: 'combine', SHAPESUBTRACT: 'subtract', SHAPEINTERSECT: 'intersect', SHAPEXOR: 'exclude' };
+export class PathPointInfo { [k: string]: unknown; anchor: V = [0, 0]; leftDirection: V; rightDirection: V; kind: unknown; get typename() { return 'PathPointInfo'; } }
+export class SubPathInfo { [k: string]: unknown; operation: unknown; closed = false; entireSubPath: V[] = []; get typename() { return 'SubPathInfo'; } }
+
+// Script subpaths (ruler units in ExtendScript, px in UXP) -> the engine path model.
+function vectorPath(dom: Dom, entirePath: V): object {
+  if (!Array.isArray(entirePath)) throw new Error('pathItems.add: expected an array of SubPathInfo.');
+  const d = dom.need(), xy = (p: V, at: V): [number, number] => {
+    const q = p ?? at;
+    return [dom.px(q[0], d.width, 'x'), dom.px(q[1], d.height, 'y')];
+  };
+  return {
+    fill_rule: 'nonzero',
+    subpaths: entirePath.map((sp: V) => ({
+      closed: !!sp?.closed, op: SHAPE_OPS[dom.en('ShapeOperation', sp?.operation, 'SHAPEADD')],
+      points: (sp?.entireSubPath ?? []).map((pt: V) => [...xy(pt.anchor, pt.anchor), ...xy(pt.leftDirection, pt.anchor), ...xy(pt.rightDirection, pt.anchor)]),
+    })),
+  };
+}
+
+export class PathItem extends Base {
+  _doc: Document; id: number;
+  constructor(dom: Dom, doc: Document, id: number) { super(dom); this._doc = doc; this.id = id; }
+  get typename() { return 'PathItem'; }
+  get parent() { return this._dom.view(this._doc); }
+  get _p() {
+    const p = this._doc._d.paths.find(x => x.id === this.id);
+    if (!p) throw new Error('The path no longer exists.');
+    return p;
+  }
+  get name() { return this._p.name; } set name(v: string) { this._dom.call(this._doc.key, 'renamePath', this.id, String(v)); }
+  get kind() { return this._dom.out('PathKind', this._p.work ? 'WORKPATH' : 'NORMALPATH'); }
+  get subPathItems() {
+    const d = this._dom.need();
+    const at = (x: number, y: number) => {
+      if (this._dom.flavor === 'uxp') return [x, y];
+      return [Number(this._dom.length(x, d.width).valueOf()), Number(this._dom.length(y, d.height).valueOf())];
+    };
+    return this._p.path.subpaths.map(sp => ({
+      typename: 'SubPathItem', closed: sp.closed, operation: this._dom.out('ShapeOperation', Object.keys(SHAPE_OPS).find(k => SHAPE_OPS[k] === sp.op) ?? 'SHAPEADD'),
+      pathPoints: sp.points.map(p => ({
+        typename: 'PathPoint', anchor: at(p[0], p[1]), leftDirection: at(p[2], p[3]), rightDirection: at(p[4], p[5]),
+        kind: this._dom.out('PointKind', p[2] === p[0] && p[3] === p[1] && p[4] === p[0] && p[5] === p[1] ? 'CORNERPOINT' : 'SMOOTHPOINT'),
+      })),
+    }));
+  }
+  fillPath(fillColor?: unknown, mode?: unknown, opacity?: unknown, _preserveTransparency?: unknown, feather?: unknown) {
+    if ((mode != null && this._dom.en('ColorBlendMode', mode) !== 'NORMAL') || (opacity != null && num(opacity, 'opacity') !== 100) || (feather != null && num(feather, 'feather') !== 0)) {
+      throw new NotSupported('PathItem.fillPath with a blend mode, opacity or feather');
+    }
+    this._dom.call(this._doc.key, 'fillPath', 'document', this.id, this._doc.activeLayerId(), rgbOf(fillColor ?? this._dom.fg, 'fillColor'));
+  }
+  // Strokes with the foreground color, 1 px wide (the brush tip settings are not visible to scripts).
+  strokePath(_tool?: unknown, _simulatePressure?: unknown) {
+    this._dom.call(this._doc.key, 'strokePath', 'document', this.id, this._doc.activeLayerId(), rgbOf(this._dom.fg, 'foregroundColor'), 1);
+  }
+  makeSelection(feather?: unknown, _antiAlias?: unknown, operation?: unknown) {
+    const mode = new Selection(this._dom, this._doc)._mode(operation);
+    this._dom.call(this._doc.key, 'makeSelectionFromPath', 'document', this.id, mode);
+    const f = feather == null ? 0 : this._dom.px(feather, 0, 'feather');
+    if (f > 0) this._dom.call(this._doc.key, 'selectCommand', 'feather', f);
+  }
+  remove() { this._dom.call(this._doc.key, 'deletePath', this.id); }
+  duplicate(name?: unknown) {
+    const copy = addPath(this._dom, this._doc, name == null ? `${this.name} copy` : String(name), this._p.path);
+    return this._dom.view(copy);
+  }
+}
+unsupported(PathItem, 'PathItem', 'makeClippingPath select deselect');
+
+function addPath(dom: Dom, doc: Document, name: string, path: object): PathItem {
+  const id = dom.call(doc.key, 'newPath').created as number;
+  dom.call(doc.key, 'setPath', 'document', id, path, 'New Path');
+  dom.call(doc.key, 'renamePath', id, name);
+  return new PathItem(dom, doc, id);
+}
+
+// History panel state `index`: 0 is the document as opened, n the state after the n-th step.
+export class HistoryState extends Base {
+  _doc: Document; index: number;
+  constructor(dom: Dom, doc: Document, index: number) { super(dom); this._doc = doc; this.index = index; }
+  get typename() { return 'HistoryState'; }
+  get parent() { return this._dom.view(this._doc); }
+  get name() { return this.index === 0 ? 'Open' : this._doc._d.history.labels[this.index - 1] ?? ''; }
+  get snapshot() { return false; }
+}
 
 // Where Document.saveAs writes: the download type or the save format's extension.
 function saveTarget(file: unknown, options: unknown, docName: string): { name: string; type?: string; quality?: number } {
@@ -760,8 +1007,8 @@ export class Document extends Base {
   get artLayers() { return layerCollections(this._dom, this, 0).artLayers(); }
   get layerSets() { return layerCollections(this._dom, this, 0).layerSets(); }
   activeLayerId(): number {
-    const d = this._d, id = this._dom.active.get(this.key);
-    if (id !== undefined && locate(d.layers, id)) return id;
+    const d = this._d, id = this._dom.selected();
+    if (id != null && locate(d.layers, id)) return id;
     const top = d.layers.at(-1);
     if (!top) throw new Error('The document has no layers.');
     return top.id;
@@ -769,9 +1016,37 @@ export class Document extends Base {
   get activeLayer() { return this._dom.view(new Layer(this._dom, this, this.activeLayerId())); }
   set activeLayer(l: Layer) {
     if (!(l instanceof Layer) || l._doc.key !== this.key) throw new Error('activeLayer: expected a layer of this document.');
-    this._dom.active.set(this.key, l.id);
+    this._dom.select(this.key, l.id);
   }
   get activeLayers() { return [this.activeLayer]; }
+  get channels() {
+    const d = this._d;
+    const items = [...componentNames(d).map((_, i) => new Channel(this._dom, this, i, null)), ...d.channels.map(c => new Channel(this._dom, this, null, c.id))].map(c => this._dom.view(c));
+    return collection(this._dom, items, {
+      getByName: byName(items, 'Channels'),
+      add: () => this._dom.view(new Channel(this._dom, this, null, this._dom.call(this.key, 'newChannel').created as number)),
+      removeAll: () => { for (const c of items) if (unview(c).id !== null) unview(c).remove(); },
+    });
+  }
+  get componentChannels() { return this.channels.filter(c => unview(c).id === null); }
+  get pathItems() {
+    const items = this._d.paths.map(p => this._dom.view(new PathItem(this._dom, this, p.id)));
+    return collection(this._dom, items, {
+      getByName: byName(items, 'PathItems'),
+      add: (name: unknown, entirePath: unknown) => this._dom.view(addPath(this._dom, this, String(name), vectorPath(this._dom, entirePath))),
+      removeAll: () => { for (const p of items) unview(p).remove(); },
+    });
+  }
+  get historyStates() {
+    const items = Array.from({ length: this._d.history.labels.length + 1 }, (_, i) => this._dom.view(new HistoryState(this._dom, this, i)));
+    return collection(this._dom, items, { getByName: byName(items, 'HistoryStates') });
+  }
+  get activeHistoryState() { return this._dom.view(new HistoryState(this._dom, this, this._d.history.current)); }
+  set activeHistoryState(s: HistoryState) {
+    if (!(s instanceof HistoryState) || s._doc.key !== this.key) throw new Error('activeHistoryState: expected a history state of this document.');
+    this._dom.ensure(this.key);
+    this._dom.request('historyGoto', [s.index]);
+  }
   get selection() { return this._dom.view(new Selection(this._dom, this)); }
   get saveAs() {
     // UXP: doc.saveAs.psd(entry, options, asCopy), .jpg, .png, .bmp; ExtendScript: doc.saveAs(file, options, asCopy).
@@ -785,7 +1060,9 @@ export class Document extends Base {
   }
   _saveAs(file: unknown, options?: unknown) {
     this._dom.ensure(this.key);
-    const t = saveTarget(file, options, this.name);
+    const t = saveTarget(file, options, this.name), token = (file as DomFile)?._token;
+    // A file from the save picker is written in place (format from its name); other targets download.
+    if (token && this._dom.request('saveTo', [token]) !== null) return;
     if (t.type) this._dom.request('download', [t.name, t.type, t.quality ?? 0.92]);
     else this._dom.request('save', [t.name]);
   }
@@ -804,7 +1081,6 @@ export class Document extends Base {
     const d = this._dom.ensure(this.key);
     if (how === 'SAVECHANGES' || (how === 'PROMPTTOSAVECHANGES' && d.dirty && this._dom.host.request('confirm', null, [`Save changes to "${d.name}" before closing?`]))) this.save();
     this._dom.request('close');
-    this._dom.active.delete(this.key);
   }
   closeWithoutSaving() { this.close(this._dom.out('SaveOptions', 'DONOTSAVECHANGES')); }
   resizeImage(width?: unknown, height?: unknown, resolution?: unknown, resampleMethod?: unknown) {
@@ -877,7 +1153,7 @@ export class Document extends Base {
     this._dom.call(this.key, 'paste', this.activeLayerId(), intoSelection ? 'into' : 'paste', null);
     const id = flatIds(this._dom.need().layers).find(i => !before.has(i));
     if (id === undefined) return undefined;
-    this._dom.active.set(this.key, id);
+    this._dom.select(this.key, id);
     return this._dom.view(new Layer(this._dom, this, id));
   }
   createLayer(options?: V) {
@@ -891,7 +1167,7 @@ export class Document extends Base {
   createLayerGroup(options?: V) { return this._dom.view(addLayer(this._dom, this, 0, true, options?.name == null ? undefined : String(options.name))); }
   groupLayers(layers: Layer[]) {
     const created = this._dom.call(this.key, 'groupNodes', layers.map(l => unview(l).id)).created as number;
-    this._dom.active.set(this.key, created);
+    this._dom.select(this.key, created);
     return this._dom.view(new Layer(this._dom, this, created));
   }
   suspendHistory(_historyString: unknown, javaScriptString: unknown) {
@@ -900,7 +1176,7 @@ export class Document extends Base {
     return this._dom.evaluate(String(javaScriptString));
   }
 }
-unsupported(Document, 'Document', 'channels activeChannels componentChannels pathItems historyStates activeHistoryState historyBrushSource guides countItems colorSamplers layerComps info xmpMetadata printSettings quickMaskMode fullName path managed cloudDocument cloudWorkVersion measurementScale backgroundLayer zoom splitChannels autoCount recordMeasurements print exportDocumentAsPDF trap');
+unsupported(Document, 'Document', 'activeChannels historyBrushSource guides countItems colorSamplers layerComps info xmpMetadata printSettings quickMaskMode fullName path managed cloudDocument cloudWorkVersion measurementScale backgroundLayer zoom splitChannels autoCount recordMeasurements print exportDocumentAsPDF trap');
 const flatIds = (ns: LayerNode[]): number[] => ns.flatMap(n => [n.id, ...flatIds(n.children ?? [])]);
 
 export class Application extends Base {
@@ -945,8 +1221,8 @@ export class Application extends Base {
   createDocument(o?: V) {
     return this._add(o?.width, o?.height, o?.resolution, o?.name, o?.mode == null ? undefined : this._dom.en('DocumentMode', o.mode), o?.fill);
   }
-  get foregroundColor() { return solid(this._dom.fg._s.rgb); } set foregroundColor(c: SolidColor) { this._dom.fg = solid(rgbOf(c, 'foregroundColor')); }
-  get backgroundColor() { return solid(this._dom.bg._s.rgb); } set backgroundColor(c: SolidColor) { this._dom.bg = solid(rgbOf(c, 'backgroundColor')); }
+  get foregroundColor() { return this._dom.fg; } set foregroundColor(c: SolidColor) { this._dom.host.request('setColors', null, [rgbOf(c, 'foregroundColor'), null]); }
+  get backgroundColor() { return this._dom.bg; } set backgroundColor(c: SolidColor) { this._dom.host.request('setColors', null, [null, rgbOf(c, 'backgroundColor')]); }
   get preferences() {
     const dom = this._dom;
     return {
@@ -971,8 +1247,20 @@ export class Application extends Base {
   bringToFront() {}
   refresh() {}
   beep() {}
-  doAction() { throw new NotSupported('app.doAction'); }
+  // Plays action `action` of set `set` from the Actions panel on the active document.
+  doAction(action: unknown, set: unknown) { this._dom.request('doAction', [String(action), String(set)]); }
+  // UXP: the Actions panel's sets and actions, each with play().
+  get actionTree() {
+    const tree = this._dom.host.request('actionTree') as { name: string; actions: string[] }[];
+    return tree.map((s, i) => {
+      const set: Record<string, unknown> = { typename: 'ActionSet', name: s.name, index: i, id: i + 1 };
+      set.actions = s.actions.map((name, j) => ({ typename: 'Action', name, index: j, id: j + 1, parent: set, play: this._dom.method(() => this.doAction(name, s.name)) }));
+      return set;
+    });
+  }
   get SolidColor() { return SolidColor; }
+  get PathPointInfo() { return PathPointInfo; }
+  get SubPathInfo() { return SubPathInfo; }
 }
 unsupported(Application, 'app', 'purge load fonts systemInformation path recentFiles notifiers notifiersEnabled colorSettings playbackParameters playbackDisplayDialogs measurementLog freeMemory scriptingVersion featureEnabled isQuicktimeAvailable makeContactSheet makePDFPresentation makePhotoGallery makePicturePackage photomerge batch togglePalettes eraseCustomOptions getCustomOptions putCustomOptions changeProgressText updateProgress doProgress doProgressSegmentTask doProgressSubTask doForcedProgress');
 
@@ -1131,7 +1419,7 @@ export function playDescriptor(dom: Dom, desc: Desc): Desc {
       }
       if (cls !== 'layer') throw new NotSupported(`action "select" of ${String(cls)}`);
       const [id] = targetLayers(dom, doc(), target);
-      dom.active.set(dom.need().key, id);
+      dom.select(dom.need().key, id);
       return { _obj: 'select', layerID: [id] };
     }
     case 'delete': {
@@ -1195,6 +1483,13 @@ export function playDescriptor(dom: Dom, desc: Desc): Desc {
     case 'flattenImage': doc().flatten(); return { _obj: ev };
     case 'mergeVisible': doc().mergeVisibleLayers(); return { _obj: ev };
     case 'invert': { const d = doc(); dom.call(d.key, 'command', 'invert', d.activeLayerId(), 'pixels'); return { _obj: ev }; }
+    case 'play': {
+      const refs: V[] = target == null ? [] : Array.isArray(target) ? target : [target];
+      const a = refs.find(r => r._ref === 'action'), set = refs.find(r => r._ref === 'actionSet');
+      if (a?._name == null || set?._name == null) throw new NotSupported('action "play" without an action name and set name');
+      app.doAction(a._name, set._name);
+      return { _obj: ev };
+    }
     default: throw new NotSupported(`action "${ev}"`);
   }
 }
@@ -1213,7 +1508,7 @@ export function createDom(host: ScriptHost, flavor: Flavor) {
   const globals = {
     ...dom.E, UnitValue, SolidColor, RGBColor, HSBColor, CMYKColor, LabColor, GrayColor,
     PhotoshopSaveOptions, JPEGSaveOptions, PNGSaveOptions, TiffSaveOptions, BMPSaveOptions, TargaSaveOptions, GIFSaveOptions, PDFSaveOptions,
-    ExportOptionsSaveForWeb, BitmapConversionOptions, IndexedConversionOptions,
+    ExportOptionsSaveForWeb, BitmapConversionOptions, IndexedConversionOptions, PathPointInfo, SubPathInfo,
   };
   return { dom, app: app as V, globals: globals as V };
 }

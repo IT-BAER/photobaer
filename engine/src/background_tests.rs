@@ -271,6 +271,12 @@ fn a_misplaced_or_changed_background_flag_is_dropped_on_load() {
     assert_eq!(flags(&two), [true, false, false], "two of them");
     m["layers"][0]["opacity"] = 0.5.into();
     assert_eq!(flags(&m), [false, false, false], "not plain");
+    let mut blended = d.manifest().parse::<serde_json::Value>().unwrap();
+    blended["layers"][0]["blending"]["knockout"] = "shallow".into();
+    assert_eq!(flags(&blended), [false, false, false], "blending options");
+    let mut interior = d.manifest().parse::<serde_json::Value>().unwrap();
+    interior["layers"][0]["blending"]["channels"] = serde_json::json!([true, false, true]);
+    assert_eq!(flags(&interior), [false, false, false], "channel restriction");
 }
 
 #[test]
@@ -337,4 +343,63 @@ fn fill_background_closes_what_crop_rotate_and_filters_open() {
     d.apply_crop([-5.0, -5.0, 310.0, 30.0], true).unwrap();
     assert!(!d.fill_background([255, 0, 0]).unwrap());
     assert_eq!(px(&d, 1, 0, 0), [0.0; 4]);
+}
+
+// The hole colour belongs to the layer, not the caller: a Background always gets one, a normal layer never.
+#[test]
+fn the_hole_of_a_selected_move_follows_the_layer_not_the_callers_colour() {
+    let shift = [1.0, 0.0, 40.0, 0.0, 1.0, 0.0, 0.0, 0.0, 1.0];
+    let red = [255, 0, 0];
+    let mut d = doc(8);
+    d.fill(2, Target::Pixels, 0, 0, 255, 255).unwrap();
+    d.select_rect(0.0, 0.0, 10.0, 10.0, Mode::New).unwrap();
+    let before = px(&d, 1, 5, 5);
+    // Neither entry point may leave a transparent hole in the Background.
+    assert!(d.transform_selected_pixels(1, &shift, Interp::Nearest, None, false).is_err());
+    assert_eq!(px(&d, 1, 5, 5), before, "refused before it changes anything");
+    let mut e = crate::EngineCore::new(d.clone());
+    assert!(e.move_selected_pixels(1, 40, 0, false, None).is_err());
+    assert_eq!(px(&e.doc, 1, 5, 5), before);
+    // A copy leaves no hole, so it needs no colour.
+    d.transform_selected_pixels(1, &shift, Interp::Nearest, None, true).unwrap();
+    assert_invariant(&d);
+    // The colour fills the Background's hole.
+    let mut d = doc(8);
+    d.select_rect(0.0, 0.0, 10.0, 10.0, Mode::New).unwrap();
+    d.transform_selected_pixels(1, &shift, Interp::Nearest, Some(red), false).unwrap();
+    assert_eq!(px(&d, 1, 5, 5), [1.0, 0.0, 0.0, 1.0]);
+    assert_invariant(&d);
+    // A normal layer takes no colour: its hole is transparent.
+    let mut d = doc(8);
+    d.fill(2, Target::Pixels, 0, 0, 255, 255).unwrap();
+    d.select_rect(0.0, 0.0, 10.0, 10.0, Mode::New).unwrap();
+    d.transform_selected_pixels(2, &shift, Interp::Nearest, Some(red), false).unwrap();
+    assert_eq!(px(&d, 2, 5, 5), [0.0; 4]);
+    let mut e = crate::EngineCore::new(doc(8));
+    e.doc.fill(2, Target::Pixels, 0, 0, 255, 255).unwrap();
+    e.doc.select_rect(0.0, 0.0, 10.0, 10.0, Mode::New).unwrap();
+    e.move_selected_pixels(2, 40, 0, false, Some(red)).unwrap();
+    assert_eq!(px(&e.doc, 2, 5, 5), [0.0; 4]);
+}
+
+// Tiles' gaps take the document's colors (carried as the filter's own params), not fixed white and black.
+#[test]
+fn the_tiles_filter_fills_its_gaps_with_the_background_and_foreground_colors() {
+    let gaps = |extra: serde_json::Value| {
+        let mut d = Document::new(40, 40, 8).unwrap();
+        d.fill(1, Target::Pixels, 50, 60, 70, 255).unwrap();
+        let mut params = serde_json::json!({ "numberOfTiles": 2, "maxOffset": 50, "seed": 1 });
+        params.as_object_mut().unwrap().extend(extra.as_object().unwrap().clone());
+        let f = serde_json::json!({ "kind": "stylize.tiles", "params": params }).to_string();
+        d.apply_filter(1, Target::Pixels, &f, None, 1.0).unwrap();
+        (0..40).flat_map(|y| (0..40).map(move |x| (x, y))).map(|(x, y)| px(&d, 1, x, y).map(|v| (v * 255.0).round() as u8)).collect::<Vec<_>>()
+    };
+    let has = |v: &[[u8; 4]], c: [u8; 3]| v.iter().any(|p| p[..3] == c);
+    let bg = gaps(serde_json::json!({ "fillEmptyAreaWith": "background", "background": "#ff0000", "foreground": "#00ff00" }));
+    assert!(has(&bg, [255, 0, 0]) && !has(&bg, [255, 255, 255]) && !has(&bg, [0, 255, 0]));
+    let fg = gaps(serde_json::json!({ "fillEmptyAreaWith": "foreground", "background": "#ff0000", "foreground": "#00ff00" }));
+    assert!(has(&fg, [0, 255, 0]) && !has(&fg, [0, 0, 0]) && !has(&fg, [255, 0, 0]));
+    // Without the colors (an older document) the gaps stay white and black.
+    assert!(has(&gaps(serde_json::json!({ "fillEmptyAreaWith": "background" })), [255, 255, 255]));
+    assert!(has(&gaps(serde_json::json!({ "fillEmptyAreaWith": "foreground" })), [0, 0, 0]));
 }

@@ -64,7 +64,7 @@ export const HISTORY_LABELS: Record<string, MessageDescriptor> = {
   'Change Frame Delay': msg`Change Frame Delay`, 'Change Looping': msg`Change Looping`, 'New Video Layer': msg`New Video Layer`,
   'Create Video Timeline': msg`Create Video Timeline`, 'Document Settings': msg`Document Settings`,
   'Set Timeline Frame Rate': msg`Set Timeline Frame Rate`, 'Set Work Area': msg`Set Work Area`, 'Move Clip': msg`Move Clip`,
-  'Trim Clip': msg`Trim Clip`, 'Enable Keyframes': msg`Enable Keyframes`, 'Disable Keyframes': msg`Disable Keyframes`,
+  'Trim Clip': msg`Trim Clip`, 'Split Clip': msg`Split Clip`, 'Enable Keyframes': msg`Enable Keyframes`, 'Disable Keyframes': msg`Disable Keyframes`,
   'Add Keyframe': msg`Add Keyframe`, 'Delete Keyframe': msg`Delete Keyframe`, 'Move Keyframe': msg`Move Keyframe`,
   'Keyframe Interpolation': msg`Keyframe Interpolation`, 'Add Transition': msg`Add Transition`, 'Delete Transition': msg`Delete Transition`,
   'Place Embedded': msg`Place Embedded`, 'Convert to Smart Object': msg`Convert to Smart Object`,

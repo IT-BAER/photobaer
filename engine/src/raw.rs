@@ -100,6 +100,12 @@ impl<'a> Tiff<'a> {
     fn one(&self, ifd: &Ifd, k: u16) -> Option<f64> {
         self.tag(ifd, k).map(|v| v[0])
     }
+    // A text tag up to its first NUL, trimmed; None when empty.
+    fn text(&self, ifd: &Ifd, k: u16) -> Option<String> {
+        let e = ifd.get(&k).filter(|e| matches!(e.typ, 1 | 2 | 7))?;
+        let s = self.bytes(e.off, e.count).ok()?.split(|c| *c == 0).next().unwrap_or_default();
+        Some(String::from_utf8_lossy(s).trim().to_string()).filter(|s| !s.is_empty())
+    }
 }
 
 /// Every IFD of the file: the main chain, SubIFDs and the EXIF IFD (index 0 is IFD0).
@@ -109,7 +115,12 @@ fn ifds(t: &Tiff, first: usize) -> Result<Vec<Ifd>, String> {
         if o == 0 || !seen.insert(o) || out.len() > 64 {
             continue;
         }
-        let (ifd, next) = t.ifd(o)?;
+        // A SubIFD offset that holds no IFD (the DSLR-A100 points it at its raw data) is skipped.
+        let (ifd, next) = match t.ifd(o) {
+            Ok(v) => v,
+            Err(e) if out.is_empty() => return Err(e),
+            Err(_) => continue,
+        };
         for k in [330u16, 34665] {
             for v in t.tag(&ifd, k).unwrap_or_default().into_iter().rev() {
                 todo.push((v as usize, false));
@@ -353,32 +364,51 @@ fn makernote<'a>(t: &Tiff<'a>, tag: u16) -> Result<Option<&'a [u8]>, String> {
     Ok(all.iter().find_map(|i| i.get(&37500)).and_then(|e| raw_codecs::makernote_tag(t.b, e.off, t.le, tag)))
 }
 
-// Compressed NEF, PEF, ARW2 and ORF strips; None for the layouts `samples` reads itself.
+// Compressed NEF, PEF, ARW and ORF strips and the packed layouts these makers label with them; None for the layouts
+// `samples` reads itself.
 fn compressed(t: &Tiff, ifd: &Ifd, w: usize, h: usize, bps: usize, comp: u32) -> Result<Option<Vec<u16>>, String> {
-    let orf = comp == 1 && matches!(t.u16(2), Ok(0x4F52 | 0x5352));
-    if !matches!(comp, 34713 | 65535 | 32767 | 1) || (comp == 32767 && bps != 8) || (comp == 1 && !orf) {
+    let orf = matches!(t.u16(2), Ok(0x4F52 | 0x5352));
+    // DNG writers use these numbers for nothing else, so a DNG with them is refused rather than guessed.
+    if !matches!(comp, 34713 | 65535 | 32767 | 1) || (comp != 1 && t.ifd(t.u32(4)? as usize)?.0.contains_key(&50706)) {
         return Ok(None);
     }
-    let off = t.one(ifd, 273).ok_or("the raw image has no data")? as usize;
-    let count = t.tag(ifd, 279).map_or(usize::MAX, |c| c.iter().map(|v| *v as usize).sum());
+    let offs = t.tag(ifd, 273).ok_or("the raw image has no data")?;
+    let counts = t.tag(ifd, 279).unwrap_or_default();
+    let off = offs[0] as usize;
+    let count = if counts.is_empty() { usize::MAX } else { counts.iter().map(|v| *v as usize).sum() };
+    // Strips that follow each other read as one.
+    let contiguous = offs.len() == 1 || (counts.len() == offs.len() && offs.windows(2).zip(&counts).all(|(o, c)| o[0] + c == o[1]));
     let data = t.b.get(off..).ok_or(TRUNC)?;
     let strip = &data[..count.min(data.len())];
+    let n = w.saturating_mul(h);
+    let bits = n.saturating_mul(bps);
     Ok(Some(match comp {
-        34713 => match makernote(t, 0x96)?.or(makernote(t, 0x8C)?) {
-            Some(meta) => raw_codecs::nikon(strip, w, h, bps as u32, meta, t.le)?,
-            None => return Ok(None),
-        },
+        // D100: 10 samples in 15 bytes and a pad byte, rows of whole groups.
+        34713 if (w + 9) / 10 * 16 * h == count => {
+            let rw = (w + 9) / 10 * 10;
+            raw_codecs::crop(&raw_codecs::packed(strip, rw, h, 12, 1)?, rw, h, [0, 0, h, w])?.2
+        }
+        34713 if count.saturating_mul(2) == n * 3 => raw_codecs::packed(strip, w, h, 12, 0)?,
+        // NRW and uncompressed Coolpix data: 12 bits left-aligned in big-endian words.
+        34713 if count == n * 2 => raw_codecs::unpacked(strip, w, h, false, 4)?,
+        // Without the MakerNote tag the predictors start at 0 and the curve is linear, as in dcraw.
+        34713 => raw_codecs::nikon(strip, w, h, bps as u32, makernote(t, 0x96)?.or(makernote(t, 0x8C)?).unwrap_or(&[0; 16]), t.le)?,
         65535 => raw_codecs::pentax(strip, w, h, makernote(t, 0x220)?, t.le)?,
-        32767 => {
-            if count < w.saturating_mul(h) {
-                return Err("Sony ARW version 1 compression is not supported".into());
-            }
+        // ARW2 stores one byte per sample whatever BitsPerSample says.
+        32767 if count == n => {
             let all = ifds(t, t.u32(4)? as usize)?;
             let curve = all.iter().find_map(|i| t.tag(i, 0x7010)).filter(|c| c.len() >= 4).map(|c| [c[0] as u16, c[1] as u16, c[2] as u16, c[3] as u16]);
             raw_codecs::sony_arw2(strip, w, h, curve)?
         }
+        32767 if count.saturating_mul(8) != bits => raw_codecs::sony_arw1(strip, w, h, 8)?,
+        32767 if bps == 12 => raw_codecs::packed(strip, w, h, 12, 80)?,
+        32767 if bps > 12 => raw_codecs::unpacked(strip, w, h, t.le, 0)?,
+        // Uncompressed 10- to 15-bit samples in 16-bit words (Sony ARW, Olympus 12-bit in 16).
+        1 if contiguous && bps > 8 && bps < 16 && count == n * 2 => raw_codecs::unpacked(strip, w, h, t.le, 0)?,
+        1 if orf && contiguous && count.saturating_mul(2) == n * 3 => raw_codecs::packed(strip, w, h, 12, 24)?,
+        1 if orf && contiguous && count.saturating_mul(5) == n * 8 => raw_codecs::packed(strip, w, h, 12, 81)?,
         // Olympus marks its compressed data only by a strip shorter than the unpacked samples.
-        _ if count < w.saturating_mul(h).saturating_mul(bps) / 8 => raw_codecs::olympus(data, w, h)?,
+        1 if orf && count < bits / 8 => raw_codecs::olympus(data, w, h)?,
         _ => return Ok(None),
     }))
 }
@@ -389,12 +419,23 @@ fn is_rw2(t: &Tiff, ifd: &Ifd) -> bool {
 }
 
 // Panasonic RW2: sensor size in tags 2 and 3, borders (top, left, bottom, right) in tags 4 to 7, data at tag 0x118.
+// RawFormat tag 0x2D picks the codec, tag 0x0A gives the bits per sample.
 fn rw2(t: &Tiff, ifd: &Ifd) -> Result<(usize, usize, Vec<u16>), String> {
-    if t.one(ifd, 0x2D).is_some_and(|v| v >= 5.0) || t.one(ifd, 0x0A).is_some_and(|v| v != 12.0) {
-        return Err("only 12-bit Panasonic raw data up to raw format 4 is supported".into());
-    }
+    let (fmt, bps) = (t.one(ifd, 0x2D).map_or(0, |v| v as u32), t.one(ifd, 0x0A).map_or(12, |v| v as u32));
     let (w, h) = (t.one(ifd, 2).unwrap_or(0.0) as usize, t.one(ifd, 3).unwrap_or(0.0) as usize);
-    let v = raw_codecs::panasonic(t.b.get(t.one(ifd, 0x118).unwrap_or(0.0) as usize..).ok_or(TRUNC)?, w, h)?;
+    let data = t.b.get(t.one(ifd, 0x118).unwrap_or(0.0) as usize..).ok_or(TRUNC)?;
+    let v = match fmt {
+        0..=4 if bps == 12 => raw_codecs::panasonic(data, w, h)?,
+        5 => raw_codecs::panasonic_v5(data, w, h, bps)?,
+        6 => raw_codecs::panasonic_v6(data, w, h, bps)?,
+        7 => raw_codecs::panasonic_v7(data, w, h, bps)?,
+        8 => {
+            let blob = |k: u16| ifd.get(&k).and_then(|e| t.bytes(e.off, type_size(e.typ).saturating_mul(e.count)).ok()).map(<[u8]>::to_vec);
+            let short = |k: u16| t.one(ifd, k).map(|v| v as u32);
+            raw_codecs::pana8::decode(t.b, w, h, &raw_codecs::pana8::params(&blob, &short, t.le)?)?
+        }
+        _ => return Err(format!("Panasonic raw format {fmt} at {bps} bits is not supported")),
+    };
     let at = |k: u16, d: usize| t.one(ifd, k).map_or(d, |v| v as usize);
     // The crop starts on the red site of CFAPattern tag 9 (1 RGGB, 2 GRBG, 3 GBRG, 4 BGGR), so the result is RGGB.
     let (dx, dy) = match t.one(ifd, 9).map(|v| v as u32) {
@@ -405,6 +446,13 @@ fn rw2(t: &Tiff, ifd: &Ifd) -> Result<(usize, usize, Vec<u16>), String> {
     };
     let (w, h, v) = raw_codecs::crop(&v, w, h, [at(4, 0) + dy, at(5, 0) + dx, at(6, h), at(7, w)])?;
     if w < 2 || h < 2 { Err("unsupported raw image layout".into()) } else { Ok((w, h, v)) }
+}
+
+// The R, G and B black levels of an RW2 (tags 0x1C to 0x1E); raw formats up to 4 store them 15 below the data's.
+fn rw2_black(t: &Tiff, ifd: &Ifd) -> Option<[f32; 3]> {
+    let add = if t.one(ifd, 0x2D).is_none_or(|v| v <= 4.0) { 15.0 } else { 0.0 };
+    let b = [0x1C, 0x1D, 0x1E].map(|k| t.one(ifd, k));
+    b.iter().all(Option::is_some).then(|| b.map(|v| v.unwrap_or(0.0) as f32 + add))
 }
 
 /// The raw IFD's samples, `w * h * spp`, from its strips or tiles (uncompressed, lossless JPEG or a camera codec).
@@ -524,6 +572,44 @@ struct Develop {
     gain: f32,
 }
 
+/// The camera make and model and the as-shot white balance (camera RGB multipliers) a decoder found in its
+/// container; `color` turns them into the develop settings of a raw without DNG color tags.
+#[derive(Default)]
+pub(crate) struct Camera {
+    pub make: String,
+    pub model: String,
+    pub wb: Option<[f64; 3]>,
+}
+
+// The table matrix of `cam` (an unknown camera keeps `d.m`) and its as-shot white balance (else `d.wb`).
+fn color(d: &mut Develop, cam: &Camera) {
+    if let Some(m) = crate::raw_color::adobe_coeff(&cam.make, &cam.model).and_then(|v| srgb_from_cam(&m3(&v)?)) {
+        d.m = m;
+    }
+    if let Some(wb) = cam.wb.filter(|v| v.iter().all(|x| x.is_finite() && *x > 0.0)) {
+        d.wb = unit_wb(wb);
+    }
+}
+
+// White balance multipliers scaled so the smallest is 1.
+fn unit_wb(v: [f64; 3]) -> [f32; 3] {
+    let lo = v.iter().copied().fold(f64::MAX, f64::min);
+    v.map(|x| (x / lo) as f32)
+}
+
+// Balanced camera RGB to linear sRGB from a D65 XYZ-to-camera matrix: rows of camera-from-sRGB scaled so
+// white maps to white, then inverted.
+fn srgb_from_cam(cm: &M3) -> Option<M3> {
+    let mut c = mul(cm, &XYZ_FROM_SRGB);
+    for r in &mut c {
+        let s: f64 = r.iter().sum();
+        if s.abs() > 1e-9 {
+            r.iter_mut().for_each(|v| *v /= s);
+        }
+    }
+    inv(&c)
+}
+
 fn encode_lut() -> Vec<u16> {
     (0..=65535u32)
         .map(|i| {
@@ -534,19 +620,21 @@ fn encode_lut() -> Vec<u16> {
         .collect()
 }
 
-// Same-color mean demosaic (3x3 for Bayer; 5x5 for 6x6 patterns, shifted inside the image at the borders
-// so it always spans a full 3x3 X-Trans cell) and the color pipeline, to sRGB-encoded u16.
+// Demosaic (3x3 same-color mean for Bayer, `fuji::demosaic` for X-Trans) and the color pipeline, to
+// sRGB-encoded u16.
 fn render(s: &Sensor, d: &Develop) -> Vec<u16> {
     let (w, h) = (s.w, s.h);
     let lut = encode_lut();
     let mut out = vec![0u16; w * h * 3];
     let m = d.m.map(|r| r.map(|v| v as f32));
+    let xtrans = s.cfa.as_ref().filter(|p| p.n == 6).map(|p| fuji::demosaic(&s.v, w, h, p, d.wb));
     for y in 0..h {
         for x in 0..w {
             let mut cam = [0f32; 3];
-            match &s.cfa {
-                None => cam.copy_from_slice(&s.v[(y * w + x) * s.spp..][..3]),
-                Some(p) => {
+            match (&s.cfa, &xtrans) {
+                (_, Some(rgb)) => cam.copy_from_slice(&rgb[(y * w + x) * 3..][..3]),
+                (None, _) => cam.copy_from_slice(&s.v[(y * w + x) * s.spp..][..3]),
+                (Some(p), _) => {
                     let (mut sum, mut cnt) = ([0f32; 3], [0f32; 3]);
                     let own = p.at(y, x);
                     let span = |v: usize, len: usize| if p.n == 2 { v.saturating_sub(1)..(v + 2).min(len) } else { let lo = v.saturating_sub(2).min(len.saturating_sub(5)); lo..(lo + 5).min(len) };
@@ -636,20 +724,11 @@ fn dng(t: &Tiff, all: &[Ifd]) -> Result<(Sensor, Develop, Option<[usize; 4]>), S
     let second = ifd0.contains_key(&50722) && (daylight(t.one(ifd0, 50779)) || !daylight(t.one(ifd0, 50778)));
     let pick = |a: u16, b: u16| t.tag(ifd0, if second && ifd0.contains_key(&b) { b } else { a }).and_then(|v| m3(&v));
     let neutral = t.tag(ifd0, 50728).filter(|n| n.len() >= 3 && n.iter().all(|v| *v > 0.0)).unwrap_or(vec![1.0; 3]);
-    let inv_n = [0, 1, 2].map(|c| 1.0 / neutral[c]);
-    let lo = inv_n.iter().copied().fold(f64::MAX, f64::min);
-    let wb = inv_n.map(|v| (v / lo) as f32);
+    let wb = unit_wb([0, 1, 2].map(|c| 1.0 / neutral[c]));
     let m = if let Some(fm) = pick(50964, 50965) {
         mul(&SRGB_FROM_XYZ50, &fm)
     } else if let Some(cm) = pick(50721, 50722) {
-        let mut c = mul(&cm, &XYZ_FROM_SRGB);
-        for r in &mut c {
-            let s: f64 = r.iter().sum();
-            if s.abs() > 1e-9 {
-                r.iter_mut().for_each(|v| *v /= s);
-            }
-        }
-        inv(&c).ok_or("the DNG color matrix cannot be inverted")?
+        srgb_from_cam(&cm).ok_or("the DNG color matrix cannot be inverted")?
     } else {
         [[1.0, 0.0, 0.0], [0.0, 1.0, 0.0], [0.0, 0.0, 1.0]]
     };
@@ -667,11 +746,22 @@ fn dng(t: &Tiff, all: &[Ifd]) -> Result<(Sensor, Develop, Option<[usize; 4]>), S
 
 // ---- Other TIFF-based raws ----
 
-// Sensor data without DNG color tags: black from the darkest 0.1 % of samples, white from the brightest,
-// gray-world white balance and camera RGB taken as sRGB.
+// Sensor data without DNG color tags: black from the maker data or the darkest 0.1 % of samples, white from the
+// brightest; color from the camera's matrix and as-shot white balance when known (raw_color.rs).
 fn tiff_raw(t: &Tiff, all: &[Ifd]) -> Result<(Sensor, Develop, Option<[usize; 4]>), String> {
     // EXIF CFAPattern: columns and rows as two shorts, then the colors of a 2x2 pattern.
     let exif_cfa = all.iter().find_map(|i| t.tag(i, 41730)).filter(|p| p.len() == 8 && p[4..].iter().all(|v| *v <= 2.0)).map(|p| [p[4] as u8, p[5] as u8, p[6] as u8, p[7] as u8]);
+    let model = text(t, &all[0], 272);
+    // The DSLR-A100 points its SubIFD tag at ARW1 data holding 16 rows more than IFD0 says;
+    // its last 4 rows and columns are not image; the mosaic is RGGB (measured on a real file).
+    if model == "DSLR-A100" && t.one(&all[0], 256) == Some(3872.0) {
+        let (w, h) = (3872, t.one(&all[0], 257).unwrap_or(0.0) as usize);
+        let v = raw_codecs::sony_arw1(t.b.get(t.one(&all[0], 330).unwrap_or(0.0) as usize..).ok_or(TRUNC)?, w, h, 16)?;
+        let (w, h, v) = raw_codecs::crop(&v, w, h, [0, 0, h.saturating_sub(4), w - 4])?;
+        let (s, mut d) = develop_bayer(w, h, v, [0, 1, 1, 2].into(), None);
+        color(&mut d, &camera(t, all));
+        return Ok((s, d, None));
+    }
     let mut found = None;
     let mut last_err = String::from("no supported raw image was found");
     let mut cands: Vec<&Ifd> = all.iter().filter(|i| i.contains_key(&50752) || t.one(i, 262) == Some(32803.0) || is_rw2(t, i) || (t.one(i, 259) == Some(1.0) && t.one(i, 258).is_some_and(|b| b > 8.0))).collect();
@@ -706,33 +796,193 @@ fn tiff_raw(t: &Tiff, all: &[Ifd]) -> Result<(Sensor, Develop, Option<[usize; 4]
             rw2(t, ifd)
         } else {
             let (w, h) = (t.one(ifd, 256).unwrap_or(0.0) as usize, t.one(ifd, 257).unwrap_or(0.0) as usize);
-            if w < 2 || h < 2 || t.one(ifd, 277).unwrap_or(1.0) != 1.0 { Err("unsupported raw image layout".to_string()) } else { samples(t, ifd, w, h, 1).map(|v| (w, h, v)) }
+            if w < 2 || h < 2 || t.one(ifd, 277).unwrap_or(1.0) != 1.0 {
+                Err("unsupported raw image layout".to_string())
+            } else {
+                samples(t, ifd, w, h, 1).and_then(|v| match maker_area(t, &all[0], w, h)? {
+                    Some(a) => raw_codecs::crop(&v, w, h, a),
+                    None => Ok((w, h, v)),
+                })
+            }
         };
         match r {
             Ok(r) => {
                 // rw2() crops its mosaic to RGGB, whatever CFA pattern the file names.
-                found = Some((r, if is_rw2(t, ifd) { Some([0, 1, 1, 2].into()) } else { cfa_of(t, ifd)? }));
+                found = Some((r, if is_rw2(t, ifd) { Some([0, 1, 1, 2].into()) } else { cfa_of(t, ifd)? }, if is_rw2(t, ifd) { rw2_black(t, ifd) } else { None }));
                 break;
             }
             Err(e) => last_err = e,
         }
     }
-    let ((w, h, raw), cfa) = found.ok_or(last_err)?;
+    let ((w, h, raw), cfa, black) = found.ok_or(last_err)?;
     let cfa = cfa.unwrap_or_else(|| exif_cfa.unwrap_or([0, 1, 1, 2]).into());
-    let (s, d) = develop_bayer(w, h, raw, cfa);
+    let (s, mut d) = develop_bayer(w, h, raw, cfa, black);
+    color(&mut d, &camera(t, all));
     Ok((s, d, None))
 }
 
-fn develop_bayer(w: usize, h: usize, raw: Vec<u16>, cfa: Cfa) -> (Sensor, Develop) {
+/// Make, model and as-shot white balance of a TIFF-based raw.
+fn camera(t: &Tiff, all: &[Ifd]) -> Camera {
+    let text = |k| all.iter().find_map(|i| t.text(i, k)).unwrap_or_default();
+    let (make, model) = (text(271), text(272));
+    let brand = make.to_ascii_lowercase();
+    let wb = if brand.contains("panasonic") {
+        // RW2 WBRedLevel, WBGreenLevel, WBBlueLevel.
+        match [0x24, 0x25, 0x26].map(|k| t.one(&all[0], k)) {
+            [Some(r), Some(g), Some(b)] => Some([r / g, 1.0, b / g]),
+            _ => None,
+        }
+    } else if brand.contains("sony") {
+        sony_wb(t, &all[0])
+    } else if brand.contains("canon") {
+        canon_wb(t, all)
+    } else {
+        maker_wb(t, all)
+    };
+    Camera { make, model, wb }
+}
+
+// As-shot white balance in a Nikon, Pentax or Olympus maker note.
+fn maker_wb(t: &Tiff, all: &[Ifd]) -> Option<[f64; 3]> {
+    let mn = all.iter().find_map(|i| i.get(&37500))?.off;
+    let m = t.b.get(mn..)?;
+    let order = |o: usize| match t.b.get(o..o + 2)? {
+        b"II" => Some(true),
+        b"MM" => Some(false),
+        _ => None,
+    };
+    // Offsets count from `base`; Nikon notes carry their own TIFF header, the others an IFD at `at`.
+    let (kind, base, le, at) = if m.starts_with(b"Nikon\0") {
+        let le = order(mn + 10)?;
+        ('N', mn + 10, le, Tiff { b: t.b.get(mn + 10..)?, le }.u32(4).ok()? as usize)
+    } else if m.starts_with(b"PENTAX \0") {
+        ('P', mn, order(mn + 8)?, 10)
+    } else if m.starts_with(b"AOC\0") {
+        ('P', 0, order(mn + 4).unwrap_or(t.le), mn + 6)
+    } else if m.starts_with(b"OLYMPUS\0") {
+        ('O', mn, order(mn + 8)?, 12)
+    } else if m.starts_with(b"OLYMP\0") {
+        ('O', 0, t.le, mn + 8)
+    } else {
+        return None;
+    };
+    let t = Tiff { b: t.b.get(base..)?, le };
+    let (mi, _) = t.ifd(at).ok()?;
+    match kind {
+        // WB_RBLevels, else R, B, G, G at byte 72 of an unencrypted ColorBalance0100.
+        'N' => t.tag(&mi, 0x0C).filter(|v| v.len() >= 2).map(|v| [v[0], 1.0, v[1]]).or_else(|| {
+            let e = mi.get(&0x97).filter(|e| e.count >= 80 && t.bytes(e.off, 4).ok() == Some(&b"0100"[..]))?;
+            let [r, b, g] = [72, 74, 76].map(|o| t.u16(e.off + o).map_or(0.0, f64::from));
+            Some([r / g, 1.0, b / g])
+        }),
+        // WB_RGGBLevels.
+        'P' => t.tag(&mi, 0x201).filter(|v| v.len() >= 4).map(|v| [v[0] / v[1], 1.0, v[3] / v[1]]),
+        // ImageProcessing sub-IFD: WB_RBLevels over 256.
+        _ => {
+            let e = mi.get(&0x2040)?;
+            let o = if matches!(e.typ, 4 | 13) { t.u32(e.off).ok()? as usize } else { e.off };
+            let v = t.tag(&t.ifd(o).ok()?.0, 0x100).filter(|v| v.len() >= 2)?;
+            Some([v[0] / 256.0, 1.0, v[1] / 256.0])
+        }
+    }
+}
+
+// Canon CR2: the maker note is a bare IFD with file offsets; its ColorData (0x4001) holds the as-shot levels.
+fn canon_wb(t: &Tiff, all: &[Ifd]) -> Option<[f64; 3]> {
+    let (mi, _) = t.ifd(all.iter().find_map(|i| i.get(&37500))?.off).ok()?;
+    let cd: Vec<u16> = t.tag(&mi, 0x4001)?.iter().map(|v| *v as u16).collect();
+    crate::raw_cr3::as_shot_wb(&cd).map(|w| w.map(f64::from))
+}
+
+// Sony: WB_RGGBLevels (0x7313) or WB_GRBGLevels (0x7303) in the encrypted SR2 IFD that SR2Private (IFD0 0xC634)
+// locates; its value offsets are file offsets.
+fn sony_wb(t: &Tiff, ifd0: &Ifd) -> Option<[f64; 3]> {
+    let (sr, _) = t.ifd(t.u32(ifd0.get(&0xC634)?.off).ok()? as usize).ok()?;
+    let val = |k: u16| sr.get(&k).and_then(|e| t.u32(e.off).ok());
+    let (off, len, key) = (val(0x7200)? as usize, val(0x7201)? as usize, val(0x7221)?);
+    let mut buf = t.bytes(off, len & !3).ok()?.to_vec();
+    sony_decrypt(&mut buf, key);
+    let d = Tiff { b: &buf, le: t.le };
+    let n = d.u16(0).ok()? as usize;
+    let levels = |tag: u16| {
+        let e = (0..n).map(|i| 2 + i * 12).find(|e| d.u16(*e) == Ok(tag) && d.u16(e + 2) == Ok(3) && d.u32(e + 4).is_ok_and(|c| c >= 4))?;
+        let at = (d.u32(e + 8).ok()? as usize).checked_sub(off)?;
+        (0..4).map(|k| d.u16(at + 2 * k).map(f64::from)).collect::<Result<Vec<_>, _>>().ok()
+    };
+    if let Some(v) = levels(0x7313) {
+        Some([v[0] / v[1], 1.0, v[3] / v[1]])
+    } else {
+        levels(0x7303).map(|v| [v[1] / v[0], 1.0, v[2] / v[0]])
+    }
+}
+
+// Sony's SR2 cipher (as in dcraw): a key-seeded 127-word feedback pad XORed over big-endian words.
+fn sony_decrypt(buf: &mut [u8], mut key: u32) {
+    let mut pad = [0u32; 128];
+    for p in &mut pad[..4] {
+        key = key.wrapping_mul(48828125).wrapping_add(1);
+        *p = key;
+    }
+    pad[3] = (pad[3] << 1) | ((pad[0] ^ pad[2]) >> 31);
+    for p in 4..127 {
+        pad[p] = ((pad[p - 4] ^ pad[p - 2]) << 1) | ((pad[p - 3] ^ pad[p - 1]) >> 31);
+    }
+    for (i, w) in buf.chunks_exact_mut(4).enumerate() {
+        let p = 128 + i;
+        pad[(p - 1) & 127] = pad[p & 127] ^ pad[(p + 64) & 127];
+        w.iter_mut().zip(pad[(p - 1) & 127].to_be_bytes()).for_each(|(b, k)| *b ^= k);
+    }
+}
+
+// An ASCII tag without its trailing NULs and spaces.
+fn text(t: &Tiff, ifd: &Ifd, k: u16) -> String {
+    t.text(ifd, k).unwrap_or_default()
+}
+
+// The image area `[top, left, bottom, right]` of a raw that has unused sensor columns or rows beyond the TIFF size:
+// Pentax MakerNote RawImageSize (0x39), Olympus models dcraw crops.
+fn maker_area(t: &Tiff, ifd0: &Ifd, w: usize, h: usize) -> Result<Option<[usize; 4]>, String> {
+    let (make, model) = (text(t, ifd0, 271).to_uppercase(), text(t, ifd0, 272));
+    let (cw, ch) = if make.starts_with("PENTAX") {
+        match makernote(t, 0x39)? {
+            Some(b) if b.len() >= 4 => {
+                let g = |o: usize| usize::from(if t.le { u16::from_le_bytes([b[o], b[o + 1]]) } else { u16::from_be_bytes([b[o], b[o + 1]]) });
+                (g(0), g(2))
+            }
+            _ => (w, h),
+        }
+    } else if make.starts_with("OLYMPUS") {
+        let cut = match (w, model.trim_start_matches("OLYMPUS ").trim()) {
+            (4100, _) => 4,
+            (4080, _) => 24,
+            (9280, _) => 6,
+            (_, "E-300" | "E-500") => 20,
+            (_, "E-330") => 30,
+            (_, "TG-4") => 16,
+            _ => 0,
+        };
+        (w.saturating_sub(cut), if w == 9280 { h.saturating_sub(6) } else { h })
+    } else {
+        (w, h)
+    };
+    Ok(((cw, ch) != (w, h) && cw >= 2 && ch >= 2 && cw <= w && ch <= h).then_some([0, 0, ch, cw]))
+}
+
+fn develop_bayer(w: usize, h: usize, raw: Vec<u16>, cfa: Cfa, black: Option<[f32; 3]>) -> (Sensor, Develop) {
     let mut hist = vec![0u32; 65536];
     raw.iter().for_each(|v| hist[*v as usize] += 1);
-    let (mut acc, mut black) = (0usize, 0usize);
-    while black < 65535 && acc + hist[black] as usize <= raw.len() / 1000 {
-        acc += hist[black] as usize;
-        black += 1;
+    let (mut acc, mut black_h) = (0usize, 0usize);
+    while black_h < 65535 && acc + hist[black_h] as usize <= raw.len() / 1000 {
+        acc += hist[black_h] as usize;
+        black_h += 1;
     }
-    let white = (0..65536).rev().find(|i| hist[*i] > 0).unwrap_or(65535).max(black + 1);
-    let v: Vec<f32> = raw.iter().map(|r| (*r as f32 - black as f32) / (white - black) as f32).collect();
+    // Black per color from the file's tags when it has them, else from the histogram.
+    let bl = black.unwrap_or([black_h as f32; 3]);
+    let white = ((0..65536).rev().find(|i| hist[*i] > 0).unwrap_or(65535) as f32).max(bl.iter().copied().fold(0.0, f32::max) + 1.0);
+    let v: Vec<f32> = raw.iter().enumerate().map(|(i, r)| {
+        let b = bl[cfa.at(i / w, i % w)];
+        (*r as f32 - b) / (white - b)
+    }).collect();
     let (mut sum, mut cnt) = ([0f64; 3], [0f64; 3]);
     for (i, x) in v.iter().enumerate() {
         if *x < 0.95 {
@@ -775,14 +1025,24 @@ fn orient(rgb: Vec<u16>, w: usize, h: usize, o: u32) -> (Vec<u16>, usize, usize)
 /// Decodes a DNG, TIFF-based or CR3 camera raw to sRGB at the as-shot white balance.
 pub fn decode(b: &[u8]) -> Result<Raw, String> {
     if b.starts_with(fuji::MAGIC) {
-        let (s, d, o) = fuji::sensor(b)?;
-        let (rgb, w, h) = orient(render(&s, &d), s.w, s.h, o);
+        let (s, mut d, o, diag) = fuji::sensor(b)?;
+        // The RAF header names the model at byte 28; fuji::sensor already set the as-shot white balance.
+        let model = b.get(28..60).map_or(String::new(), |m| String::from_utf8_lossy(m.split(|c| *c == 0).next().unwrap_or_default()).trim().to_string());
+        color(&mut d, &Camera { make: "Fujifilm".into(), model, wb: None });
+        let (rgb, w, h) = fuji::unrotate(render(&s, &d), s.w, s.h, diag);
+        let (rgb, w, h) = orient(rgb, w, h, o);
         return Ok(Raw { w, h, rgb });
     }
     if crate::raw_cr3::is_cr3(b) {
         let m = crate::raw_cr3::decode(b)?;
-        let (s, d) = develop_bayer(m.w, m.h, m.raw, m.cfa.into());
-        let (rgb, w, h) = orient(render(&s, &d), m.w, m.h, m.orientation);
+        let rgb = if m.mono {
+            m.raw.iter().flat_map(|v| [*v; 3]).collect()
+        } else {
+            let (s, mut d) = develop_bayer(m.w, m.h, m.raw, m.cfa.into(), None);
+            color(&mut d, &Camera { make: "Canon".into(), model: m.model, wb: m.wb.map(|w| w.map(f64::from)) });
+            render(&s, &d)
+        };
+        let (rgb, w, h) = orient(rgb, m.w, m.h, m.orientation);
         return Ok(Raw { w, h, rgb });
     }
     let le = match b.get(0..2) {

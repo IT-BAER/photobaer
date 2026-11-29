@@ -2,6 +2,8 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { readPsd } from 'ag-psd';
+import { readVersionAndDescriptor } from 'ag-psd/dist/descriptor.js';
+import { createReader } from 'ag-psd/dist/psdReader.js';
 import { initSync, Engine } from '../engine-pkg/photobaer_engine.js';
 import { importPsd, exportPsd } from '../psd.ts';
 import { psdResources } from '../app/iccFiles.ts';
@@ -72,7 +74,7 @@ test('the file carries Photoshop\'s animation resource and per-layer frame state
   const psd = readPsd(bytes, { skipLayerImageData: true, skipCompositeImageData: true, skipThumbnail: true });
   assert.deepEqual(psd.imageResources?.animations, {
     frames: [{ id: 1, delay: 0.1, dispose: 'auto' }, { id: 2, delay: 0.29, dispose: 'auto' }, { id: 3, delay: 2, dispose: 'auto' }],
-    animations: [{ id: 1, frames: [1, 2, 3], repeats: 3, activeFrame: 1 }],
+    animations: [{ id: 0, frames: [1, 2, 3], repeats: 3, activeFrame: 1 }],
   });
   const b = psd.children![2].children![0];
   assert.equal(b.name, 'B');
@@ -81,6 +83,38 @@ test('the file carries Photoshop\'s animation resource and per-layer frame state
     { frames: [2], enable: true, offset: { x: 0, y: 0 }, opacity: 1 },
     { frames: [3], enable: false, offset: { x: -1, y: -2 }, opacity: 0.75 },
   ]);
+});
+
+// The 'mani' / 'IRFR' sub-blocks of resource 4000: key and data.
+function maniBlocks(bytes: Uint8Array) {
+  const res = [...psdResources(bytes)].find(([id]) => id === 4000)!;
+  const d = bytes.subarray(res[3], res[3] + res[4]), v = new DataView(d.buffer, d.byteOffset, d.byteLength), txt = (o: number) => String.fromCharCode(...d.subarray(o, o + 4));
+  assert.deepEqual([txt(0), txt(4)], ['mani', 'IRFR']);
+  const out: [string, Uint8Array][] = [];
+  for (let o = 12; o < 12 + v.getUint32(8);) {
+    const n = v.getUint32(o + 8);
+    assert.equal(txt(o), '8BIM');
+    out.push([txt(o + 4), d.subarray(o + 12, o + 12 + n)]);
+    o += 12 + n;
+  }
+  return out;
+}
+
+test('the animation resource has the keys Photoshop writes: AFSt, frame set id 0 and an 8-byte Roll block', () => {
+  const { e, ids } = doc();
+  const { bytes } = exportPsd(e, { animation: anim(ids) });
+  e.free();
+  const blocks = maniBlocks(bytes);
+  assert.deepEqual(blocks.map(b => b[0]), ['AnDs', 'Roll']);
+  assert.deepEqual([...blocks[1][1]], [0, 0, 0, 0, 0, 0, 0, 0]);
+  const d = blocks[0][1], desc = readVersionAndDescriptor(createReader(d.buffer as ArrayBuffer, d.byteOffset, d.byteLength));
+  // Key order and set as in Photoshop-written files (tests/corpus/group.psd); FrDl and FrDs are Photoshop's optional frame keys.
+  assert.deepEqual(Object.keys(desc), ['AFSt', 'FrIn', 'FSts']);
+  assert.equal(desc.AFSt, 0);
+  assert.deepEqual(Object.keys(desc.FSts[0]), ['FsID', 'AFrm', 'FsFr', 'LCnt']);
+  assert.deepEqual([desc.FSts[0].FsID, desc.FSts[0].AFrm, desc.FSts[0].LCnt], [0, 1, 3]);
+  assert.deepEqual(desc.FrIn.map((f: object) => Object.keys(f)), [['FrID', 'FrDl', 'FrDs'], ['FrID', 'FrDl', 'FrDs'], ['FrID', 'FrDl', 'FrDs']]);
+  assert.deepEqual(desc.FrIn.map((f: { FrDl: number }) => f.FrDl), [10, 29, 200]);
 });
 
 test('offsets are stored relative to the current frame', () => {

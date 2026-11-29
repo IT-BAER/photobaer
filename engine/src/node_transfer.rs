@@ -10,7 +10,7 @@ use super::*;
 use super::color_mode::ModeSpec;
 use super::profile::ConvertOpts;
 use crate::icc::Intent;
-use crate::path::VectorPath;
+use crate::path::{Axis, Guide, VectorPath};
 
 const MAGIC: &[u8; 4] = b"PBNT";
 const VERSION: u32 = 1;
@@ -313,6 +313,15 @@ impl Document {
         }
         p.conform_to(self, opts)?;
         p.offset_all(opts.dx, opts.dy)?;
+        // The canvas grows right and down to hold an artboard imported at the root.
+        let (mut w, mut h) = (self.width as i32, self.height as i32);
+        for a in p.nodes.iter().filter_map(|n| n.artboard.as_ref()) {
+            (w, h) = (w.max(a.rect[2].ceil() as i32), h.max(a.rect[3].ceil() as i32));
+        }
+        let grow = (w, h) != (self.width as i32, self.height as i32);
+        if grow {
+            validate_dims(w as u32, h as u32, self.depth)?;
+        }
         // From here on nothing fails: ids are taken from this document.
         let mut nodes = std::mem::take(&mut p.nodes);
         let mut tile_ids: HashMap<u64, u64> = HashMap::new();
@@ -366,6 +375,18 @@ impl Document {
                 self.patterns.push(pe);
             }
         }
+        // An artboard brings its guides along, moved by (dx, dy), under new ids.
+        let mut next_guide = self.vector.guides.iter().map(|g| g.id).max().unwrap_or(0) + 1;
+        for a in nodes.iter_mut().filter_map(|n| n.artboard.as_mut()) {
+            let mut ids = Vec::new();
+            for g in a.guide_ids.iter().filter_map(|id| p.vector.guides.iter().find(|g| g.id == *id)) {
+                let pos = g.pos + (if g.axis == Axis::X { opts.dx } else { opts.dy }) as f64;
+                self.vector.guides.push(Guide { id: next_guide, axis: g.axis, pos });
+                ids.push(next_guide);
+                next_guide += 1;
+            }
+            a.guide_ids = ids;
+        }
         for n in &mut nodes {
             self.renumber(n);
         }
@@ -373,6 +394,9 @@ impl Document {
         let list = list_mut(&mut self.nodes, &parent_path);
         for (k, n) in nodes.into_iter().enumerate() {
             list.insert(index + k, n);
+        }
+        if grow {
+            self.crop_to([0, 0, w, h], false)?;
         }
         Ok(ids)
     }
@@ -404,24 +428,7 @@ impl Document {
         if target.depth != self.depth {
             self.convert_depth(target.depth)?;
         }
-        self.conform_smart_sources();
         Ok(())
-    }
-
-    // Smart object sources at the document depth (Convert Depth leaves them as they were).
-    fn conform_smart_sources(&mut self) {
-        let depth = self.depth;
-        let fits = |px: &Pixels| matches!((px, depth), (Pixels::U8(_), 8) | (Pixels::U16(_), 16) | (Pixels::F32(_), 32));
-        walk_mut(&mut self.nodes, &mut |n| {
-            if let Kind::Smart(s) = &mut n.kind {
-                for tile in s.source_tiles.0.values_mut() {
-                    if !fits(&tile.px) {
-                        let v: Vec<f32> = (0..TILE_PIXELS).flat_map(|p| tile.px.rgba_f32(p)).collect();
-                        tile.px = Arc::new(Pixels::from_straight(depth, &v));
-                    }
-                }
-            }
-        });
     }
 
     // Every node of a loaded package by (dx, dy): layers with their masks, unlinked masks,

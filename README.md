@@ -94,7 +94,13 @@ pnpm build:engine
 pnpm dev
 ```
 
-`pnpm test` runs the Rust and node tests; `pnpm build` writes the production site to `dist/`. Each [release](https://github.com/IT-BAER/photobaer/releases) also ships that site as a zip. To host it yourself, the web server must send `Cross-Origin-Opener-Policy: same-origin` and `Cross-Origin-Embedder-Policy: require-corp`, because the engine uses WebAssembly threads.
+`pnpm test` runs the Rust and node tests; `pnpm build` writes the production site to `dist/`. Each [release](https://github.com/IT-BAER/photobaer/releases) also ships that site as a zip. To host it yourself, the page must be cross-origin isolated, because the engine uses WebAssembly threads and `SharedArrayBuffer`. The built-in service worker adds the needed headers to everything it serves and reloads the page once on the first visit, so a plain static host works. To isolate the page from the first request on, or where service workers are blocked, send these headers instead:
+
+```text
+Cross-Origin-Opener-Policy: same-origin
+Cross-Origin-Embedder-Policy: require-corp
+Cross-Origin-Resource-Policy: same-origin
+```
 
 Repository layout, rules and checks for contributors and AI agents are in [AGENTS.md](AGENTS.md).
 

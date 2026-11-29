@@ -12,6 +12,18 @@ impl Document {
         self.nodes.first().filter(|n| n.background).map(|n| n.id)
     }
 
+    /// The colour that fills the hole a lift leaves in layer `id`: the caller's for the Background
+    /// (which must get one unless the lift is a copy), none for any other layer.
+    pub(super) fn hole_for(&self, id: u32, bg: Option<[u8; 3]>, copy: bool) -> Result<Option<[u8; 3]>, String> {
+        if self.background_id() != Some(id) {
+            return Ok(None);
+        }
+        if bg.is_none() && !copy {
+            return Err("The Background layer needs a background color for the area a move leaves.".into());
+        }
+        Ok(bg)
+    }
+
     pub(super) fn refuse_background(&self, id: u32, what: &str) -> Result<(), String> {
         if self.background_id() == Some(id) {
             return Err(format!("The Background layer cannot take {what}. {CONVERT}"));
@@ -166,11 +178,11 @@ impl Document {
     }
 }
 
-// A loaded Background must be the bottom top-level pixel layer, plain and locked; otherwise only
+// A loaded Background must be the bottom top-level pixel layer, plain (no blending options) and locked; otherwise only
 // the flag goes, so the document still opens.
 pub(super) fn conform_loaded_background(n: &mut Node, top_level: bool, index: usize) {
     let plain = n.opacity == 1.0 && n.fill == 1.0 && n.blend == Blend::Normal && !n.clipping;
-    let bare = n.mask.is_none() && n.vector_mask.is_none() && n.style.is_none();
+    let bare = n.mask.is_none() && n.vector_mask.is_none() && n.style.is_none() && n.blending == Blending::default();
     if !top_level || index != 0 || !matches!(n.kind, Kind::Pixel(_)) || !plain || !bare || !n.locks.transparency || !n.locks.position {
         n.background = false;
     }

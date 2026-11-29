@@ -1,6 +1,42 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { COLOR_PRESETS, DEFAULT_COLOR_SETTINGS, matchPreset, openAction, parseColorSettings, pasteAction } from './colorSettings.ts';
+import { CMYK_SPACES, COLOR_PRESETS, DEFAULT_COLOR_SETTINGS, GRAY_SPACES, RGB_SPACES, matchPreset, openAction, parseColorSettings, pasteAction } from './colorSettings.ts';
+
+const SWOP3 = 'U.S. SWOP Coated Grade 3 (CGATS TR 003)';
+const SWOP5 = 'U.S. SWOP Coated Grade 5 (CGATS TR 005)';
+
+test('the SWOP profiles are CMYK working spaces after the analytic default', () => {
+  assert.deepEqual(CMYK_SPACES, ['Coated Offset CMYK (analytic)', 'Uncoated Offset CMYK (analytic)', SWOP3, SWOP5]);
+  assert.equal(DEFAULT_COLOR_SETTINGS.cmyk, 'Coated Offset CMYK (analytic)');
+  assert.equal(parseColorSettings(JSON.stringify({ ...DEFAULT_COLOR_SETTINGS, cmyk: SWOP5 })).cmyk, SWOP5);
+});
+
+test('legacy presets: older Photoshop settings with the closest available working spaces', () => {
+  assert.deepEqual(COLOR_PRESETS.filter(p => !p.legacy).map(p => p.name),
+    ['North America General Purpose 2', 'North America Prepress 2', 'North America Web/Internet', 'Monitor Color']);
+  const legacy = COLOR_PRESETS.filter(p => p.legacy);
+  assert.deepEqual(legacy.map(p => p.name), [
+    'Emulate Photoshop 4', 'Photoshop 5 Default Spaces', 'U.S. Prepress Defaults', 'Web Graphics Defaults',
+    'Europe Prepress Defaults', 'Japan Prepress Defaults', 'Color Management Off',
+  ]);
+  const of = (name: string) => {
+    const s = legacy.find(p => p.name === name)!.settings;
+    return [s.rgb, s.cmyk, s.gray, s.rgbPolicy, s.grayPolicy, s.askWhenOpening, s.askWhenPasting, s.askWhenMissing, s.intent];
+  };
+  const srgb = 'sRGB IEC61966-2.1', adobe = 'Adobe RGB (1998)';
+  assert.deepEqual(of('Emulate Photoshop 4'), [srgb, SWOP5, 'Gray Gamma 1.8', 'off', 'off', false, false, false, 'relativeColorimetric']);
+  assert.deepEqual(of('Photoshop 5 Default Spaces'), [srgb, SWOP5, 'Gray Gamma 2.2', 'preserveEmbedded', 'preserveEmbedded', true, false, false, 'relativeColorimetric']);
+  assert.deepEqual(of('U.S. Prepress Defaults'), [adobe, SWOP5, 'Dot Gain 20%', 'preserveEmbedded', 'preserveEmbedded', true, true, true, 'relativeColorimetric']);
+  assert.deepEqual(of('Web Graphics Defaults'), [srgb, SWOP5, 'Gray Gamma 2.2', 'preserveEmbedded', 'preserveEmbedded', false, false, false, 'relativeColorimetric']);
+  assert.deepEqual(of('Europe Prepress Defaults'), [adobe, SWOP3, 'Dot Gain 15%', 'preserveEmbedded', 'preserveEmbedded', true, true, true, 'relativeColorimetric']);
+  assert.deepEqual(of('Japan Prepress Defaults'), [adobe, SWOP3, 'Dot Gain 15%', 'preserveEmbedded', 'preserveEmbedded', true, true, true, 'perceptual']);
+  assert.deepEqual(of('Color Management Off'), [srgb, SWOP5, 'Gray Gamma 2.2', 'off', 'off', false, false, false, 'relativeColorimetric']);
+  for (const p of COLOR_PRESETS) {
+    assert.equal(matchPreset(p.settings), p.name, `${p.name} is recognized as itself`);
+    assert.deepEqual(parseColorSettings(JSON.stringify(p.settings)), p.settings, `${p.name} uses only known spaces`);
+    assert.ok(RGB_SPACES.includes(p.settings.rgb) && CMYK_SPACES.includes(p.settings.cmyk) && GRAY_SPACES.includes(p.settings.gray));
+  }
+});
 
 test('open policies: keep, convert, discard and the ask cases', () => {
   const s = { ...DEFAULT_COLOR_SETTINGS, rgb: 'sRGB IEC61966-2.1' };

@@ -11,7 +11,7 @@ import type { Viewer } from '../viewer.ts';
 import type { Box } from './gallery.ts';
 import type { ParamValue } from './lastFilter.ts';
 import { constraintShapes, gridLines, moveHandle, newConstraint, solveFocal, straightenAngle, type Constraint, type Pt } from './lensGeometry.ts';
-import { exifNumber, matchLenses, NO_PROFILE, openLensStore, parseLensfun, profileAt, type LensLibrary, type ProfileParam } from './lensProfiles.ts';
+import { downloadLensfun, exifNumber, LENSFUN, matchLenses, NO_PROFILE, openLensStore, parseLensfun, profileAt, type LensLibrary, type ProfileParam } from './lensProfiles.ts';
 
 type Params = Record<string, ParamValue>;
 export type LensTab = 'auto' | 'custom';
@@ -29,6 +29,7 @@ export function LensTools({ kind, params, set, box, viewer, tab, setTab, setErro
   const [grid, setGrid] = useState({ show: false, size: 64, color: '#808080' });
   const [libs, setLibs] = useState<{ name: string; lib: LensLibrary }[]>(session);
   const [camera, setCamera] = useState<Record<string, string>>({});
+  const [progress, setProgress] = useState<[number, number] | null>(null);
   const prof = (params.profile as unknown as ProfileParam | undefined) ?? NO_PROFILE;
   const lib: LensLibrary = { lenses: libs.flatMap(l => l.lib.lenses), cameras: libs.flatMap(l => l.lib.cameras) };
   const matches = awa ? [] : matchLenses(lib, camera);
@@ -76,6 +77,18 @@ export function LensTools({ kind, params, set, box, viewer, tab, setTab, setErro
     }
     setLibs(l => [...l.filter(x => !added.some(a => a.name === x.name)), ...added]);
   };
+  const { license, licenseUrl } = LENSFUN;
+  const [done, total] = progress ?? [0, 0];
+  const download = async () => {
+    setProgress([0, LENSFUN.files.length]);
+    try {
+      const store = await openLensStore();
+      const added = await downloadLensfun(store, undefined, (d, n) => setProgress([d, n]));
+      if (!store) for (const a of added) if (!session.some(x => x.name === a.name)) session.push(a);
+      setLibs(l => [...l.filter(x => !added.some(a => a.name === x.name)), ...added]);
+    } catch (e) { setError((e as Error).message); }
+    setProgress(null);
+  };
 
   return (
     <>
@@ -99,6 +112,10 @@ export function LensTools({ kind, params, set, box, viewer, tab, setTab, setErro
               <label className="adjustment-field"><span><Trans>Import Profiles…</Trans></span>
                 <input type="file" accept=".xml,text/xml" multiple onChange={e => { importFiles(e.currentTarget.files).catch(err => setError((err as Error).message)); e.currentTarget.value = ''; }} />
               </label>
+              <p className="hint"><Trans>lensfun database, <a href={licenseUrl} target="_blank" rel="noreferrer">{license}</a></Trans></p>
+              <button type="button" disabled={!!progress} onClick={() => void download()}>
+                {progress ? t`Downloading… ${done} of ${total}` : t`Download lensfun database`}
+              </button>
               {([['geometric', t`Geometric Distortion`], ['chromatic', t`Chromatic Aberration`], ['vignette', t`Vignette`]] as const).map(([k, label]) => (
                 <label key={k} className="adjustment-check"><input type="checkbox" checked={prof[k]} onChange={e => setProfile({ ...prof, [k]: e.currentTarget.checked })} /> {label}</label>
               ))}

@@ -7,6 +7,7 @@ import { addFrame, createAnimation, deleteFrame, frameAt, frameOps, framesTiming
 import * as vtl from './app/videoTimeline.ts';
 import { Autosave } from './autosave.ts';
 import { parseAnimation } from './psd/animation.ts';
+import { parseStoredAudio, parseVideoTimeline, type StoredAudio } from './app/timelinePersist.ts';
 import { tileIds } from './project.ts';
 import { importPsd, exportPsd, compositeRgba, grayIcc, isPsdBytes, psdIcc } from './psd.ts';
 import { getHandle, putHandle } from './links.ts';
@@ -42,9 +43,9 @@ import type { LayerPackage } from './app/layerDrag.ts';
 import { assetDefaults, assetFile, assetSize, assetSpecs } from './app/webExport.ts';
 import { TILE, levelFor } from './view.ts';
 import { STACK_STATS, stackStatistics, type StackStat } from './statistics.ts';
-import { NO_RECORD, decodeCall, embedTips, encodeCall, hot, newIds, recordable, restoreTips, type ActionStep, type Call, type Layers, type Obj } from './actions.ts';
+import { NO_RECORD, decodeCall, embedTips, encodeCall, hot, newIds, recordable, restoreTips, withBackground, type ActionStep, type Call, type Layers, type Obj } from './actions.ts';
 import { decodeExrParts, decodeHdr, encodeExr, encodeHdr, encodeIco, fromLinear, toLinear, type FloatImage } from './formats.ts';
-import { applyTransform, renderRgba, encodeRgba, collectPixelIds, decodeSource, displayRegion, displayTiers, shiftedRegion, docInfo, docPatterns, encodeFlattened, exportAsset, type ExportOptions, ensurePatterns, extOf, icoEntries, findNode, gather, intersect, layerPng, layerTile, liftPreview, loadEngine, loadSources, nodeTiles, normLight, presetPatterns, propsLabel, putRgba, RASTER, readLinked, resampleRgba, sameOp, saveRaster, smartOf, smartWarpStart, sourceBytes, tierLevel, tileLoop, tileThumb, topLevelAncestor, unavailable, uuid, visibleTopDown, WARP_LAYER_ONLY, writeHandle } from './worker/helpers.ts';
+import { applyTransform, renderRgba, encodeRgba, collectPixelIds, decodeSource, displayRegion, displayTiers, shiftedRegion, docInfo, docPatterns, encodeFlattened, exportAsset, type ExportOptions, ensurePatterns, extOf, icoEntries, findNode, gather, intersect, layerPng, layerTile, liftPreview, loadEngine, loadSources, nodeTiles, normLight, presetPatterns, propsLabel, putRgba, RASTER, readLinked, resampleRgba, matteRgba, sameOp, saveRaster, smartOf, smartWarpStart, sourceBytes, tierLevel, tileLoop, tileThumb, topLevelAncestor, unavailable, uuid, visibleTopDown, WARP_LAYER_ONLY, writeHandle } from './worker/helpers.ts';
 
 export type { GradientDef, FillContent, LevelsRecord, Hsl, HueRange, Adjustment, DestructiveAdjustment, SmartLink, SmartWarp, SmartFilterKind, SmartFilterInfo, SmartInfo, LayerNode, DocInfo, GlobalLight, ArtboardBackground, Guide, PathRole, SavedPathInfo, VectorPath, SelectShape, OpenResult, AutosaveState, WorkerEvent, StrokeParams, FillParams, StrokeSelectionParams, GradientParams } from './worker/types.ts';
 
@@ -244,6 +245,8 @@ const anims = new WeakMap<Engine, Animation>();
 const animSnaps = new WeakMap<Engine, Map<number, Animation | undefined>>();
 // Video layers (session only): the clip length and the time its pixels show, per layer id.
 const videos = new WeakMap<Engine, Map<number, { name: string; duration: number; time: number }>>();
+// The Timeline audio track as stored (the main thread decodes and edits it, app/timelinePersist.ts), for autosave and PSD.
+const audios = new WeakMap<Engine, StoredAudio>();
 // Window > Timeline video mode per engine (exclusive with the frame animation), kept in snapshots the same way.
 const vtls = new WeakMap<Engine, vtl.VideoTimeline>();
 const vtlSnaps = new WeakMap<Engine, Map<number, vtl.VideoTimeline | undefined>>();
@@ -302,13 +305,29 @@ async function eachFrame<T>(e: Engine, a: Animation, fn: (c: Engine) => Promise<
   return out;
 }
 const liveVideos = (e: Engine) => [...videos.get(e) ?? []].filter(([id]) => findNode(e, id));
-// Track properties of every top-level layer; position keys only on pixel layers without a position lock.
+// Track properties of every top-level layer; position keys on pixel layers and groups without a position lock.
 function trackLooks(e: Engine): vtl.TrackLook[] {
-  const vids = videos.get(e);
-  return (JSON.parse(e.layers_json()) as LayerNode[]).map(n => {
-    const movable = n.kind === 'pixel' && !n.background && !n.locks.position, b = movable ? e.layer_bounds(n.id) as Int32Array | null : null;
-    return { id: n.id, visible: n.visible, opacity: n.opacity, style: n.style ? n.style.enabled : null, movable, box: b && Array.from(b) as LayerLook['box'], length: vids?.get(n.id)?.duration ?? null };
+  const vids = videos.get(e), tree = JSON.parse(e.layers_json()) as LayerNode[];
+  return tree.map(n => {
+    const movable = (n.kind === 'pixel' || n.kind === 'group') && !n.background && !n.locks.position;
+    return { id: n.id, visible: n.visible, opacity: n.opacity, style: n.style ? n.style.enabled : null, movable, box: movable ? trackBox(e, tree, n) : null, length: vids?.get(n.id)?.duration ?? null };
   });
+}
+// The bounds of a pixel layer, or of everything a group's move moves (its pixel, smart, shape and text layers).
+function trackBox(e: Engine, tree: LayerNode[], n: LayerNode): LayerLook['box'] {
+  let box: LayerLook['box'] = null;
+  for (const id of n.kind === 'group' ? collectPixelIds(tree, n.id) : [n.id]) {
+    const b = e.layer_bounds(id) as Int32Array | null;
+    if (!b || !b[2] || !b[3]) continue;
+    if (!box) { box = [b[0], b[1], b[2], b[3]]; continue; }
+    const x0 = Math.min(box[0], b[0]), y0 = Math.min(box[1], b[1]), x1 = Math.max(box[0] + box[2], b[0] + b[2]), y1 = Math.max(box[1] + box[3], b[1] + b[3]);
+    box = [x0, y0, x1 - x0, y1 - y0];
+  }
+  return box;
+}
+// Moves a track's layer: a group moves the layers its Move tool move would.
+function offsetTrack(e: Engine, tree: LayerNode[], id: number, dx: number, dy: number) {
+  for (const pid of collectPixelIds(tree, id)) e.offset_layer(pid, dx, dy);
 }
 function setStyleOn(e: Engine, id: number, on: boolean) {
   const s = findNode(e, id)?.style;
@@ -323,20 +342,44 @@ function applyKeyed(e: Engine, vt: vtl.VideoTimeline, t: number): vtl.Track[] {
     if (k.opacity !== undefined && Math.abs(k.opacity - l.opacity) > 1e-4) e.set_props(tr.id, JSON.stringify({ opacity: k.opacity }));
     if (k.style !== undefined && l.style !== null && k.style !== l.style) setStyleOn(e, tr.id, k.style);
     if (!k.pos || !l.movable || (k.pos[0] === tr.pos[0] && k.pos[1] === tr.pos[1])) return tr;
-    e.offset_layer(tr.id, k.pos[0] - tr.pos[0], k.pos[1] - tr.pos[1]);
-    const b = e.layer_bounds(tr.id) as Int32Array | null;
-    return { ...tr, pos: k.pos, box: b && Array.from(b) as LayerLook['box'] };
+    const tree = JSON.parse(e.layers_json()) as LayerNode[];
+    offsetTrack(e, tree, tr.id, k.pos[0] - tr.pos[0], k.pos[1] - tr.pos[1]);
+    const n = tree.find(x => x.id === tr.id)!;
+    return { ...tr, pos: k.pos, box: trackBox(e, tree, n) };
   });
 }
+// The top-level layer (track owner) of every layer id.
+function trackOwners(e: Engine) {
+  const top = new Map<number, number>();
+  for (const n of JSON.parse(e.layers_json()) as LayerNode[]) for (const m of flatNodes([n])) top.set(m.id, n.id);
+  return top;
+}
 // Video layer pixels for timeline time `t`: canvas-sized RGBA per layer id (the main thread decodes the clips).
+// Negative ids (a cross fade's outgoing frames) go to the outgoing copy in showVideoAt.
 function putFrames(e: Engine, vt: vtl.VideoTimeline, t: number, frames: Record<number, Uint8Array> | undefined) {
-  const m = videos.get(e);
+  const m = videos.get(e), top = frames && trackOwners(e);
   for (const [k, px] of Object.entries(frames ?? {})) {
-    const id = Number(k), v = m?.get(id), tr = vt.tracks.find(x => x.id === id);
-    if (!v || !findNode(e, id)) continue;
+    const id = Number(k), v = m?.get(id), tr = vt.tracks.find(x => x.id === top!.get(id));
+    if (id < 0 || !v || !findNode(e, id)) continue;
     putRgba(e, id, e.width(), e.height(), px);
-    v.time = tr ? t - vtl.origin(tr) : t;
+    v.time = tr ? vtl.sourceTime(tr, t) : t;
   }
+}
+// A cross fade: a copy of track node `n` directly below it shows the outgoing clip (its keyed values at that clip's
+// source time, its video frames under the negative layer ids); the copy is left out of the Layers panel.
+function crossCopy(e: Engine, tr: vtl.Track, n: LayerNode, t: number, other: number, frames: Record<number, Uint8Array> | undefined) {
+  if (n.background) e.layer_from_background(n.id, n.name);
+  const tree = JSON.parse(e.layers_json()) as LayerNode[], at = tree.findIndex(x => x.id === n.id);
+  const copy = e.duplicate_node(n.id);
+  e.move_node(copy, 0, at);
+  shownExtra.add(copy);
+  const now = vtl.keyedOf(tr, vtl.sourceTime(tr, t)), then = vtl.keyedOf(tr, vtl.sourceTime(tr, t, other));
+  if (then.opacity !== undefined) e.set_props(copy, JSON.stringify({ opacity: then.opacity }));
+  if (then.style !== undefined && n.style) setStyleOn(e, copy, then.style);
+  const tree2 = JSON.parse(e.layers_json()) as LayerNode[];
+  if (now.pos && then.pos && trackBox(e, tree2, n) !== null) offsetTrack(e, tree2, copy, then.pos[0] - now.pos[0], then.pos[1] - now.pos[1]);
+  const src = flatNodes([n]), dst = flatNodes([tree2.find(x => x.id === copy)!]);
+  src.forEach((x, i) => { const px = frames?.[-x.id]; if (px && dst[i]) putRgba(e, dst[i].id, e.width(), e.height(), px); });
 }
 // Makes `vt` the document's timeline, the document showing its keyed values at `vt.time`.
 function commitTimeline(e: Engine, vt: vtl.VideoTimeline, frames?: Record<number, Uint8Array>) {
@@ -345,22 +388,57 @@ function commitTimeline(e: Engine, vt: vtl.VideoTimeline, frames?: Record<number
   vtls.set(e, { ...vt, tracks });
 }
 // timelineShowAt in video mode, on top of the play snapshot: keyed values, clip ranges, transitions, video frames.
+// True when a clip range or transition changed the look (the keyed values at the playhead are the document's own).
 function showVideoAt(e: Engine, vt: vtl.VideoTimeline, t: number, frames: Record<number, Uint8Array> | undefined) {
   applyKeyed(e, vt, t);
   const nodes = new Map((JSON.parse(e.layers_json()) as LayerNode[]).map(n => [n.id, n]));
+  let changed = false;
   for (const tr of vt.tracks) {
     const n = nodes.get(tr.id);
     if (!n) continue;
-    if (!vtl.inClip(tr, t)) { if (n.visible) e.set_props(tr.id, JSON.stringify({ visible: false })); continue; }
-    const { alpha, tint } = vtl.transitionAt(tr, t);
+    if (!vtl.inClip(tr, t)) { if (n.visible) { e.set_props(tr.id, JSON.stringify({ visible: false })); changed = true; } continue; }
+    const { alpha, tint, other } = vtl.transitionAt(tr, t);
+    if (alpha < 1 || tint) changed = true;
+    if (other !== null && n.visible) crossCopy(e, tr, n, t, other, frames);
+    // The Background refuses opacity and styles: the shown frame unlocks it (same id), as rendering shows it over transparency.
+    if (n.background && (alpha < 1 || tint)) e.layer_from_background(tr.id, n.name);
     if (alpha < 1) e.set_props(tr.id, JSON.stringify({ opacity: n.opacity * alpha }));
-    if (tint) {
+    if (tint && n.kind === 'adjustment') {
+      // An adjustment layer takes no style; its content is the composite below, so a solid color layer above covers it.
+      if (!n.visible) continue;
+      const c = tint.color, cover = e.add_special(tr.id, JSON.stringify({ name: n.name, content: { type: 'solid', color: [c, c, c] } }));
+      e.set_props(cover, JSON.stringify({ opacity: tint.amount }));
+      shownExtra.add(cover);
+    } else if (tint) {
       const base = n.style?.enabled ? n.style : emptyStyle(), c = tint.color;
       const overlay = { present: true, enabled: true, blend: 'normal', opacity: tint.amount, color: [c, c, c] as [number, number, number] };
       e.set_style(tr.id, JSON.stringify({ ...base, enabled: true, color_overlays: [overlay, ...base.color_overlays] }));
     }
   }
   putFrames(e, vt, t, frames);
+  return changed;
+}
+// After a queued op: the canvas shows the video timeline at its playhead again (clip ranges, transitions) once no
+// session is open. `was`: a show was up before the op; `v0`: the version before it. Returns `r` with the shown look.
+function reshow(op: keyof Api, r: unknown, was: boolean, v0: number) {
+  const e = eng, v = e && vtls.get(e);
+  if (!e || !v || playSnap || PLAY_OPS.has(op) || FONT_OPS.has(op) || moveSession || typeSession || transformSession || strokeOpen || previewOpen || history.isOpen) return r;
+  const snap = e.snapshot();
+  let shown = false;
+  // The op itself succeeded: a show that fails part way is rolled back and the op's result still returned.
+  try { shown = showVideoAt(e, v, v.time, undefined); } catch { e.restore(snap); shownExtra.clear(); }
+  if (!shown) { e.drop_snapshot(snap); return r; }
+  playSnap = { e, snap };
+  // The same look as before an op that changed nothing needs no redraw (and no action step).
+  if (!was || version !== v0) version++;
+  const isInfo = !!r && typeof r === 'object' && 'timeline' in r && 'layers' in r && 'docId' in r;
+  return isInfo ? { ...r, ...info() } : r;
+}
+// A saved video timeline on an opened or restored document: the layers already show its playhead, so only the
+// bounds are taken as they are now; tracks follow the layers that exist.
+function restoreTimeline(e: Engine, vt: vtl.VideoTimeline) {
+  const looks = trackLooks(e), box = new Map(looks.map(l => [l.id, l.box]));
+  vtls.set(e, vtl.syncTimeline({ ...vt, tracks: vt.tracks.map(tr => (box.has(tr.id) ? { ...tr, box: box.get(tr.id)! } : tr)) }, looks));
 }
 function vtOf(e: Engine) {
   const v = vtls.get(e);
@@ -372,7 +450,7 @@ function keyValue(e: Engine, vt: vtl.VideoTimeline, id: number, prop: vtl.KeyPro
   const l = trackLooks(e).find(x => x.id === id), tr = vt.tracks.find(x => x.id === id);
   if (!l || !tr) throw new Error('The layer has no track in the timeline.');
   if (prop === 'position') {
-    if (!l.movable) throw new Error('Only pixel layers without a position lock can be keyframed for position.');
+    if (!l.movable) throw new Error('Only pixel layers and groups without a position lock can be keyframed for position.');
     return tr.pos;
   }
   if (prop === 'opacity') return l.opacity;
@@ -387,6 +465,8 @@ function timelineStep(label: string, f: (v: vtl.VideoTimeline, e: Engine) => vtl
 }
 // Play shows frames on top of a snapshot of the selected frame; playStop puts it back.
 let playSnap: { e: Engine; snap: number } | null = null;
+// Layers a shown time adds on top of the play snapshot (transition covers); the Layers panel never lists them.
+const shownExtra = new Set<number>();
 // Edit Contents sessions (D6): each open source document's parent, innermost last. `id` is the smart object
 // being edited in the parent, `saved` the nested document's version at its last write-back.
 interface Parent { eng: Engine; history: History; name: string; id: number; saved: number }
@@ -495,7 +575,7 @@ function info(): DocInfo | null {
     width: eng.width(), height: eng.height(), depth: eng.depth(), maxLevel: eng.max_level(),
     undoLabel: history.undoLabel, redoLabel: history.redoLabel, toggleRedo: toggleRedo(), hasClipboard: clipboard !== null,
     selectionRect: !!ch.selection && rectSelection(eng, ch.selection.default),
-    layers: JSON.parse(eng.layers_json()),
+    layers: (JSON.parse(eng.layers_json()) as LayerNode[]).filter(n => !shownExtra.has(n.id)),
     history: { labels: history.labels, current: history.current },
     selection: ch.selection && { bounds: ch.selection.bounds, default: ch.selection.default },
     hasLastSelection: ch.has_last_selection,
@@ -694,7 +774,7 @@ function adopt(e: Engine, n: string, key?: string) {
 
 // The PSD (or PSB) file of `e` with its color profile and File Info.
 function psdFile(e: Engine, psb = false): { blob: Blob; warnings: string[] } {
-  const { bytes, warnings } = exportPsd(e, { psb, animation: anims.get(e) });
+  const { bytes, warnings } = exportPsd(e, { psb, animation: anims.get(e), video: vtls.get(e), audio: audios.get(e) });
   if (liveVideos(e).length) warnings.push('video layers are saved as pixel layers of the current frame');
   const icc = psdIcc(e), i = docInfo(e);
   let b: Uint8Array = icc.length ? psdWithIcc(bytes, icc) : bytes;
@@ -711,10 +791,24 @@ function markSaved() {
   saved = history.top;
 }
 
+// Runs `f` on the document as committed: a time the timeline shows (playSnap) is put back around it.
+function committed<T>(e: Engine, f: () => T): T {
+  if (playSnap?.e !== e) return f();
+  const shown = e.snapshot();
+  e.restore(playSnap.snap);
+  try {
+    return f();
+  } finally {
+    e.restore(shown);
+    e.drop_snapshot(shown);
+  }
+}
+
 function playStop() {
   if (!playSnap) return;
   const { e, snap } = playSnap;
   playSnap = null;
+  shownExtra.clear();
   e.restore(snap);
   e.drop_snapshot(snap);
 }
@@ -1005,7 +1099,7 @@ async function runSave() {
   const tabs = docs.map((_, i) => {
     const e = outerEng(i);
     // Hold a snapshot so every tile in this manifest stays readable while the async writes run.
-    return { e, snap: e.snapshot(), doc: { key: docs[i].key, name: tabName(i), dirty: isDirty(i), manifest: e.manifest(), anim: anims.get(e), tile: (t: number) => e.tile_bytes(BigInt(t)) } };
+    return committed(e, () => ({ e, snap: e.snapshot(), doc: { key: docs[i].key, name: tabName(i), dirty: isDirty(i), manifest: e.manifest(), anim: anims.get(e), video: vtls.get(e), audio: audios.get(e), tile: (t: number) => e.tile_bytes(BigInt(t)) } }));
   });
   const open = (e: Engine) => docs.some((_, i) => outerEng(i) === e);
   try {
@@ -1097,10 +1191,19 @@ function floatEngine(img: FloatImage, e = new Engine(img.width, img.height, 32),
   return e;
 }
 
+// An opaque float image opens as the Background, one with transparency as a normal layer named Layer 0.
+function floatBase(e: Engine, data: Float32Array) {
+  let opaque = true;
+  for (let i = 3; i < data.length && opaque; i += 4) opaque = data[i] >= 1;
+  if (opaque) e.background_from_layer(BACKGROUND, 255, 255, 255);
+  else e.set_props(BACKGROUND, JSON.stringify({ name: 'Layer 0' }));
+  return e;
+}
+
 // Multi-part EXR: one layer per image part, the first part on top.
 function exrEngine({ width, height, parts }: Awaited<ReturnType<typeof decodeExrParts>>) {
   const e = floatEngine({ width, height, data: parts.at(-1)!.data });
-  if (parts.length === 1) return e;
+  if (parts.length === 1) return floatBase(e, parts[0].data);
   e.set_props(BACKGROUND, JSON.stringify({ name: parts.at(-1)!.name }));
   let below = BACKGROUND;
   for (const p of parts.slice(0, -1).reverse()) floatEngine({ width, height, data: p.data }, e, below = e.add_layer(p.name, below));
@@ -1235,14 +1338,16 @@ async function decodeFile(file: File, develop?: Record<string, number>): Promise
     return { e, name: base, warnings: [] };
   }
   if (lower.endsWith('.psd') || lower.endsWith('.psb')) {
-    const { engine, warnings, sources, animation } = importPsd(new Uint8Array(await file.arrayBuffer()), { psb: lower.endsWith('.psb') });
+    const { engine, warnings, sources, animation, video, audio } = importPsd(new Uint8Array(await file.arrayBuffer()), { psb: lower.endsWith('.psb') });
     await loadSources(engine, sources, m => { if (!warnings.includes(m)) warnings.push(m); });
     // The layers show the current frame; syncing records its bounds and drops ids the open did not keep.
     if (animation) anims.set(engine, syncAnimation(animation, looksOf(engine)));
+    if (video) restoreTimeline(engine, video);
+    if (audio) audios.set(engine, audio);
     return { e: engine, name: base, warnings };
   }
   if (lower.endsWith('.exr')) return { e: exrEngine(await decodeExrParts(new Uint8Array(await file.arrayBuffer()))), name: base, warnings: [] };
-  if (lower.endsWith('.hdr')) return { e: floatEngine(decodeHdr(new Uint8Array(await file.arrayBuffer()))), name: base, warnings: [] };
+  if (lower.endsWith('.hdr')) { const img = decodeHdr(new Uint8Array(await file.arrayBuffer())); return { e: floatBase(floatEngine(img), img.data), name: base, warnings: [] }; }
   const bmp = await createImageBitmap(file, { colorSpaceConversion: 'none', premultiplyAlpha: 'none' });
   const c = new OffscreenCanvas(bmp.width, bmp.height);
   const ctx = c.getContext('2d', { willReadFrequently: true })!;
@@ -1295,6 +1400,12 @@ const api = {
             const e = loadEngine(d.manifest, id => tiles.get(id)!), a = d.anim === undefined ? null : parseAnimation(d.anim);
             if (d.anim !== undefined && !a) console.error('autosave restore dropped a malformed frame animation', d.name);
             if (a) anims.set(e, syncAnimation(a, looksOf(e)));
+            const v = d.video === undefined ? null : parseVideoTimeline(d.video);
+            if (d.video !== undefined && !v) console.error('autosave restore dropped a malformed video timeline', d.name);
+            if (v && !a) restoreTimeline(e, v);
+            const s = await d.sound().catch(() => ({ audio: null, lost: ['the audio track'] }));
+            if (s.lost.length) console.error('autosave restore dropped audio clips', d.name, s.lost);
+            if (s.audio) audios.set(e, s.audio);
             adopt(e, d.name, d.key);
             saved = d.dirty ? {} : history.top;
           } catch (err) {
@@ -3856,21 +3967,41 @@ const api = {
     const e = need(), v = vtls.get(e), a = anims.get(e);
     if (!v && !a) return info()!;
     if (playSnap?.e !== e) { playStop(); playSnap = { e, snap: e.snapshot() }; } else e.restore(playSnap.snap);
+    shownExtra.clear();
     if (v) showVideoAt(e, v, t, frames);
     else applyOps(e, frameOps(a!, frameAt(a!.frames.map(f => f.delay), t), looksOf(e)));
     version++;
     return info()!;
   },
-  // The source time of each video layer whose clip covers `t`: decode these frames for timelineShowAt's `frames`.
-  timelineVideoTimes(t: number): { id: number; time: number }[] {
+  // Render Video: shows `t` and reads it in the same call, so no other call lands between. Opaque RGBA (over black)
+  // at the document size, or resampled to `size`; `data` is transferred.
+  timelineRenderFrame(t: number, frames?: Record<number, Uint8Array>, size?: [number, number]) {
+    api.timelineShowAt(t, frames);
+    let img = renderRgba(need(), {})!;
+    if (size && (size[0] !== img.w || size[1] !== img.h)) img = resampleRgba(img, size[0], size[1], 'auto');
+    img = matteRgba(img, [0, 0, 0], false);
+    return { data: img.data.buffer, width: img.w, height: img.h };
+  },
+  // The source time of each video layer whose clip covers `t` (and a cross fade's outgoing time): decode these for `frames`.
+  timelineVideoTimes(t: number): { id: number; time: number; outgoing?: true }[] {
     const e = need(), v = vtls.get(e);
     if (!v) return [];
-    const top = new Map<number, number>();
-    for (const n of JSON.parse(e.layers_json()) as LayerNode[]) for (const m of flatNodes([n])) top.set(m.id, n.id);
-    return liveVideos(e).flatMap(([id]) => {
-      const tr = v.tracks.find(x => x.id === top.get(id));
-      return tr && vtl.inClip(tr, t) ? [{ id, time: t - vtl.origin(tr) }] : [];
-    });
+    const top = trackOwners(e);
+    return vtl.videoTimesAt(v, id => top.get(id), liveVideos(e).map(([id]) => id), t);
+  },
+  // The stored copy of tab `key`'s audio track (null: none), kept for autosave and PSD; no history step.
+  setTimelineAudio(key: string, audio: StoredAudio | null) {
+    const i = docs.findIndex(d => d.key === key);
+    if (i < 0) throw new Error('That document is not open.');
+    const a = audio === null ? null : parseStoredAudio(audio);
+    if (audio !== null && !a) throw new Error('The audio track is malformed.');
+    if (a) audios.set(outerEng(i), a); else audios.delete(outerEng(i));
+    scheduleSave(1000);
+  },
+  // The stored audio track of tab `key` (opened from a PSD or restored), or null.
+  timelineAudio(key: string): StoredAudio | null {
+    const i = docs.findIndex(d => d.key === key);
+    return i < 0 ? null : audios.get(outerEng(i)) ?? null;
   },
   createVideoTimeline() {
     const e = need();
@@ -3891,12 +4022,17 @@ const api = {
   setWorkArea(start: number, end: number) {
     return timelineStep('Set Work Area', v => vtl.setWorkArea(v, start, end));
   },
-  moveClip(id: number, start: number) {
-    return timelineStep('Move Clip', v => vtl.moveClip(v, id, start));
+  // `clip`: the index of the clip on the track (0 the first).
+  moveClip(id: number, start: number, clip = 0) {
+    return timelineStep('Move Clip', v => vtl.moveClip(v, id, start, clip));
   },
   // Drags the clip's `in` (left) or `out` (right) edge to timeline time `t`.
-  trimClip(id: number, edge: 'in' | 'out', t: number) {
-    return timelineStep('Trim Clip', v => (edge === 'in' ? vtl.trimIn(v, id, t) : vtl.trimOut(v, id, t)));
+  trimClip(id: number, edge: 'in' | 'out', t: number, clip = 0) {
+    return timelineStep('Trim Clip', v => (edge === 'in' ? vtl.trimIn(v, id, t, clip) : vtl.trimOut(v, id, t, clip)));
+  },
+  // Split at Playhead (or at `t`): the clip under it becomes two.
+  splitClip(id: number, t?: number) {
+    return timelineStep('Split Clip', v => vtl.splitClip(v, id, t ?? v.time));
   },
   setKeyframing(id: number, prop: vtl.KeyProp, on: boolean) {
     return timelineStep(on ? 'Enable Keyframes' : 'Disable Keyframes', (v, e) => vtl.setKeyframing(v, id, prop, on ? keyValue(e, v, id, prop) : null));
@@ -3913,8 +4049,8 @@ const api = {
   setKeyframeInterpolation(id: number, prop: vtl.KeyProp, index: number, interp: vtl.Interp) {
     return timelineStep('Keyframe Interpolation', v => vtl.setInterpolation(v, id, prop, index, interp));
   },
-  setTransition(id: number, edge: 'in' | 'out', x: vtl.Transition | null) {
-    return timelineStep(x ? 'Add Transition' : 'Delete Transition', v => vtl.setTransition(v, id, edge, x));
+  setTransition(id: number, edge: 'in' | 'out', x: vtl.Transition | null, clip = 0) {
+    return timelineStep(x ? 'Add Transition' : 'Delete Transition', v => vtl.setTransition(v, id, edge, x, clip));
   },
 
   layerThumbs(ids: number[], size: number) {
@@ -4195,14 +4331,14 @@ const api = {
 
   // OK: the mesh becomes a document blob and one "Liquify" step (a smart filter on a smart object); `face` is the
   // Face-Aware Liquify state the filter keeps for re-editing (null for none).
-  liquifyCommit(id: number, filterId: number | null, face: FaceState | null = null) {
+  liquifyCommit(id: number, filterId: number | null, face: FaceState | null = null, bg: [number, number, number] = [255, 255, 255]) {
     const e = need(), l = liquify;
     if (!l) throw new Error('No Liquify session is open.');
     liquify = null;
     try {
       if (filterId === null && l.identity()) return info()!;
       const filter = { kind: 'liquify', params: { mesh: Number(e.blob_add(l.bytes())), reach: Math.min(65535, e.width(), e.height(), Math.ceil(l.max_shift())), ...(face ? { face } : {}) } };
-      return filterId === null ? api.applyFilter(id, 'pixels', filter, 'Liquify') : api.setSmartFilter(id, filterId, { filter }, 'Liquify');
+      return filterId === null ? api.applyFilter(id, 'pixels', filter, 'Liquify', false, [], 1, bg) : api.setSmartFilter(id, filterId, { filter }, 'Liquify');
     } finally {
       l.free();
     }
@@ -4622,6 +4758,7 @@ const api = {
         const id = c.merge_nodes(Uint32Array.from(visible), false, false);
         for (const n of tree) if (!visible.includes(n.id)) c.delete_node(n.id);
         c.set_props(id, JSON.stringify({ name: 'Background', visible: true, opacity: 1, fill: 1, blend: 'normal', clipping: false }));
+        if (!c.background_id()) c.background_from_layer(id, 255, 255, 255);
       }
     }
     return adopt(c, name.trim() || `${tabName(active)} copy`);
@@ -4809,7 +4946,7 @@ const api = {
 
   // Plays recorded steps on the active document; `active` stands in for layers named in the action that
   // the document lacks. `resume` continues the layer references of the previous call (after a stop step).
-  async playAction(steps: ActionStep[], active: number | null, resume = false) {
+  async playAction(steps: ActionStep[], active: number | null, resume = false, bg?: [number, number, number]) {
     const e = need();
     const state = resume && playState ? playState : { created: [], last: layersOf(e) };
     playState = state;
@@ -4822,7 +4959,7 @@ const api = {
           // Loaded action files are untrusted: only edit calls run.
           const fn = (api as unknown as Record<string, unknown>)[c.op];
           if (NO_RECORD.has(c.op) || !Object.hasOwn(api, c.op) || typeof fn !== 'function') throw new Error(`"${c.op}" cannot run in an action.`);
-          const call = restoreTips(decodeCall(c, state.last, state.created, active), tipFor);
+          const call = withBackground(restoreTips(decodeCall(c, state.last, state.created, active), tipFor), bg);
           settle(call.op);
           await (fn as (...a: unknown[]) => unknown)(...call.args);
           if (!hot(call.op)) { const now = layersOf(need()); state.created.push(...newIds(state.last, now)); state.last = now; }
@@ -4971,13 +5108,15 @@ function liquifyView(overlays: boolean) {
   };
 }
 
-async function handle(id: number, op: keyof Api, args: unknown[]) {
+async function handle(id: number, op: keyof Api, args: unknown[], after?: (r: unknown) => unknown) {
   try {
-    const result = await (api[op] as (...a: unknown[]) => unknown)(...args);
+    let result = await (api[op] as (...a: unknown[]) => unknown)(...args);
+    if (after) result = after(result);
     type Img = { data?: unknown; over?: { data?: unknown } | null };
     const r = result as (Img & { above?: Img | null; moved?: Img | null }) | null;
     postMessage({ id, result, docId }, { transfer: [r?.data, r?.over?.data, r?.above?.data, r?.above?.over?.data, r?.moved?.data].filter(d => d instanceof ArrayBuffer) });
   } catch (err) {
+    try { after?.(null); } catch { /* the error below is the one to report */ }
     postMessage({ id, error: err instanceof Error ? err.message : String(err), docId });
   }
 }
@@ -4999,7 +5138,7 @@ const TYPE_OPS = new Set<keyof Api>(['layersBounds', 'typeBegin', 'typeUpdate', 
 const TRANSFORM_OPS = new Set<keyof Api>(['layersBounds', 'transformRefine', 'transformUnrefine', 'transformCommit', 'transformCancel', 'transformWarp', 'sample', 'snapTargets', 'movingBounds', 'selectionAt', 'patternPixels']);
 
 // Play shows a frame on top of a snapshot; any op but these reads stops it first, so no edit lands on a played frame.
-const PLAY_OPS = new Set<keyof Api>(['playFrame', 'playStop', 'timelineShowAt', 'timelineInfo', 'timelineVideoTimes', 'exportAsset', 'frameThumbs', 'layerThumbs', 'navigatorThumb', 'histogram', 'sample', 'layersBounds']);
+const PLAY_OPS = new Set<keyof Api>(['playFrame', 'playStop', 'timelineShowAt', 'timelineRenderFrame', 'timelineInfo', 'timelineAudio', 'timelineVideoTimes', 'exportAsset', 'frameThumbs', 'layerThumbs', 'navigatorThumb', 'histogram', 'sample', 'layersBounds']);
 
 // Before `op`: commits or cancels the sessions it may not run inside.
 function settle(op: string) {
@@ -5028,6 +5167,7 @@ onmessage = (ev: MessageEvent<{ id: number; op: keyof Api; args: unknown[]; doc?
   queue = queue.then(() => {
     if (FONT_OPS.has(op)) return handle(id, op, args);
     if (doc !== undefined && doc !== docId) { postMessage({ id, error: 'The document changed before this command ran, so it was not applied.', docId }); return; }
-    return recorded(op, args, () => handle(id, op, args));
+    const was = playSnap !== null, v0 = version;
+    return recorded(op, args, () => handle(id, op, args, r => reshow(op, r, was, v0)));
   }).catch(err => postMessage({ id, error: err instanceof Error ? err.message : String(err), docId }));
 };

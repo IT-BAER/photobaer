@@ -20,7 +20,8 @@ import { LAYERS_PANEL_MENU } from './app/contextMenus.ts';
 import { MENU_TINT } from './shell/KeyboardDialog.tsx';
 import { filterByName, filterIds, filterLayers, KIND_FILTERS, type KindFilter } from './app/layerFilter.ts';
 import { linkCall, linkChanges } from './app/layerLinks.ts';
-import { endLayerDrag, foreignDrag, LAYER_DRAG_TYPE, startLayerDrag } from './app/layerDrag.ts';
+import { layerLabel } from './app/layerName.ts';
+import { endLayerDrag, foreignDrag, LAYER_DRAG_TYPE, reorderable, startLayerDrag } from './app/layerDrag.ts';
 
 export type Active = { id: number; target: 'pixels' | 'mask' };
 type SelectAfter = (d: DocInfo) => Active;
@@ -307,11 +308,11 @@ export function LayersPanel(props: Props) {
         aria-selected={isActive}
         aria-level={depth + 1}
         aria-expanded={isGroup ? open : undefined}
-        aria-label={n.name}
+        aria-label={layerLabel(n)}
       >
         <div
           className={`layer-row${isGroup ? ' group' : ''}${isActive || picked ? ' active' : ''}${dragId === n.id ? ' dragging' : ''}${hint === 'into' ? ' drop-into' : ''}${n.visible ? '' : ' hidden'}`}
-          draggable={!n.background}
+          draggable
           onClick={e => rowClick(e, n.id)}
           onDoubleClick={n.background ? e => { e.stopPropagation(); select(n.id, 'pixels'); props.layerFromBackground(); } : undefined}
           onContextMenu={e => openContext(e, n)}
@@ -320,7 +321,7 @@ export function LayersPanel(props: Props) {
             const ids = props.selected.includes(n.id) ? props.selected : [n.id];
             e.dataTransfer.setData(LAYER_DRAG_TYPE, JSON.stringify({ doc: doc.key, ids }));
             startLayerDrag({ doc: doc.key, ids });
-            setDragId(n.id);
+            setDragId(reorderable(n) ? n.id : null);
           }}
           onDragEnd={() => { setDragId(null); setDropHint(null); endLayerDrag(); }}
           onDragOver={e => {
@@ -437,7 +438,7 @@ export function LayersPanel(props: Props) {
             <span
               className="name" style={n.background ? { fontStyle: 'italic' } : undefined}
               onDoubleClick={n.background ? undefined : e => { e.stopPropagation(); setRenaming(n.id); }}
-            >{n.name}</span>
+            >{layerLabel(n)}</span>
           )}
           {fx.badge}
           {!!n.link && <Link2 className="link-badge" size={13} strokeWidth={1.75} aria-label={t({ message: 'Linked', context: 'layer link' })} />}

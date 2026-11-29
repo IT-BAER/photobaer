@@ -28,7 +28,9 @@ export interface ColorSettings {
 
 // The engine's built-in profiles by space.
 export const RGB_SPACES = ['sRGB IEC61966-2.1', 'Adobe RGB (1998)', 'Apple RGB', 'ColorMatch RGB', 'Display P3', 'ProPhoto RGB', 'Rec. 2020'];
-export const CMYK_SPACES = ['Coated Offset CMYK (analytic)', 'Uncoated Offset CMYK (analytic)'];
+const SWOP3 = 'U.S. SWOP Coated Grade 3 (CGATS TR 003)';
+const SWOP5 = 'U.S. SWOP Coated Grade 5 (CGATS TR 005)';
+export const CMYK_SPACES = ['Coated Offset CMYK (analytic)', 'Uncoated Offset CMYK (analytic)', SWOP3, SWOP5];
 export const GRAY_SPACES = ['Gray Gamma 2.2', 'Gray Gamma 1.8', 'Dot Gain 15%', 'Dot Gain 20%', 'Dot Gain 25%', 'Dot Gain 30%'];
 // Display text takes `space` (RGB or Gray) in the Convert policy.
 export const POLICIES: [Policy, MessageDescriptor][] = [
@@ -44,8 +46,11 @@ const base: ColorSettings = {
   desaturateOn: false, desaturateBy: 20, blendGammaOn: false, blendGamma: 1,
 };
 
-// `name` is compared and stays English; `label` is the shown name.
-export const COLOR_PRESETS: { name: string; label: MessageDescriptor; description: MessageDescriptor; settings: ColorSettings }[] = [
+const prepress: ColorSettings = { ...base, rgb: 'Adobe RGB (1998)', cmyk: SWOP5, askWhenOpening: true, askWhenMissing: true, askWhenPasting: true };
+
+// `name` is compared and stays English; `label` is the shown name. `legacy` presets are the older
+// Photoshop settings listed under More Options.
+export const COLOR_PRESETS: { name: string; label: MessageDescriptor; description: MessageDescriptor; settings: ColorSettings; legacy?: true }[] = [
   {
     name: 'North America General Purpose 2',
     label: msg`North America General Purpose 2`,
@@ -69,6 +74,55 @@ export const COLOR_PRESETS: { name: string; label: MessageDescriptor; descriptio
     label: msg`Monitor Color`,
     description: msg`Color management off: document numbers go to the display unchanged. For screen work without an ICC workflow.`,
     settings: { ...base, gray: 'Gray Gamma 2.2', rgbPolicy: 'off', grayPolicy: 'off' },
+  },
+  {
+    name: 'Emulate Photoshop 4',
+    label: msg`Emulate Photoshop 4`,
+    description: msg`Photoshop 4 behavior: color management off and Gray Gamma 1.8. sRGB stands in for Photoshop 4's monitor RGB, and U.S. SWOP Coated Grade 5 for its built-in SWOP CMYK.`,
+    settings: { ...base, cmyk: SWOP5, gray: 'Gray Gamma 1.8', rgbPolicy: 'off', grayPolicy: 'off' },
+    legacy: true,
+  },
+  {
+    name: 'Photoshop 5 Default Spaces',
+    label: msg`Photoshop 5 Default Spaces`,
+    description: msg`The working spaces of Photoshop 5: sRGB and Gray Gamma 2.2; mismatches are asked about when opening. U.S. SWOP Coated Grade 5 stands in for Photoshop 5's default CMYK.`,
+    settings: { ...base, cmyk: SWOP5, gray: 'Gray Gamma 2.2', askWhenOpening: true },
+    legacy: true,
+  },
+  {
+    name: 'U.S. Prepress Defaults',
+    label: msg`U.S. Prepress Defaults`,
+    description: msg`Prepress in the United States: Adobe RGB, U.S. SWOP Coated Grade 5 and Dot Gain 20%. Embedded profiles are kept, and mismatches and missing profiles are asked about.`,
+    settings: prepress,
+    legacy: true,
+  },
+  {
+    name: 'Web Graphics Defaults',
+    label: msg`Web Graphics Defaults`,
+    description: msg`Content for the web: sRGB and Gray Gamma 2.2, embedded profiles are kept. CMYK is U.S. SWOP Coated Grade 5.`,
+    settings: { ...base, cmyk: SWOP5, gray: 'Gray Gamma 2.2' },
+    legacy: true,
+  },
+  {
+    name: 'Europe Prepress Defaults',
+    label: msg`Europe Prepress Defaults`,
+    description: msg`Prepress in Europe: Adobe RGB and Dot Gain 15%, mismatches and missing profiles are asked about. Euroscale Coated is not available; U.S. SWOP Coated Grade 3 is the closest CMYK profile here.`,
+    settings: { ...prepress, cmyk: SWOP3, gray: 'Dot Gain 15%' },
+    legacy: true,
+  },
+  {
+    name: 'Japan Prepress Defaults',
+    label: msg`Japan Prepress Defaults`,
+    description: msg`Prepress in Japan: Adobe RGB, Dot Gain 15% and the Perceptual intent, mismatches and missing profiles are asked about. Japan Standard CMYK is not available; U.S. SWOP Coated Grade 3 is the closest CMYK profile here.`,
+    settings: { ...prepress, cmyk: SWOP3, gray: 'Dot Gain 15%', intent: 'perceptual' },
+    legacy: true,
+  },
+  {
+    name: 'Color Management Off',
+    label: msg`Color Management Off`,
+    description: msg`Color management off: document numbers are kept and go to the display unchanged. sRGB stands in for monitor RGB; CMYK is U.S. SWOP Coated Grade 5.`,
+    settings: { ...base, cmyk: SWOP5, gray: 'Gray Gamma 2.2', rgbPolicy: 'off', grayPolicy: 'off' },
+    legacy: true,
   },
 ];
 

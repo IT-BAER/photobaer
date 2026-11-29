@@ -1,5 +1,5 @@
-//! Canon CR3: the ISO BMFF container and the CRX codec (lossless full RAW and single-tile C-RAW),
-//! decoded to a Bayer mosaic that raw.rs develops.
+//! Canon CR3: the ISO BMFF container and the CRX codec (lossless RAW and tiled C-RAW wavelet images),
+//! decoded to a Bayer mosaic that raw.rs develops, with the as-shot white balance when the file names it.
 
 const TRUNC: &str = "the CR3 file is truncated";
 const BAD: &str = "the CR3 raw data is invalid";
@@ -12,6 +12,12 @@ pub(crate) struct Mosaic {
     pub raw: Vec<u16>,
     pub cfa: [u8; 4],
     pub orientation: u32,
+    /// As-shot R, G, B gains (the smallest is 1) from the Canon ColorData.
+    pub wb: Option<[f32; 3]>,
+    /// A single-plane image: `raw` holds gray levels scaled to 16 bits, `cfa` is unused.
+    pub mono: bool,
+    /// The CMT1 (IFD0) Model, for the color matrix; empty when the file has none.
+    pub model: String,
 }
 
 pub(crate) fn is_cr3(b: &[u8]) -> bool {
@@ -76,6 +82,7 @@ struct Cmp1 {
     bits: u32,
     planes: usize,
     cfa: usize,
+    enc: u32,
     levels: usize,
     mdat_hdr: usize,
     median_bits: u32,
@@ -86,8 +93,8 @@ fn cmp1(c: &[u8]) -> Result<Cmp1, String> {
         return Err(TRUNC.into());
     }
     let u = |o: usize, n: usize| be(c, o, n).map(|v| v as usize);
-    let (bits, planes, enc, levels) = (u32::from(c[24]), usize::from(c[25] >> 4), c[26] >> 4, usize::from(c[26] & 15));
-    let mut h = Cmp1 { version: u(4, 2)? as u32, w: u(8, 4)?, h: u(12, 4)?, tw: u(16, 4)?, th: u(20, 4)?, bits, planes, cfa: usize::from(c[25] & 15), levels, mdat_hdr: u(28, 4)?, median_bits: bits };
+    let (bits, planes, enc, levels) = (u32::from(c[24]), usize::from(c[25] >> 4), u32::from(c[26] >> 4), usize::from(c[26] & 15));
+    let mut h = Cmp1 { version: u(4, 2)? as u32, w: u(8, 4)?, h: u(12, 4)?, tw: u(16, 4)?, th: u(20, 4)?, bits, planes, cfa: usize::from(c[25] & 15), enc, levels, mdat_hdr: u(28, 4)?, median_bits: bits };
     // Extended header: a separate median bit depth for the planes.
     if c[32] >> 7 == 1 && planes == 4 && c.get(56).is_some_and(|v| (v >> 6) & 1 == 1) {
         if let Some(m) = c.get(84).map(|v| u32::from(*v)).filter(|m| (1..=16).contains(m)) {
@@ -97,14 +104,16 @@ fn cmp1(c: &[u8]) -> Result<Cmp1, String> {
     if !(h.version == 0x100 || h.version == 0x200) || h.mdat_hdr == 0 {
         return Err("unsupported CR3 raw header".into());
     }
-    if enc != 0 {
+    if !matches!(enc, 0 | 1 | 3) {
         return Err(format!("CR3 raw encoding {enc} is not supported"));
     }
-    if planes != 4 {
-        return Err("only Bayer CR3 raw images are supported".into());
-    }
-    let odd = [h.w, h.h, h.tw, h.th].iter().any(|v| v & 1 == 1 || *v == 0);
-    if odd || h.cfa > 3 || !(9..=14).contains(&h.bits) || h.tw > h.w || h.th > h.h || h.levels > 3 {
+    // Bayer images keep 9 to 14 bits (15 for the signed encoding 1); a single plane is 8-bit.
+    let fits = match planes {
+        4 => [h.w, h.h, h.tw, h.th].iter().all(|v| v & 1 == 0) && h.cfa <= 3 && (9..=if enc == 1 { 15 } else { 14 }).contains(&h.bits),
+        1 => h.cfa == 0 && enc == 0 && h.bits == 8,
+        _ => false,
+    };
+    if !fits || [h.w, h.h, h.tw, h.th].contains(&0) || h.tw > h.w || h.th > h.h || h.levels > 3 {
         return Err("unsupported CR3 raw header".into());
     }
     Ok(h)
@@ -116,6 +125,29 @@ struct Track {
     size: usize,
 }
 
+// The first sample of a track: offset and size.
+fn first_sample(b: &[u8], stbl: Range) -> Result<(usize, usize), String> {
+    let stsz = find(b, stbl, b"stsz")?.ok_or(TRUNC)?;
+    let n = be(b, stsz.0 + 4, 4)?;
+    let n = if n != 0 { n } else { be(b, stsz.0 + 12, 4)? };
+    let off = match find(b, stbl, b"co64")? {
+        Some(r) => be(b, r.0 + 8, 8)?,
+        None => be(b, find(b, stbl, b"stco")?.ok_or(TRUNC)?.0 + 8, 4)?,
+    };
+    Ok((usize::try_from(off).map_err(|_| TRUNC)?, usize::try_from(n).map_err(|_| TRUNC)?))
+}
+
+// The sample of the Canon timed metadata (CTMD) track.
+fn ctmd(b: &[u8], trak: Range) -> Result<Option<&[u8]>, String> {
+    let Some(stbl) = path(b, trak, &[b"mdia", b"minf", b"stbl"])? else { return Ok(None) };
+    let Some(stsd) = find(b, stbl, b"stsd")? else { return Ok(None) };
+    if find(b, (stsd.0 + 8, stsd.1), b"CTMD")?.is_none() {
+        return Ok(None);
+    }
+    let (off, n) = first_sample(b, stbl)?;
+    Ok(b.get(off..off.checked_add(n).ok_or(TRUNC)?))
+}
+
 fn track(b: &[u8], trak: Range) -> Result<Option<Track>, String> {
     let Some(stbl) = path(b, trak, &[b"mdia", b"minf", b"stbl"])? else { return Ok(None) };
     let Some(stsd) = find(b, stbl, b"stsd")? else { return Ok(None) };
@@ -125,37 +157,45 @@ fn track(b: &[u8], trak: Range) -> Result<Option<Track>, String> {
     let Some(p) = (4..c.len().saturating_sub(3)).find(|p| &c[*p..p + 4] == b"CMP1" && be(c, p - 4, 4).is_ok_and(|s| s >= 8 && s as usize <= c.len() - (p - 4))) else { return Ok(None) };
     let size = be(c, p - 4, 4)? as usize;
     let hdr = cmp1(&c[p + 4..p - 4 + size])?;
-    let stsz = find(b, stbl, b"stsz")?.ok_or(TRUNC)?;
-    let n = be(b, stsz.0 + 4, 4)?;
-    let n = if n != 0 { n } else { be(b, stsz.0 + 12, 4)? };
-    let off = match find(b, stbl, b"co64")? {
-        Some(r) => be(b, r.0 + 8, 8)?,
-        None => be(b, find(b, stbl, b"stco")?.ok_or(TRUNC)?.0 + 8, 4)?,
-    };
-    Ok(Some(Track { hdr, off: usize::try_from(off).map_err(|_| TRUNC)?, size: usize::try_from(n).map_err(|_| TRUNC)? }))
+    let (off, size) = first_sample(b, stbl)?;
+    Ok(Some(Track { hdr, off, size }))
 }
 
-// SHORT values of `tag` in IFD0 of the TIFF block `t`.
-fn tiff_shorts(t: &[u8], tag: u16) -> Option<Vec<u16>> {
+fn rd(t: &[u8], le: bool, o: usize, n: usize) -> Option<usize> {
+    let s = t.get(o..o.checked_add(n)?)?;
+    Some(if le { s.iter().rev().fold(0, |a, v| (a << 8) | usize::from(*v)) } else { s.iter().fold(0, |a, v| (a << 8) | usize::from(*v)) })
+}
+
+// The IFD0 entry `tag` of TIFF type `ty` (2 ASCII, 3 SHORT) in the TIFF block `t`: byte order, count, value offset.
+fn tiff_entry(t: &[u8], tag: u16, ty: usize) -> Option<(bool, usize, usize)> {
     let le = match t.get(0..2)? {
         b"II" => true,
         b"MM" => false,
         _ => return None,
     };
-    let rd = |o: usize, n: usize| -> Option<usize> {
-        let s = t.get(o..o.checked_add(n)?)?;
-        Some(if le { s.iter().rev().fold(0, |a, v| (a << 8) | usize::from(*v)) } else { s.iter().fold(0, |a, v| (a << 8) | usize::from(*v)) })
-    };
-    let ifd = rd(4, 4)?;
-    for i in 0..rd(ifd, 2)? {
+    let ifd = rd(t, le, 4, 4)?;
+    for i in 0..rd(t, le, ifd, 2)? {
         let e = ifd + 2 + i * 12;
-        if rd(e, 2)? == usize::from(tag) && rd(e + 2, 2)? == 3 {
-            let n = rd(e + 4, 4)?.min(64);
-            let o = if n <= 2 { e + 8 } else { rd(e + 8, 4)? };
-            return (0..n).map(|k| rd(o + 2 * k, 2).map(|v| v as u16)).collect();
+        if rd(t, le, e, 2)? == usize::from(tag) && rd(t, le, e + 2, 2)? == ty {
+            let n = rd(t, le, e + 4, 4)?;
+            let bytes = n.checked_mul(if ty == 3 { 2 } else { 1 })?;
+            return Some((le, n, if bytes <= 4 { e + 8 } else { rd(t, le, e + 8, 4)? }));
         }
     }
     None
+}
+
+// At most `max` SHORT values of `tag` in IFD0 of the TIFF block `t`.
+fn tiff_shorts(t: &[u8], tag: u16, max: usize) -> Option<Vec<u16>> {
+    let (le, n, o) = tiff_entry(t, tag, 3)?;
+    (0..n.min(max)).map(|k| rd(t, le, o + 2 * k, 2).map(|v| v as u16)).collect()
+}
+
+// The ASCII value of `tag` in IFD0 of the TIFF block `t`, up to the first NUL.
+fn tiff_ascii(t: &[u8], tag: u16) -> Option<String> {
+    let (_, n, o) = tiff_entry(t, tag, 2)?;
+    let s = t.get(o..o.checked_add(n)?)?;
+    Some(String::from_utf8_lossy(s.split(|c| *c == 0).next()?).trim().to_string())
 }
 
 /// Decodes the largest CRX raw track of a CR3 file.
@@ -164,7 +204,7 @@ pub(crate) fn decode(b: &[u8]) -> Result<Mosaic, String> {
         return Err("not a CR3 file".into());
     }
     let moov = find(b, (0, b.len()), b"moov")?.ok_or("the CR3 file has no movie box")?;
-    let (mut cmt1, mut cmt3) = (None, None);
+    let (mut cmt1, mut cmt3, mut meta) = (None, None, None);
     let mut best: Option<Track> = None;
     for (t, r) in boxes(b, moov)? {
         if &t == b"uuid" && b.get(r.0..r.0 + 16) == Some(&CANON_UUID[..]) {
@@ -172,28 +212,87 @@ pub(crate) fn decode(b: &[u8]) -> Result<Mosaic, String> {
             cmt3 = find(b, (r.0 + 16, r.1), b"CMT3")?.map(|r| &b[r.0..r.1]);
         } else if &t == b"trak" {
             if let Some(k) = track(b, r)? {
-                let area = |t: &Track| t.hdr.w as u64 * t.hdr.h as u64;
-                if best.as_ref().is_none_or(|x| area(&k) > area(x)) {
+                // Bayer tracks first, then the largest.
+                let rank = |t: &Track| (t.hdr.planes == 4, t.hdr.w as u64 * t.hdr.h as u64);
+                if best.as_ref().is_none_or(|x| rank(&k) > rank(x)) {
                     best = Some(k);
                 }
+            } else if meta.is_none() {
+                meta = ctmd(b, r)?;
             }
         }
     }
     let t = best.ok_or("the CR3 file has no supported raw track")?;
     let sample = b.get(t.off..t.off.checked_add(t.size).ok_or(TRUNC)?).ok_or(TRUNC)?;
     let full = crx(&t.hdr, sample)?;
+    let orientation = cmt1.and_then(|c| tiff_shorts(c, 274, 1)).and_then(|v| v.first().copied()).map_or(1, u32::from);
+    let model = cmt1.and_then(|c| tiff_ascii(c, 272)).unwrap_or_default();
+    if t.hdr.planes == 1 {
+        let raw = full.iter().map(|v| v.saturating_mul(257)).collect();
+        return Ok(Mosaic { w: t.hdr.w, h: t.hdr.h, raw, cfa: [1; 4], orientation, wb: None, mono: true, model });
+    }
+    let colors = cmt3.and_then(|c| tiff_shorts(c, 0x4001, 8192)).or_else(|| meta.and_then(ctmd_color_data));
+    let wb = colors.as_deref().and_then(as_shot_wb);
     let (fw, fh) = (t.hdr.w, t.hdr.h);
     let cfa0 = [0, 1, 2, 3].map(|p| [0u8, 1, 1, 2][p ^ t.hdr.cfa]);
     // MakerNote SensorInfo: sensor size at 1 and 2, inclusive left, top, right, bottom borders at 5..=8.
-    let crop = cmt3.and_then(|c| tiff_shorts(c, 0xE0)).filter(|s| s.len() >= 9).map(|s| s.iter().map(|v| usize::from(*v)).collect::<Vec<_>>());
+    let crop = cmt3.and_then(|c| tiff_shorts(c, 0xE0, 64)).filter(|s| s.len() >= 9).map(|s| s.iter().map(|v| usize::from(*v)).collect::<Vec<_>>());
     let [x0, y0, w, h] = match crop {
         Some(s) if s[1] == fw && s[2] == fh && s[5] < s[7] && s[6] < s[8] && s[7] < fw && s[8] < fh => [s[5], s[6], s[7] - s[5] + 1, s[8] - s[6] + 1],
         _ => [0, 0, fw, fh],
     };
     let raw = if [x0, y0, w, h] == [0, 0, fw, fh] { full } else { (0..h).flat_map(|r| full[(y0 + r) * fw + x0..][..w].to_vec()).collect() };
     let cfa = [0, 1, 2, 3].map(|i| cfa0[(((y0 + i / 2) & 1) << 1) | ((x0 + i % 2) & 1)]);
-    let orientation = cmt1.and_then(|c| tiff_shorts(c, 274)).and_then(|v| v.first().copied()).map_or(1, u32::from);
-    Ok(Mosaic { w, h, raw, cfa, orientation })
+    Ok(Mosaic { w, h, raw, cfa, orientation, wb, mono: false, model })
+}
+
+/// The ColorData (MakerNote tag 0x4001) in a CTMD sample: records of a little-endian size and type; types 7
+/// to 9 hold blocks of a size, a tag and a TIFF, and the MakerNote block (tag 0x927C) carries the ColorData.
+fn ctmd_color_data(s: &[u8]) -> Option<Vec<u16>> {
+    let le = |o: usize, n: usize| s.get(o..o.checked_add(n)?).map(|v| v.iter().rev().fold(0usize, |a, x| (a << 8) | usize::from(*x)));
+    let mut p = 0usize;
+    while let (Some(size), Some(typ)) = (le(p, 4), le(p + 4, 2)) {
+        let end = p.checked_add(size).filter(|e| size >= 12 && *e <= s.len())?;
+        if (7..=9).contains(&typ) {
+            let mut q = p + 12;
+            while q + 8 <= end {
+                let (n, tag) = (le(q, 4)?, le(q + 4, 4)?);
+                let e = q.checked_add(n).filter(|e| n >= 8 && *e <= end)?;
+                if tag == 0x927C {
+                    if let Some(v) = tiff_shorts(&s[q + 8..e], 0x4001, 8192) {
+                        return Some(v);
+                    }
+                }
+                q = e;
+            }
+        }
+        p = end;
+    }
+    None
+}
+
+/// As-shot white balance from Canon ColorData (CR2 and CR3): WB_RGGBLevelsAsShot sits at an offset that depends
+/// on the ColorData version, told apart by the array length. Unknown versions and implausible levels give `None`.
+pub(crate) fn as_shot_wb(cd: &[u16]) -> Option<[f32; 3]> {
+    let at = match cd.len() {
+        582 => 0x19,
+        653 => 0x22,
+        5120 | 1816 | 1820 | 1824 => 0x47,
+        2024 | 3656 => 0x55,
+        3778 | 3973 => 0x69,
+        // dcraw: the other versions of more than 500 values.
+        n if n > 500 => 0x3F,
+        _ => return None,
+    };
+    let l: Vec<f32> = cd.get(at..at + 4)?.iter().map(|v| f32::from(*v)).collect();
+    let g = (l[1] + l[2]) / 2.0;
+    // Levels are positive signed 16-bit values with both greens alike.
+    if l.iter().any(|v| *v <= 0.0 || *v >= 32768.0) || (l[1] - l[2]).abs() > 0.05 * g {
+        return None;
+    }
+    let wb = [l[0] / g, 1.0, l[3] / g];
+    let lo = wb.iter().copied().fold(f32::MAX, f32::min);
+    Some(wb.map(|v| v / lo))
 }
 
 // ---- CRX bitstream ----
@@ -282,11 +381,21 @@ struct Lines<'a> {
     prev: Vec<i32>,
     cur: Vec<i32>,
     kb: Vec<i32>,
+    // Rounded (near-lossless) median coding: the tolerance mask and its bit length; 0 codes exactly.
+    round: i32,
+    rbits: u32,
 }
 
 impl<'a> Lines<'a> {
     fn new(data: &'a [u8], w: usize, h: usize, partial: bool) -> Self {
-        Lines { br: BitReader::new(data), w, h, partial, empty: data.is_empty(), line: 0, k: 0, s: 0, prev: vec![0; w + 2], cur: vec![0; w + 2], kb: vec![0; w] }
+        Lines { br: BitReader::new(data), w, h, partial, empty: data.is_empty(), line: 0, k: 0, s: 0, prev: vec![0; w + 2], cur: vec![0; w + 2], kb: vec![0; w], round: 0, rbits: 0 }
+    }
+
+    /// Median-predicted lines coded with the rounding `mask` (1 to 3).
+    fn rounded(mut self, mask: u32) -> Self {
+        self.round = mask as i32;
+        self.rbits = 32 - mask.leading_zeros();
+        self
     }
 
     // A run of equal symbols at most `len` long.
@@ -321,6 +430,8 @@ impl<'a> Lines<'a> {
         }
         if self.w == 0 || self.empty {
             self.cur.fill(0);
+        } else if self.partial && self.round > 0 {
+            self.line_rounded()?;
         } else if self.partial {
             self.line_partial()?;
         } else if self.line == 0 {
@@ -397,6 +508,97 @@ impl<'a> Lines<'a> {
             }
             if x + 1 == w {
                 self.symbol(x, true, false)?;
+            }
+        }
+        self.cur[w + 1] = self.cur[w].wrapping_add(1);
+        Ok(())
+    }
+
+    // A rounded residual: `code` steps of twice the mask, negative steps one lower.
+    fn rounded_residual(&mut self) -> Result<(u32, i32), String> {
+        let code = self.br.golomb(self.k)?;
+        let s = signed(code);
+        Ok((code, self.round.wrapping_mul(2).wrapping_mul(s).wrapping_add(s >> 31)))
+    }
+
+    // A rounded symbol after the median (or, without `median`, the left) prediction; `ahead` also
+    // adapts K to the rounded step to the value above and to the right.
+    fn symbol_rounded(&mut self, x: usize, median: bool, ahead: bool) -> Result<(), String> {
+        let (a, b, c) = (self.cur[x], self.prev[x + 1], self.prev[x]);
+        let pred = if median {
+            let d = b.wrapping_sub(c);
+            let neg = d < 0;
+            [a.wrapping_add(d), a.wrapping_add(d), a, b][(usize::from((c < a) ^ neg) << 1) | usize::from((a < b) ^ neg)]
+        } else {
+            a
+        };
+        let (code, r) = self.rounded_residual()?;
+        self.cur[x + 1] = pred.wrapping_add(r);
+        let code = if ahead {
+            let t = self.prev[x + 2].wrapping_sub(b);
+            let step = if t > 0 { t.wrapping_add(self.round - 1) >> self.rbits } else { -(t.wrapping_neg().wrapping_add(self.round) >> self.rbits) };
+            code.wrapping_add(step.wrapping_mul(2).unsigned_abs()) >> 1
+        } else {
+            code
+        };
+        self.k = predict_k(self.k, code, 15);
+        Ok(())
+    }
+
+    // Rounded median coding: runs repeat the left value where the neighbours differ by no more than the mask.
+    fn line_rounded(&mut self) -> Result<(), String> {
+        let (w, m) = (self.w, self.round);
+        let mut x = 0;
+        if self.line == 0 {
+            self.prev.fill(0);
+            self.cur[0] = 0;
+            while w - x > 1 {
+                if self.cur[x].unsigned_abs() <= m as u32 {
+                    for _ in 0..self.run(w - x)? {
+                        self.cur[x + 1] = self.cur[x];
+                        x += 1;
+                    }
+                    if x == w {
+                        break;
+                    }
+                }
+                let (code, r) = self.rounded_residual()?;
+                self.cur[x + 1] = self.cur[x].wrapping_add(r);
+                self.k = predict_k(self.k, code, 15);
+                x += 1;
+            }
+            if x + 1 == w {
+                let (code, r) = self.rounded_residual()?;
+                self.cur[x + 1] = self.cur[x].wrapping_add(r);
+                self.k = predict_k(self.k, code, 15);
+            }
+        } else {
+            self.prev[0] = self.prev[1];
+            self.cur[0] = self.prev[1];
+            let mut reached = false;
+            while w - x > 1 {
+                let near = |a: i32, b: i32| a.wrapping_sub(b).unsigned_abs() <= m as u32;
+                if !near(self.prev[x + 2], self.prev[x + 1]) {
+                    self.symbol_rounded(x, true, true)?;
+                    reached = true;
+                } else if reached || !near(self.prev[x], self.cur[x]) {
+                    self.symbol_rounded(x, true, true)?;
+                    reached = false;
+                } else {
+                    for _ in 0..self.run(w - x)? {
+                        self.cur[x + 1] = self.cur[x];
+                        x += 1;
+                    }
+                    if x == w {
+                        break;
+                    }
+                    self.symbol_rounded(x, false, true)?;
+                    reached = false;
+                }
+                x += 1;
+            }
+            if x + 1 == w {
+                self.symbol_rounded(x, true, false)?;
             }
         }
         self.cur[w + 1] = self.cur[w].wrapping_add(1);
@@ -481,30 +683,50 @@ impl<'a> Lines<'a> {
 
 // ---- CRX image ----
 
+enum Quant {
+    // A scale index; with `upd` each line starts with an update of it.
+    Line { q: i32, upd: bool },
+    // Version 0x200: the tile's QP table scaled by `mult` / 8, plus `base`.
+    Table { base: i32, mult: i32 },
+}
+
 struct Band {
     off: usize,
     len: usize,
-    q: i32,
-    // Each line starts with a quantization update.
-    qupd: bool,
+    quant: Quant,
 }
 
 struct Comp {
     off: usize,
     partial: bool,
+    // The rounding mask of the median-coded band.
+    round: u32,
     bands: Vec<Band>,
+}
+
+/// Which sides of a tile have neighbouring tiles.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+struct Edges {
+    left: bool,
+    right: bool,
+    top: bool,
+    bottom: bool,
 }
 
 struct Tile {
     off: usize,
+    // Bytes of QP data at the start of the tile data.
+    qp: usize,
     skip: usize,
     w: usize,
     h: usize,
+    edges: Edges,
     comps: Vec<Comp>,
 }
 
-fn headers(h: &Cmp1, d: &[u8], cols: usize, rows: usize, pw: usize, ph: usize) -> Result<Vec<Tile>, String> {
-    let (ptw, pth, nb) = (h.tw / 2, h.th / 2, 3 * h.levels + 1);
+/// The tile, plane and band headers; `plane` and `tile` are the plane and the regular tile sizes.
+fn headers(h: &Cmp1, d: &[u8], (cols, rows): (usize, usize), (pw, ph): (usize, usize), (ptw, pth): (usize, usize)) -> Result<Vec<Tile>, String> {
+    let nb = 3 * h.levels + 1;
     let u = |o: usize, n: usize| be(d, o, n).map(|v| v as usize);
     let (mut p, mut tile_off, mut tiles) = (0usize, 0usize, Vec::new());
     for t in 0..cols * rows {
@@ -516,26 +738,21 @@ fn headers(h: &Cmp1, d: &[u8], cols: usize, rows: usize, pw: usize, ph: usize) -
         if (size == 8 && tail != 0) || (size == 16 && (tail != 0x4000 || u(p + 18, 2)? != 0)) {
             return Err(BAD.into());
         }
-        let skip = if size == 16 { u(p + 12, 4)? + u(p + 16, 2)? } else { 0 };
-        if size == 16 && h.levels > 0 && u(p + 12, 4)? > 0 {
-            return Err("CR3 raw data with per-tile quantization is not supported".into());
-        }
+        let (qp, extra) = if size == 16 { (u(p + 12, 4)?, u(p + 16, 2)?) } else { (0, 0) };
         let (col, row) = (t % cols, t / cols);
         let w = if col + 1 == cols { pw - col * ptw } else { ptw };
         let th = if row + 1 == rows { ph - row * pth } else { pth };
-        let mut tile = Tile { off: tile_off, skip, w, h: th, comps: Vec::new() };
+        let edges = Edges { left: col > 0, right: col + 1 < cols, top: row > 0, bottom: row + 1 < rows };
+        let mut tile = Tile { off: tile_off, qp, skip: qp.checked_add(extra).ok_or(BAD)?, w, h: th, edges, comps: Vec::new() };
         tile_off = tile_off.checked_add(u(p + 4, 4)?).ok_or(BAD)?;
         p += size + 4;
         let mut comp_off = 0usize;
-        for c in 0..4 {
+        for c in 0..h.planes {
             let (sign, size, flags) = (u(p, 2)?, u(p + 2, 2)?, *d.get(p + 8).ok_or(TRUNC)?);
             if !(sign == 0xFF02 || sign == 0xFF12) || size != 8 || usize::from(flags >> 4) != c || u(p + 9, 3)? != 0 {
                 return Err(BAD.into());
             }
-            if (flags >> 1) & 3 != 0 {
-                return Err("CR3 raw data with rounded bits is not supported".into());
-            }
-            let mut comp = Comp { off: comp_off, partial: flags & 8 != 0, bands: Vec::new() };
+            let mut comp = Comp { off: comp_off, partial: flags & 8 != 0, round: u32::from((flags >> 1) & 3), bands: Vec::new() };
             comp_off = comp_off.checked_add(u(p + 4, 4)?).ok_or(BAD)?;
             p += 12;
             let mut band_off = 0usize;
@@ -546,12 +763,10 @@ fn headers(h: &Cmp1, d: &[u8], cols: usize, rows: usize, pw: usize, ph: usize) -
                 }
                 let band = if sign == 0xFF03 && size == 8 {
                     let bits = u(p + 8, 4)?;
-                    Band { off: band_off, len: bsize.checked_sub(bits & 0x7FFFF).ok_or(BAD)?, q: ((bits >> 19) & 0xFF) as i32, qupd: bits & 0x800_0000 != 0 }
+                    Band { off: band_off, len: bsize.checked_sub(bits & 0x7FFFF).ok_or(BAD)?, quant: Quant::Line { q: ((bits >> 19) & 0xFF) as i32, upd: bits & 0x800_0000 != 0 } }
                 } else if sign == 0xFF13 && size == 16 && u(p + 8, 2)? & 0xFFF == 0 && u(p + 18, 2)? == 0 {
-                    if h.levels > 0 {
-                        return Err("CR3 raw data with per-tile quantization is not supported".into());
-                    }
-                    Band { off: band_off, len: bsize.checked_sub(u(p + 16, 2)?).ok_or(BAD)?, q: 0, qupd: false }
+                    let quant = Quant::Table { base: u(p + 12, 4)? as u32 as i32, mult: u(p + 10, 2)? as i32 };
+                    Band { off: band_off, len: bsize.checked_sub(u(p + 16, 2)?).ok_or(BAD)?, quant }
                 } else {
                     return Err(BAD.into());
                 };
@@ -574,126 +789,324 @@ fn q_scale(q: i32) -> i32 {
     if q / 6 < 6 { s >> (6 - q / 6) } else { s << (q / 6 - 6) }
 }
 
-/// A whole subband, dequantized when `levels > 0`.
-fn subband(data: &[u8], b: &Band, w: usize, h: usize, partial: bool, dequant: bool) -> Result<Vec<i32>, String> {
+/// Coefficients a tile lends past its far edge, per level from the finest: [high band, low band]. Level
+/// `l` must rebuild its samples up to the tile edge plus the low coefficients the finer level borrows, and
+/// a sample at `r` needs the low and high coefficients up to `(r + 1) / 2`.
+fn overlap(levels: usize, size: usize) -> Vec<[usize; 2]> {
+    let (mut n, mut extra, mut out) = (size, 0usize, Vec::new());
+    for _ in 0..levels {
+        let last = (n + extra) / 2;
+        out.push([last + 1 - n / 2, last + 1 - n.div_ceil(2)]);
+        (n, extra) = (n.div_ceil(2), last + 1 - n.div_ceil(2));
+    }
+    out
+}
+
+/// One subband: its size and the coefficients borrowed from neighbouring tiles at each side.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+struct Geom {
+    w: usize,
+    h: usize,
+    x0: usize,
+    x1: usize,
+    y0: usize,
+    y1: usize,
+    // QP columns cover 8 plane columns, `1 << shift` coefficients of this band.
+    shift: u32,
+}
+
+/// The subbands of a `w` x `h` tile in file order (LL, then HL, LH and HH from the coarsest level) and the
+/// size each inverse level rebuilds, from the coarsest. High bands lend one coefficient to a tile on the
+/// left or top; both band kinds lend `overlap` coefficients to the right and bottom.
+fn geometry(levels: usize, w: usize, h: usize, e: Edges) -> (Vec<Geom>, Vec<(usize, usize)>) {
+    let (ax, ay) = (axis(levels, w, e.left, e.right), axis(levels, h, e.top, e.bottom));
+    let mut geo = Vec::new();
+    for l in (0..levels).rev() {
+        let shift = 2u32.saturating_sub(l as u32);
+        let g = |x: (usize, usize, usize), y: (usize, usize, usize)| Geom { w: x.0, h: y.0, x0: x.1, x1: x.2, y0: y.1, y1: y.2, shift };
+        let (hx, lx, hy, ly) = ((ax[l][0], ax[l][1], ax[l][2]), (ax[l][3], 0, ax[l][4]), (ay[l][0], ay[l][1], ay[l][2]), (ay[l][3], 0, ay[l][4]));
+        if l + 1 == levels {
+            geo.push(Geom { shift: 3u32.saturating_sub(levels as u32), ..g(lx, ly) });
+        }
+        geo.extend([g(hx, ly), g(lx, hy), g(hx, hy)]);
+    }
+    // Each level rebuilds the low band of the next finer one; the finest rebuilds the tile.
+    let outs = (0..levels).rev().map(|l| if l == 0 { (w, h) } else { (ax[l - 1][3], ay[l - 1][3]) }).collect();
+    (geo, outs)
+}
+
+/// One tile axis of `n` samples, per level from the finest: high count, high coefficients borrowed before
+/// and after, low count, low coefficients borrowed after. A low band below the coarsest level spans all the
+/// samples the coarser level can rebuild from its bands, which can exceed `overlap` by one.
+fn axis(levels: usize, n: usize, before: bool, after: bool) -> Vec<[usize; 5]> {
+    let ov = overlap(levels, n);
+    let mut nom = vec![n];
+    (0..levels).for_each(|l| nom.push(nom[l].div_ceil(2)));
+    let b = usize::from(before);
+    let mut out: Vec<[usize; 5]> = (0..levels).map(|l| if after { ov[l][0] } else { 0 }).enumerate().map(|(l, eh)| [nom[l] / 2 + eh + b, b, eh, 0, 0]).collect();
+    let mut low = nom[levels] + if after { ov[levels - 1][1] } else { 0 };
+    for l in (0..levels).rev() {
+        out[l][3] = low;
+        out[l][4] = low.saturating_sub(nom[l + 1]);
+        if l > 0 && after {
+            low = 2 * low.min(out[l][0] - b) - 1;
+        } else if l > 0 {
+            low = nom[l];
+        }
+    }
+    out
+}
+
+/// A QP-derived scale table of one level: `w` x `h` entries.
+struct QStep {
+    w: usize,
+    h: usize,
+    t: Vec<i32>,
+}
+
+fn qp_code(br: &mut BitReader, k: u32) -> Result<u32, String> {
+    let z = br.zeros()?;
+    Ok(if z >= 23 { br.bits(8) } else if k > 0 { (z << k) | br.bits(k) } else { z })
+}
+
+/// The QP table of a tile: one value per 8 plane columns and 2 plane rows, coded like a median-predicted
+/// band without runs, K capped at 7, values offset by 4.
+fn qp_table(d: &[u8], w: usize, h: usize) -> Result<Vec<i32>, String> {
+    let mut br = BitReader::new(d);
+    let (mut prev, mut cur) = (vec![0i32; w + 2], vec![0i32; w + 2]);
+    let (mut k, mut out) = (0u32, Vec::with_capacity(w * h));
+    for r in 0..h {
+        if r == 0 {
+            cur[0] = 0;
+            for x in 0..w {
+                let code = qp_code(&mut br, k)?;
+                cur[x + 1] = cur[x].wrapping_add(signed(code));
+                k = predict_k(k, code, 7);
+            }
+        } else {
+            cur[0] = prev[1];
+            let mut dh = prev[1].wrapping_sub(prev[0]);
+            for x in 0..w {
+                let (a, b) = (cur[x], prev[x + 1]);
+                let neg = dh < 0;
+                let pred = [a.wrapping_add(dh), a.wrapping_add(dh), a, b][(usize::from((prev[x] < a) ^ neg) << 1) | usize::from((a < b) ^ neg)];
+                let code = qp_code(&mut br, k)?;
+                cur[x + 1] = pred.wrapping_add(signed(code));
+                if x + 1 < w {
+                    dh = prev[x + 2].wrapping_sub(prev[x + 1]);
+                    k = predict_k(k, code.wrapping_add(dh.wrapping_mul(2).unsigned_abs()) >> 1, 7);
+                } else {
+                    k = predict_k(k, code, 7);
+                }
+            }
+        }
+        cur[w + 1] = cur[w].wrapping_add(1);
+        out.extend(cur[1..=w].iter().map(|v| v.wrapping_add(4)));
+        std::mem::swap(&mut prev, &mut cur);
+    }
+    Ok(out)
+}
+
+/// Scale tables per level from the coarsest: the finest level uses the QP table, coarser ones average its
+/// rows in pairs and in fours (rounding toward zero).
+fn q_steps(levels: usize, qp: &[i32], w: usize, h: usize) -> Vec<QStep> {
+    // `n` QP rows per entry.
+    let level = |n: usize| {
+        let rows = h.div_ceil(n);
+        let t = (0..rows)
+            .flat_map(|r| (0..w).map(move |c| q_scale((0..n).map(|i| qp[(n * r + i).min(h - 1) * w + c]).fold(0i32, i32::wrapping_add) / n as i32)))
+            .collect();
+        QStep { w, h: rows, t }
+    };
+    [4, 2, 1].into_iter().skip(3 - levels).map(level).collect()
+}
+
+enum Deq<'a> {
+    None,
+    Line(i32, bool),
+    Table { base: i32, mult: i32, q: &'a QStep, g: Geom },
+}
+
+/// A whole subband of `g.w` x `g.h` coefficients, dequantized by `deq`.
+fn subband(data: &[u8], g: Geom, partial: bool, round: u32, deq: Deq) -> Result<Vec<i32>, String> {
+    let (w, h) = (g.w, g.h);
     let mut out = Vec::with_capacity(w * h);
     let mut lines = Lines::new(data, w, h, partial);
-    let (mut q, mut qk) = (b.q, 0u32);
-    for _ in 0..h {
-        if dequant && b.qupd && !lines.empty {
-            let z = lines.br.zeros()?;
-            let code = if z >= 23 { lines.br.bits(8) } else if qk > 0 { (z << qk) | lines.br.bits(qk) } else { z };
-            q = q.wrapping_add(signed(code));
-            qk = predict_k(qk, code, KMAX);
-            if qk > 7 {
-                return Err(BAD.into());
+    if partial && round > 0 {
+        lines = lines.rounded(round);
+    }
+    let (mut q, mut qk) = (if let Deq::Line(q, _) = deq { q } else { 0 }, 0u32);
+    let mut scale = vec![1i32; w];
+    for r in 0..h {
+        if let Deq::Line(_, true) = deq {
+            if !lines.empty {
+                let code = qp_code(&mut lines.br, qk)?;
+                q = q.wrapping_add(signed(code));
+                qk = predict_k(qk, code, KMAX);
+                if qk > 7 {
+                    return Err(BAD.into());
+                }
             }
         }
         let line = lines.next()?;
-        if dequant {
-            let s = q_scale(q);
-            out.extend(line.iter().map(|v| v.wrapping_mul(s)));
-        } else {
-            out.extend_from_slice(line);
+        match deq {
+            Deq::None => out.extend_from_slice(line),
+            Deq::Line(..) => {
+                let s = q_scale(q);
+                out.extend(line.iter().map(|v| v.wrapping_mul(s)));
+            }
+            Deq::Table { base, mult, q, g } => {
+                let t = &q.t[r.saturating_sub(g.y0).min(q.h - 1) * q.w..][..q.w];
+                let (start, end) = (g.x0, w - g.x1);
+                let last = (end.saturating_sub(start + 1)) >> g.shift;
+                for (i, s) in scale.iter_mut().enumerate() {
+                    let c = if i < start { 0 } else if i >= end { last } else { (i - start) >> g.shift };
+                    let v = i64::from(base) + ((i64::from(t[c.min(q.w - 1)]) * i64::from(mult)) >> 3);
+                    *s = v.clamp(1, 0x16_8000) as i32;
+                }
+                out.extend(line.iter().zip(&scale).map(|(v, s)| v.wrapping_mul(*s)));
+            }
         }
     }
     Ok(out)
 }
 
-/// Inverse reversible 5/3 lifting with symmetric extension: low samples at even, high at odd positions.
-fn inv53(lo: &[i32], hi: &[i32], out: &mut [i32]) {
+/// Inverse reversible 5/3 lifting of one line to `out.len()` samples: low coefficients at even, high at odd
+/// positions. With `before`, `hi` starts with the coefficient left of the line; coefficients past the end
+/// come from a neighbouring tile, and missing ones mirror at the image edges.
+fn inv53(lo: &[i32], hi: &[i32], before: bool, out: &mut [i32]) {
     let n = out.len();
-    if n == 1 {
+    if hi.is_empty() {
         out[0] = lo[0];
         return;
     }
-    let (nl, nh) = (n.div_ceil(2), n / 2);
-    for i in 0..nl {
-        let (a, b) = (hi[i.saturating_sub(1)], hi[i.min(nh - 1)]);
-        out[2 * i] = lo[i].wrapping_sub(a.wrapping_add(b).wrapping_add(2) >> 2);
-    }
-    for i in 0..nh {
-        let e = out[2 * (i + 1).min(nl - 1)];
-        out[2 * i + 1] = hi[i].wrapping_add(out[2 * i].wrapping_add(e) >> 1);
+    let off = usize::from(before);
+    let h = |j: usize| hi[(j + off).saturating_sub(1).min(hi.len() - 1)];
+    // ev(k) = x[2k]; `h(k)` is the high coefficient k - 1.
+    let ev = |k: usize| lo[k].wrapping_sub(h(k).wrapping_add(h(k + 1)).wrapping_add(2) >> 2);
+    let (mut cur, nl) = (ev(0), lo.len());
+    for k in 0..n.div_ceil(2) {
+        out[2 * k] = cur;
+        if 2 * k + 1 < n {
+            let next = if k + 1 < nl { ev(k + 1) } else { cur };
+            out[2 * k + 1] = h(k + 1).wrapping_add(cur.wrapping_add(next) >> 1);
+            cur = next;
+        }
     }
 }
 
-/// One inverse level: LL and HL rows and LH and HH rows horizontally, then the columns, to `w` x `h`.
-fn idwt(ll: &[i32], hl: &[i32], lh: &[i32], hh: &[i32], w: usize, h: usize) -> Vec<i32> {
-    let (wl, wh, hl_, hh_) = (w.div_ceil(2), w / 2, h.div_ceil(2), h / 2);
-    let mut rows = vec![0i32; w * h];
-    for r in 0..h {
-        let (lo, hi) = if r < hl_ { (&ll[r * wl..][..wl], &hl[r * wh..][..wh]) } else { (&lh[(r - hl_) * wl..][..wl], &hh[(r - hl_) * wh..][..wh]) };
-        inv53(lo, hi, &mut rows[r * w..][..w]);
+/// One inverse level to `w` x `h`: rows of LL with HL and of LH with HH, then the columns. `wl` and `wh`
+/// are the low and high band widths.
+fn idwt(b: [&[i32]; 4], wl: usize, wh: usize, (w, h): (usize, usize), e: Edges) -> Vec<i32> {
+    let [ll, hl, lh, hh] = b;
+    let (rl, rh) = (ll.len() / wl.max(1), lh.len() / wl.max(1));
+    let mut rows = vec![0i32; w * (rl + rh)];
+    for r in 0..rl + rh {
+        let (lo, hi) = if r < rl { (&ll[r * wl..][..wl], &hl[r * wh..][..wh]) } else { (&lh[(r - rl) * wl..][..wl], &hh[(r - rl) * wh..][..wh]) };
+        inv53(lo, hi, e.left, &mut rows[r * w..][..w]);
     }
     let mut out = vec![0i32; w * h];
-    let (mut lo, mut hi, mut col) = (vec![0; hl_], vec![0; hh_], vec![0; h]);
+    let (mut lo, mut hi, mut col) = (vec![0; rl], vec![0; rh], vec![0; h]);
     for c in 0..w {
-        (0..hl_).for_each(|r| lo[r] = rows[r * w + c]);
-        (0..hh_).for_each(|r| hi[r] = rows[(hl_ + r) * w + c]);
-        inv53(&lo, &hi, &mut col);
+        (0..rl).for_each(|r| lo[r] = rows[r * w + c]);
+        (0..rh).for_each(|r| hi[r] = rows[(rl + r) * w + c]);
+        inv53(&lo, &hi, e.top, &mut col);
         (0..h).for_each(|r| out[r * w + c] = col[r]);
     }
     out
 }
 
-fn plane_tile(h: &Cmp1, data: &[u8], tile: &Tile, comp: &Comp) -> Result<Vec<i32>, String> {
+fn plane_tile(h: &Cmp1, data: &[u8], tile: &Tile, comp: &Comp, qs: Option<&[QStep]>) -> Result<Vec<i32>, String> {
     let base = tile.off.checked_add(tile.skip).and_then(|v| v.checked_add(comp.off)).ok_or(BAD)?;
     let slice = |b: &Band| base.checked_add(b.off).and_then(|o| data.get(o..o.checked_add(b.len)?)).ok_or(TRUNC);
     if h.levels == 0 {
-        return subband(slice(&comp.bands[0])?, &comp.bands[0], tile.w, tile.h, comp.partial, false);
+        let g = Geom { w: tile.w, h: tile.h, ..Geom::default() };
+        return subband(slice(&comp.bands[0])?, g, comp.partial, comp.round, Deq::None);
     }
-    // Level sizes from the finest (the tile) to the coarsest.
-    let mut dims = vec![(tile.w, tile.h)];
-    for _ in 0..h.levels {
-        let (w, h) = dims[dims.len() - 1];
-        dims.push((w.div_ceil(2), h.div_ceil(2)));
-    }
-    let (w0, h0) = dims[h.levels];
-    let mut ll = subband(slice(&comp.bands[0])?, &comp.bands[0], w0, h0, comp.partial, true)?;
-    for l in (0..h.levels).rev() {
-        let (w, hh) = dims[l];
-        let (wl, wh, hl, hh2) = (w.div_ceil(2), w / 2, hh.div_ceil(2), hh / 2);
-        let k = 1 + 3 * (h.levels - 1 - l);
-        let bands = &comp.bands[k..k + 3];
-        let b1 = subband(slice(&bands[0])?, &bands[0], wh, hl, false, true)?;
-        let b2 = subband(slice(&bands[1])?, &bands[1], wl, hh2, false, true)?;
-        let b3 = subband(slice(&bands[2])?, &bands[2], wh, hh2, false, true)?;
-        ll = idwt(&ll, &b1, &b2, &b3, w, hh);
+    let (geo, outs) = geometry(h.levels, tile.w, tile.h, tile.edges);
+    let band = |i: usize, level: usize| -> Result<Vec<i32>, String> {
+        let (b, g) = (&comp.bands[i], geo[i]);
+        let deq = match b.quant {
+            Quant::Line { q, upd } => Deq::Line(q, upd),
+            Quant::Table { base, mult } => Deq::Table { base, mult, q: qs.and_then(|q| q.get(level)).ok_or(BAD)?, g },
+        };
+        subband(slice(b)?, g, i == 0 && comp.partial, comp.round, deq)
+    };
+    let mut ll = band(0, 0)?;
+    for (c, out) in outs.iter().enumerate() {
+        let k = 1 + 3 * c;
+        let (b1, b2, b3) = (band(k, c)?, band(k + 1, c)?, band(k + 2, c)?);
+        let (wl, wh) = (geo[k + 1].w, geo[k].w);
+        // The rebuilt level must match the low band size of the next finer one.
+        if ll.len() != wl * geo[k].h {
+            return Err(BAD.into());
+        }
+        ll = idwt([&ll, &b1, &b2, &b3], wl, wh, *out, tile.edges);
     }
     Ok(ll)
 }
 
-/// The Bayer mosaic (`h.w` x `h.h`) from a CRX raw sample.
+/// The mosaic (`h.w` x `h.h`) from a CRX raw sample: four planes of a Bayer quad, or one gray plane.
 fn crx(h: &Cmp1, s: &[u8]) -> Result<Vec<u16>, String> {
     let n = h.w.checked_mul(h.h).filter(|n| *n <= 1 << 30).ok_or("the CR3 raw image is too large")?;
     // CRX stores at least 1 bit per sample: a small file cannot claim a huge sensor and force the allocation.
     if n > s.len().saturating_mul(8) {
         return Err(TRUNC.into());
     }
-    let (pw, ph) = (h.w / 2, h.h / 2);
-    let (cols, rows) = (pw.div_ceil(h.tw / 2), ph.div_ceil(h.th / 2));
+    let div = if h.planes == 4 { 2 } else { 1 };
+    let (pw, ph, ptw, pth) = (h.w / div, h.h / div, h.tw / div, h.th / div);
+    let (cols, rows) = (pw.div_ceil(ptw), ph.div_ceil(pth));
     // Every tile header with its plane headers takes more than 12 bytes.
     if cols.checked_mul(rows).is_none_or(|t| t.saturating_mul(12) > h.mdat_hdr) || h.mdat_hdr > s.len() {
         return Err(TRUNC.into());
     }
-    if h.levels > 0 && cols * rows > 1 {
-        return Err("C-RAW images with several tiles are not supported".into());
-    }
-    let tiles = headers(h, &s[..h.mdat_hdr], cols, rows, pw, ph)?;
+    let tiles = headers(h, &s[..h.mdat_hdr], (cols, rows), (pw, ph), (ptw, pth))?;
     let data = &s[h.mdat_hdr..];
     let (median, maxv) = (1i32 << (h.median_bits - 1), (1i32 << h.bits) - 1);
     let mut out = vec![0u16; n];
+    // Encoding 3 codes a color transform of the four planes; they combine once all are decoded.
+    let mut planes = if h.enc == 3 { vec![0i16; 4 * pw * ph] } else { Vec::new() };
     for (t, tile) in tiles.iter().enumerate() {
-        let (x0, y0) = ((t % cols) * (h.tw / 2), (t / cols) * (h.th / 2));
+        let (x0, y0) = ((t % cols) * ptw, (t / cols) * pth);
+        let qs = if h.levels > 0 && tile.qp > 0 {
+            let (qw, qh) = (tile.w.div_ceil(8), tile.h.div_ceil(2));
+            let d = tile.off.checked_add(tile.qp).and_then(|e| data.get(tile.off..e)).ok_or(TRUNC)?;
+            Some(q_steps(h.levels, &qp_table(d, qw, qh)?, qw, qh))
+        } else {
+            None
+        };
         for (p, comp) in tile.comps.iter().enumerate() {
-            let v = plane_tile(h, data, tile, comp)?;
+            let v = plane_tile(h, data, tile, comp, qs.as_deref())?;
             let pos = p ^ h.cfa;
             for y in 0..tile.h {
-                let row = (2 * (y0 + y) + (pos >> 1)) * h.w + 2 * x0 + (pos & 1);
-                for x in 0..tile.w {
-                    out[row + 2 * x] = median.wrapping_add(v[y * tile.w + x]).clamp(0, maxv) as u16;
+                let line = &v[y * tile.w..][..tile.w];
+                if h.enc == 3 {
+                    planes[(p * ph + y0 + y) * pw + x0..][..tile.w].iter_mut().zip(line).for_each(|(o, v)| *o = *v as i16);
+                } else if h.planes == 1 {
+                    out[(y0 + y) * h.w + x0..][..tile.w].iter_mut().zip(line).for_each(|(o, v)| *o = median.wrapping_add(*v).clamp(0, maxv) as u16);
+                } else {
+                    // Encoding 1 holds signed values without the median offset; negative ones clip to 0.
+                    let (add, top) = if h.enc == 1 { (0, (1 << (h.bits - 1)) - 1) } else { (median, maxv) };
+                    let row = (2 * (y0 + y) + (pos >> 1)) * h.w + 2 * x0 + (pos & 1);
+                    for (x, v) in line.iter().enumerate() {
+                        out[row + 2 * x] = add.wrapping_add(*v).clamp(0, top) as u16;
+                    }
                 }
+            }
+        }
+    }
+    if h.enc == 3 {
+        let (mb, plane) = (h.median_bits, pw * ph);
+        let (median, maxv) = ((1i32 << (mb - 1)) << 10, (1i32 << mb) - 1);
+        for i in 0..plane {
+            let [p0, p1, p2, p3] = [0, 1, 2, 3].map(|p| i32::from(planes[p * plane + i]));
+            let g = median + (p0 << 10) - 168 * p1 - 585 * p3;
+            let g = if g < 0 { -(((g.abs() + 512) >> 9) & !1) } else { ((g + 512) >> 9) & !1 };
+            let rgb = [(median + (p0 << 10) + 1510 * p3 + 512) >> 10, (p2 + g + 1) >> 1, (g - p2 + 1) >> 1, (median + (p0 << 10) + 1927 * p1 + 512) >> 10];
+            let (y, x) = (i / pw, i % pw);
+            for (c, v) in rgb.iter().enumerate() {
+                let pos = c ^ h.cfa;
+                out[(2 * y + (pos >> 1)) * h.w + 2 * x + (pos & 1)] = (*v).clamp(0, maxv) as u16;
             }
         }
     }

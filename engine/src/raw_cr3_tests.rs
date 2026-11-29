@@ -434,7 +434,7 @@ fn lossless(planes: &[Vec<i32>], w: usize, h: usize, tw: usize, th: usize, parti
 }
 
 fn hdr(w: usize, h: usize, tw: usize, th: usize, cfa: usize, levels: usize, mdat_hdr: usize) -> Cmp1 {
-    Cmp1 { version: 0x100, w, h, tw, th, bits: 14, planes: 4, cfa, levels, mdat_hdr, median_bits: 14 }
+    Cmp1 { version: 0x100, w, h, tw, th, bits: 14, planes: 4, cfa, enc: 0, levels, mdat_hdr, median_bits: 14 }
 }
 
 fn planes(pw: usize, ph: usize) -> Vec<Vec<i32>> {
@@ -512,7 +512,7 @@ fn inverse_wavelet_is_exact() {
     for (w, h) in [(1, 1), (2, 3), (13, 9), (16, 16), (7, 1)] {
         let v = synth(w, h, 99);
         let [ll, hl, lh, hh] = fwd2d(&v, w, h);
-        assert_eq!(idwt(&ll, &hl, &lh, &hh, w, h), v, "{w}x{h}");
+        assert_eq!(idwt([&ll, &hl, &lh, &hh], w.div_ceil(2), w / 2, (w, h), Edges::default()), v, "{w}x{h}");
     }
 }
 
@@ -568,9 +568,418 @@ fn craw_dequantizes_with_line_updates() {
     };
     let (s, n) = crx_sample(&[(0..4).map(|_| comp()).collect()]);
     let out = crx(&hdr(8, 4, 8, 4, 0, 1, n), &s).unwrap();
-    let want = idwt(&[20, -6], &hl, &lh, &hh, 4, 2);
+    let want = idwt([&[20, -6], &hl, &lh, &hh], 2, 2, (4, 2), Edges::default());
     let r: Vec<i32> = (0..8).map(|i| i32::from(out[(i / 4) * 16 + (i % 4) * 2]) - 8192).collect();
     assert_eq!(r, want);
+}
+
+// ---- Multi-tile C-RAW ----
+
+/// The bands of one tile of plane `p` (`pw` x `ph`) in file order: the tile region extended into its
+/// neighbours, transformed in the tile's own phase, then cut to `geometry`.
+fn tile_bands(p: &[i32], pw: usize, ph: usize, (x0, y0, w, h): (usize, usize, usize, usize), levels: usize, e: Edges) -> Vec<Vec<i32>> {
+    // A left and top margin of 8 keeps the tile origin on an even position at every level.
+    let (px, py) = (if e.left { 8 } else { 0 }, if e.top { 8 } else { 0 });
+    let (ex1, ey1) = (if e.right { pw } else { x0 + w }, if e.bottom { ph } else { y0 + h });
+    let (mut ew, mut eh) = (ex1 - (x0 - px), ey1 - (y0 - py));
+    let mut ll: Vec<i32> = (0..eh).flat_map(|y| p[(y0 - py + y) * pw + x0 - px..][..ew].to_vec()).collect();
+    let mut levels_out = Vec::new();
+    for _ in 0..levels {
+        let [a, b, c, d] = fwd2d(&ll, ew, eh);
+        levels_out.push([(b, ew / 2), (c, ew.div_ceil(2)), (d, ew / 2)]);
+        (ll, ew, eh) = (a, ew.div_ceil(2), eh.div_ceil(2));
+    }
+    let (geo, _) = geometry(levels, w, h, e);
+    // Coefficient (x, y) of the tile band sits at `origin + (x, y) - borrowed`; the origin halves per level.
+    let cut = |v: &[i32], vw: usize, g: Geom, l: usize| -> Vec<i32> {
+        let (ox, oy) = (px >> (l + 1), py >> (l + 1));
+        assert!(oy + g.h - g.y0 <= v.len() / vw && ox + g.w - g.x0 <= vw, "tile {x0},{y0} {w}x{h} {e:?} level {l} {g:?} band {vw}x{}", v.len() / vw);
+        (0..g.h).flat_map(|y| (0..g.w).map(move |x| v[(oy + y - g.y0) * vw + ox + x - g.x0])).collect()
+    };
+    let mut out = vec![cut(&ll, ew, geo[0], levels - 1)];
+    for (c, l) in (0..levels).rev().enumerate() {
+        for (j, (v, vw)) in levels_out[l].iter().enumerate() {
+            out.push(cut(v, *vw, geo[1 + 3 * c + j], l));
+        }
+    }
+    out
+}
+
+/// A tiled C-RAW image: every tile and plane coded at scale 1 (q 4).
+fn craw_tiled(planes: &[Vec<i32>], (pw, ph): (usize, usize), (tw, th): (usize, usize), levels: usize) -> Vec<Vec<(bool, Vec<BandSpec>)>> {
+    let (cols, rows) = (pw.div_ceil(tw), ph.div_ceil(th));
+    let mut tiles = Vec::new();
+    for t in 0..cols * rows {
+        let (c, r) = (t % cols, t / cols);
+        let e = Edges { left: c > 0, right: c + 1 < cols, top: r > 0, bottom: r + 1 < rows };
+        let (x0, y0) = (c * tw, r * th);
+        let rect = (x0, y0, tw.min(pw - x0), th.min(ph - y0));
+        let (geo, _) = geometry(levels, rect.2, rect.3, e);
+        let comps = planes
+            .iter()
+            .map(|p| {
+                let bands = tile_bands(p, pw, ph, rect, levels, e).iter().enumerate().map(|(i, b)| BandSpec { data: encode_band(b, geo[i].w, geo[i].h, i == 0, None), q: 4, qupd: false }).collect();
+                (true, bands)
+            })
+            .collect();
+        tiles.push(comps);
+    }
+    tiles
+}
+
+#[test]
+fn overlap_grows_where_a_level_ends_on_an_odd_sample() {
+    // A plane tile of 1572 (the M50) ends odd at level 2 and borrows a second high coefficient there.
+    assert_eq!(overlap(3, 1572), vec![[1, 1], [1, 1], [2, 1]]);
+    assert_eq!(overlap(3, 1088), vec![[1, 1]; 3]);
+    assert_eq!(overlap(1, 13), vec![[1, 0]]);
+    let (geo, outs) = geometry(1, 13, 10, Edges { left: true, right: true, top: false, bottom: true });
+    // HL: 6 high columns plus one from each side, 5 low rows plus one below.
+    assert_eq!((geo[1].w, geo[1].h, geo[1].x0, geo[1].x1, geo[1].y1), (8, 6, 1, 1, 1));
+    assert_eq!((geo[0].w, geo[0].h), (7, 6));
+    assert_eq!(outs, vec![(13, 10)]);
+    // Band widths measured on the EOS M50 (plane tiles of 1572, a tile on the right) and EOS R (1088):
+    // level 1 keeps the 395 samples level 2 rebuilds from 198 low and 198 high coefficients.
+    let counts = |n, before, after| axis(3, n, before, after).iter().map(|a| (a[0], a[3])).collect::<Vec<_>>();
+    assert_eq!(counts(1572, false, true), vec![(787, 787), (394, 395), (198, 198)]);
+    assert_eq!(counts(1572, true, false), vec![(787, 786), (394, 393), (197, 197)]);
+    assert_eq!(counts(1088, false, true), vec![(545, 545), (273, 273), (137, 137)]);
+    assert_eq!(counts(1088, true, false), vec![(545, 544), (273, 272), (137, 136)]);
+}
+
+#[test]
+fn craw_tiles_join_without_seams() {
+    // A 73 x 68 plane in 3 x 3 tiles of 25 x 23 (odd sizes, ragged last tiles of 23 x 22; CRX tiles keep
+    // at least 22 samples), every tile flag set somewhere.
+    let (pw, ph) = (73, 68);
+    let p: Vec<Vec<i32>> = (0..4).map(|k| synth(pw, ph, 70 + k).iter().map(|v| v / 4).collect()).collect();
+    for levels in 1..=3 {
+        let (s, n) = crx_sample(&craw_tiled(&p, (pw, ph), (25, 23), levels));
+        let out = crx(&hdr(2 * pw, 2 * ph, 50, 46, 1, levels, n), &s).unwrap();
+        let want = mosaic_of(&p, 2 * pw, 2 * ph, 1);
+        let bad: Vec<(usize, usize)> = (0..out.len()).filter(|i| out[*i] != want[*i]).map(|i| (i % (2 * pw), i / (2 * pw))).take(12).collect();
+        assert!(bad.is_empty(), "levels {levels}: first differing (x, y) {bad:?}");
+    }
+}
+
+// ---- Version 0x200: per-tile QP ----
+
+/// Mirrors `qp_table`: codes QP rows (values offset by 4) of `w` entries.
+fn encode_qp(qp: &[i32], w: usize) -> Vec<u8> {
+    let mut bw = BitWriter::default();
+    let put = |bw: &mut BitWriter, code: u32, k: u32| {
+        let z = code >> k;
+        if z >= 23 {
+            // Escape: 23 or more zeros, then the code in 8 bits.
+            (0..23).for_each(|_| bw.put(0, 1));
+            bw.put(1, 1);
+            bw.put(code, 8);
+            return;
+        }
+        (0..z).for_each(|_| bw.put(0, 1));
+        bw.put(1, 1);
+        bw.put(code & ((1u32 << k) - 1), k);
+    };
+    let (mut prev, mut cur, mut k) = (vec![0i32; w + 2], vec![0i32; w + 2], 0u32);
+    for (r, row) in qp.chunks(w).enumerate() {
+        if r == 0 {
+            cur[0] = 0;
+            for x in 0..w {
+                let code = unsigned(row[x] - 4 - cur[x]);
+                put(&mut bw, code, k);
+                cur[x + 1] = row[x] - 4;
+                k = predict_k(k, code, 7);
+            }
+        } else {
+            cur[0] = prev[1];
+            let mut dh = prev[1] - prev[0];
+            for x in 0..w {
+                let (a, b) = (cur[x], prev[x + 1]);
+                let neg = dh < 0;
+                let pred = [a + dh, a + dh, a, b][(usize::from((prev[x] < a) ^ neg) << 1) | usize::from((a < b) ^ neg)];
+                let code = unsigned(row[x] - 4 - pred);
+                put(&mut bw, code, k);
+                cur[x + 1] = row[x] - 4;
+                if x + 1 < w {
+                    dh = prev[x + 2] - prev[x + 1];
+                    k = predict_k(k, (code + (dh * 2).unsigned_abs()) >> 1, 7);
+                } else {
+                    k = predict_k(k, code, 7);
+                }
+            }
+        }
+        cur[w + 1] = cur[w] + 1;
+        std::mem::swap(&mut prev, &mut cur);
+    }
+    bw.finish()
+}
+
+#[test]
+fn qp_table_round_trips() {
+    let (w, h) = (5, 4);
+    let qp: Vec<i32> = (0..w * h).map(|i| [20, 26, 31, 4, 0, 44, 25][i % 7] + (i / 3) as i32).collect();
+    assert_eq!(qp_table(&encode_qp(&qp, w), w, h).unwrap(), qp);
+}
+
+#[test]
+fn q_steps_average_rows_per_level() {
+    // One QP column, 5 rows: level 3 averages fours (toward zero), level 2 pairs, level 1 is the table.
+    let qp = [36, 37, 42, 43, 6];
+    let q = q_steps(3, &qp, 1, 5);
+    let tables: Vec<Vec<i32>> = q.iter().map(|s| s.t.clone()).collect();
+    assert_eq!(tables, vec![vec![q_scale(39), q_scale(6)], vec![q_scale(36), q_scale(42), q_scale(6)], qp.iter().map(|v| q_scale(*v)).collect()]);
+    assert_eq!(q_steps(1, &qp, 1, 5).len(), 1);
+    assert_eq!((q_scale(39), q_scale(42)), (57, 80));
+}
+
+// Headers of a version 0x200 sample: one tile with QP data, bands with a QP base and multiplier.
+fn crx_sample_v2(qp: &[u8], comps: &[(bool, Vec<(Vec<u8>, i32, i32)>)]) -> (Vec<u8>, usize) {
+    let (mut hdr, mut data) = (Vec::new(), qp.to_vec());
+    let tsize = qp.len() + comps.iter().flat_map(|c| c.1.iter().map(|b| b.0.len())).sum::<usize>();
+    hdr.extend([0xFF, 0x11, 0, 16]);
+    hdr.extend(be32(tsize));
+    hdr.extend([0, 0, 0x40, 0]);
+    hdr.extend(be32(qp.len()));
+    hdr.extend([0, 0, 0, 0]);
+    for (c, (partial, bands)) in comps.iter().enumerate() {
+        hdr.extend([0xFF, 0x12, 0, 8]);
+        hdr.extend(be32(bands.iter().map(|b| b.0.len()).sum()));
+        hdr.extend([((c as u8) << 4) | (u8::from(*partial) << 3), 0, 0, 0]);
+        for (s, (b, base, mult)) in bands.iter().enumerate() {
+            hdr.extend([0xFF, 0x13, 0, 16]);
+            hdr.extend(be32(b.len()));
+            hdr.extend([(s as u8) << 4, 0]);
+            hdr.extend(be16(*mult as usize));
+            hdr.extend(be32(*base as usize));
+            hdr.extend([0, 0, 0, 0]);
+            data.extend(b);
+        }
+    }
+    let n = hdr.len();
+    hdr.extend(data);
+    (hdr, n)
+}
+
+#[test]
+fn craw_v2_dequantizes_with_the_tile_qp_table() {
+    // One level on a 16 x 4 plane: QP 2 x 2 (8 columns, 2 rows each); bands of 8 x 2 coefficients.
+    let qp = [30, 36, 41, 24];
+    let (ll, hl, lh, hh): (Vec<i32>, Vec<i32>, Vec<i32>, Vec<i32>) = ((0..16).map(|i| i - 5).collect(), (0..16).map(|i| i % 3 - 1).collect(), (0..16).map(|i| (i * 7) % 5 - 2).collect(), (0..16).map(|i| i % 2).collect());
+    let bands = [(&ll, 1, 0), (&hl, 0, 8), (&lh, 0, 8), (&hh, 2, 16)];
+    let comp = || (true, bands.iter().enumerate().map(|(i, (v, base, mult))| (encode_band(v, 8, 2, i == 0, None), *base, *mult)).collect());
+    let (s, n) = crx_sample_v2(&encode_qp(&qp, 2), &(0..4).map(|_| comp()).collect::<Vec<_>>());
+    let mut h = hdr(32, 8, 32, 8, 0, 1, n);
+    h.version = 0x200;
+    let out = crx(&h, &s).unwrap();
+    // Band coefficient (x, y) uses QP row y and column x / 4 (8 plane columns are 4 coefficients).
+    let deq = |v: &[i32], base: i32, mult: i32| -> Vec<i32> { (0..16).map(|i| v[i] * (base + ((q_scale(qp[(i / 8) * 2 + (i % 8) / 4]) * mult) >> 3)).clamp(1, 0x16_8000)).collect() };
+    let b: Vec<Vec<i32>> = bands.iter().map(|(v, base, mult)| deq(v, *base, *mult)).collect();
+    let want = idwt([&b[0], &b[1], &b[2], &b[3]], 8, 8, (16, 4), Edges::default());
+    let r: Vec<i32> = (0..64).map(|i| i32::from(out[(i / 16) * 64 + (i % 16) * 2]) - 8192).collect();
+    assert_eq!(r, want);
+    // Without its QP data the tile is refused.
+    let (s, n) = crx_sample_v2(&[], &(0..4).map(|_| comp()).collect::<Vec<_>>());
+    h.mdat_hdr = n;
+    assert!(crx(&h, &s).is_err());
+}
+
+// ---- Rounded coding, encodings 1 and 3, single planes ----
+
+/// Mirrors `Lines::line_rounded`: follows the decoder state and, at each choice, codes a run or a
+/// residual step from `pick`, returning the stream and the decoded lines.
+fn encode_rounded(w: usize, h: usize, mask: i32, seed: u64) -> (Vec<u8>, Vec<i32>) {
+    let mut e = Enc::new(w, true);
+    let rbits = 32 - (mask as u32).leading_zeros();
+    let mut s = seed;
+    let mut out = Vec::new();
+    let residual = |e: &mut Enc, s: &mut u64| -> (u32, i32) {
+        let v = lcg(s) % 9 - 4;
+        let code = unsigned(v);
+        e.bw.golomb(code, e.k);
+        (code, mask * 2 * v + (v >> 31))
+    };
+    // Picks a run length (0..=len) like the decoder's `run` reads it.
+    let run = |e: &mut Enc, s: &mut u64, len: usize| -> usize {
+        let r = (lcg(s) as usize % 4).min(len) * usize::from(lcg(s) % 2 == 0);
+        let r = if lcg(s) % 7 == 0 { len } else { r };
+        e.run(r, len);
+        r
+    };
+    for y in 0..h {
+        let mut x = 0;
+        if y == 0 {
+            e.prev.fill(0);
+            e.cur[0] = 0;
+            while w - x > 1 {
+                if e.cur[x].abs() <= mask {
+                    for _ in 0..run(&mut e, &mut s, w - x) {
+                        e.cur[x + 1] = e.cur[x];
+                        x += 1;
+                    }
+                    if x == w {
+                        break;
+                    }
+                }
+                let (code, r) = residual(&mut e, &mut s);
+                e.cur[x + 1] = e.cur[x] + r;
+                e.k = predict_k(e.k, code, 15);
+                x += 1;
+            }
+            if x + 1 == w {
+                let (code, r) = residual(&mut e, &mut s);
+                e.cur[x + 1] = e.cur[x] + r;
+                e.k = predict_k(e.k, code, 15);
+            }
+        } else {
+            e.prev[0] = e.prev[1];
+            e.cur[0] = e.prev[1];
+            let mut reached = false;
+            let sym = |e: &mut Enc, s: &mut u64, x: usize, median: bool, ahead: bool| {
+                let (a, b, c) = (e.cur[x], e.prev[x + 1], e.prev[x]);
+                let pred = if median {
+                    let d = b - c;
+                    let neg = d < 0;
+                    [a + d, a + d, a, b][(usize::from((c < a) ^ neg) << 1) | usize::from((a < b) ^ neg)]
+                } else {
+                    a
+                };
+                let (code, r) = residual(e, s);
+                e.cur[x + 1] = pred + r;
+                let code = if ahead {
+                    let t = e.prev[x + 2] - b;
+                    let step = if t > 0 { (t + mask - 1) >> rbits } else { -((-t + mask) >> rbits) };
+                    (code + (step * 2).unsigned_abs()) >> 1
+                } else {
+                    code
+                };
+                e.k = predict_k(e.k, code, 15);
+            };
+            while w - x > 1 {
+                if (e.prev[x + 2] - e.prev[x + 1]).abs() > mask {
+                    sym(&mut e, &mut s, x, true, true);
+                    reached = true;
+                } else if reached || (e.prev[x] - e.cur[x]).abs() > mask {
+                    sym(&mut e, &mut s, x, true, true);
+                    reached = false;
+                } else {
+                    for _ in 0..run(&mut e, &mut s, w - x) {
+                        e.cur[x + 1] = e.cur[x];
+                        x += 1;
+                    }
+                    if x == w {
+                        break;
+                    }
+                    sym(&mut e, &mut s, x, false, true);
+                    reached = false;
+                }
+                x += 1;
+            }
+            if x + 1 == w {
+                sym(&mut e, &mut s, x, true, false);
+            }
+        }
+        e.cur[w + 1] = e.cur[w] + 1;
+        out.extend_from_slice(&e.cur[1..=w]);
+        std::mem::swap(&mut e.prev, &mut e.cur);
+    }
+    (e.bw.finish(), out)
+}
+
+#[test]
+fn rounded_lines_decode_their_steps() {
+    // Mask 1 steps by 2 (negative steps one more); masks 2 and 3 widen the run and K thresholds.
+    for mask in 1..=3 {
+        for (w, h, seed) in [(1, 3, 1), (2, 2, 2), (9, 6, 3), (40, 12, 4)] {
+            let (b, want) = encode_rounded(w, h, mask, seed + mask as u64 * 10);
+            let mut lines = Lines::new(&b, w, h, true).rounded(mask as u32);
+            let got: Vec<i32> = (0..h).flat_map(|_| lines.next().unwrap().to_vec()).collect();
+            assert_eq!(got, want, "mask {mask} {w}x{h}");
+        }
+    }
+}
+
+#[test]
+fn crx_planes_with_rounded_bits_use_the_rounded_coding() {
+    let (b, want) = encode_rounded(3, 2, 2, 5);
+    let mut s = Vec::new();
+    for c in 0..4u8 {
+        s.extend([0xFF, 0x02, 0, 8]);
+        s.extend(be32(b.len()));
+        s.extend([(c << 4) | 8 | (2 << 1), 0, 0, 0]);
+        s.extend([0xFF, 0x03, 0, 8]);
+        s.extend(be32(b.len()));
+        s.extend([0, 0, 0, 0]);
+    }
+    let mut tile = vec![0xFF, 0x01, 0, 8];
+    tile.extend(be32(4 * b.len()));
+    tile.extend([0, 0, 0, 0]);
+    let mut sample = [tile, s].concat();
+    let n = sample.len();
+    (0..4).for_each(|_| sample.extend(&b));
+    let out = crx(&hdr(6, 4, 6, 4, 0, 0, n), &sample).unwrap();
+    // R of row 0 holds the first decoded line.
+    assert_eq!((0..3).map(|x| i32::from(out[2 * x]) - 8192).collect::<Vec<_>>(), want[..3]);
+}
+
+fn with_enc(mut h: Cmp1, enc: u32, bits: u32, median_bits: u32) -> Cmp1 {
+    (h.enc, h.bits, h.median_bits) = (enc, bits, median_bits);
+    h
+}
+
+#[test]
+fn encoding_1_holds_signed_samples() {
+    let p: Vec<Vec<i32>> = (0..4).map(|k| vec![-5, 0, 700 + k, 40_000]).collect();
+    let (s, n) = crx_sample(&lossless(&p, 4, 4, 4, 4, true));
+    let out = crx(&with_enc(hdr(4, 4, 4, 4, 0, 0, n), 1, 15, 15), &s).unwrap();
+    // Row 0: R and G1 of plane columns 0 and 1; negatives clip to 0, the top to 2^14 - 1.
+    assert_eq!(&out[..4], &[0, 0, 0, 0]);
+    assert_eq!(&out[8..12], &[700, 701, 16383, 16383]);
+}
+
+#[test]
+fn encoding_3_combines_the_transformed_planes() {
+    let p: Vec<Vec<i32>> = vec![vec![100, -50, 0, 7], vec![20, -300, 0, 9], vec![-40, 60, 0, -3], vec![10, 5, 0, 1]];
+    let (s, n) = crx_sample(&lossless(&p, 4, 4, 4, 4, true));
+    let out = crx(&with_enc(hdr(4, 4, 4, 4, 0, 0, n), 3, 14, 12), &s).unwrap();
+    for i in 0..4 {
+        let [p0, p1, p2, p3] = [0, 1, 2, 3].map(|k| p[k][i]);
+        let median = 2048 << 10;
+        let g = median + (p0 << 10) - 168 * p1 - 585 * p3;
+        let g = g.signum() * (((g.abs() + 512) >> 9) & !1);
+        let want = [(median + (p0 << 10) + 1510 * p3 + 512) >> 10, (p2 + g + 1) >> 1, (g - p2 + 1) >> 1, (median + (p0 << 10) + 1927 * p1 + 512) >> 10].map(|v| v.clamp(0, 4095) as u16);
+        let (y, x) = (i / 2, i % 2);
+        let got = [0, 1, 4, 5].map(|o| out[2 * y * 4 + 2 * x + o]);
+        assert_eq!(got, want, "pixel {i}");
+    }
+    // Plane 0 at 0 gives the median level in every channel.
+    assert_eq!(out[8], 2048);
+}
+
+#[test]
+fn single_plane_images_decode_in_tiles() {
+    let (w, h) = (13, 9);
+    let v: Vec<i32> = synth(w, h, 3).into_iter().map(|v| v.clamp(-128, 127)).collect();
+    let mut tiles = Vec::new();
+    for ty in 0..2 {
+        for tx in 0..2 {
+            let (x0, y0) = (tx * 8, ty * 6);
+            let (bw, bh) = (8.min(w - x0), 6.min(h - y0));
+            let block: Vec<i32> = (0..bh).flat_map(|y| v[(y0 + y) * w + x0..][..bw].to_vec()).collect();
+            tiles.push(vec![(true, vec![BandSpec { data: encode_band(&block, bw, bh, true, None), q: 0, qupd: false }])]);
+        }
+    }
+    let (s, n) = crx_sample(&tiles);
+    let mut hd = hdr(w, h, 8, 6, 0, 0, n);
+    (hd.planes, hd.bits, hd.median_bits) = (1, 8, 8);
+    let out = crx(&hd, &s).unwrap();
+    assert_eq!(out, v.iter().map(|x| (128 + x).clamp(0, 255) as u16).collect::<Vec<_>>());
+    // A single plane needs 8 bits and no CFA; Bayer images reject 8 bits.
+    let mut c = cmp1_bytes(13, 9, 8, 6, 8, 0, 0, 64);
+    c[25] = 0x10;
+    assert_eq!(cmp1(&c).unwrap().planes, 1);
+    c[24] = 12;
+    assert!(cmp1(&c).is_err());
+    assert!(cmp1(&cmp1_bytes(16, 8, 16, 8, 8, 0, 0, 64)).is_err());
 }
 
 // ---- Container ----
@@ -613,6 +1022,20 @@ fn trak(cmp1: Option<&[u8]>, size: usize, off: u64) -> Vec<u8> {
 
 /// A minimal CR3: a JPEG track, a small and a full raw track, Canon metadata, then the samples.
 fn cr3(sample: &[u8], cmp1: &[u8], meta: &[Vec<u8>]) -> Vec<u8> {
+    cr3_ctmd(sample, cmp1, meta, None)
+}
+
+// A CTMD track whose sample sits at `off`.
+fn ctmd_trak(size: usize, off: u64) -> Vec<u8> {
+    let stsd = [&[0u8; 4][..], &be32(1), &bx(b"CTMD", &[0; 8])].concat();
+    let stsz = [&[0u8; 4][..], &be32(size), &be32(1)].concat();
+    let stco = [&[0u8; 4][..], &be32(1), &be32(off as usize)].concat();
+    let stbl = [bx(b"stsd", &stsd), bx(b"stsz", &stsz), bx(b"stco", &stco)].concat();
+    bx(b"trak", &bx(b"mdia", &bx(b"minf", &bx(b"stbl", &stbl))))
+}
+
+/// `cr3` with an optional CTMD track sample after the raw samples.
+fn cr3_ctmd(sample: &[u8], cmp1: &[u8], meta: &[Vec<u8>], ctmd: Option<&[u8]>) -> Vec<u8> {
     let small = {
         let p: Vec<Vec<i32>> = (0..4).map(|_| vec![1, 2, 3, 4]).collect();
         let (s, n) = crx_sample(&lossless(&p, 4, 4, 4, 4, true));
@@ -621,11 +1044,118 @@ fn cr3(sample: &[u8], cmp1: &[u8], meta: &[Vec<u8>]) -> Vec<u8> {
     let ftyp = bx(b"ftyp", b"crx \0\0\0\x01crx isom");
     let build = |off: u64| {
         let uuid = [&CANON_UUID[..], &[bx(b"CNCV", b"CanonCR3_001/00.09.00/00.00.00"), meta.concat()].concat()].concat();
-        let moov = [bx(b"uuid", &uuid), trak(None, 10, off), trak(Some(&small.1), small.0.len(), off + sample.len() as u64), trak(Some(cmp1), sample.len(), off)].concat();
+        let mut moov = [bx(b"uuid", &uuid), trak(None, 10, off), trak(Some(&small.1), small.0.len(), off + sample.len() as u64), trak(Some(cmp1), sample.len(), off)].concat();
+        if let Some(c) = ctmd {
+            moov.extend(ctmd_trak(c.len(), off + (sample.len() + small.0.len()) as u64));
+        }
         bx(b"moov", &moov)
     };
     let off = (ftyp.len() + build(0).len() + 8) as u64;
-    [ftyp, build(off), bx(b"mdat", &[sample, &small.0[..]].concat())].concat()
+    [ftyp, build(off), bx(b"mdat", &[sample, &small.0[..], ctmd.unwrap_or(&[])].concat())].concat()
+}
+
+// ColorData of `len` entries with the RGGB as-shot levels at `at`.
+fn color_data(len: usize, at: usize, l: [u16; 4]) -> Vec<u16> {
+    let mut v = vec![0u16; len];
+    v[at..at + 4].copy_from_slice(&l);
+    v
+}
+
+#[test]
+fn as_shot_wb_reads_the_levels_of_known_color_data_versions() {
+    let r = as_shot_wb(&color_data(1820, 71, [2048, 1024, 1024, 1536])).unwrap();
+    assert_eq!(r, [2.0, 1.0, 1.5]);
+    assert_eq!(as_shot_wb(&color_data(3656, 85, [1536, 1024, 1024, 2048])).unwrap(), [1.5, 1.0, 2.0]);
+    assert_eq!(as_shot_wb(&color_data(3973, 105, [1024, 1024, 1024, 1024])).unwrap(), [1.0; 3]);
+    // The smallest gain is 1.
+    assert_eq!(as_shot_wb(&color_data(1824, 71, [512, 1024, 1024, 2048])).unwrap(), [1.0, 2.0, 4.0]);
+    // CR2 versions (dcraw's byte offsets 50, 68, 142, else 126).
+    assert_eq!(as_shot_wb(&color_data(582, 25, [2048, 1024, 1024, 1536])).unwrap(), [2.0, 1.0, 1.5]);
+    assert_eq!(as_shot_wb(&color_data(653, 34, [2048, 1024, 1024, 1536])).unwrap(), [2.0, 1.0, 1.5]);
+    assert_eq!(as_shot_wb(&color_data(5120, 71, [2048, 1024, 1024, 1536])).unwrap(), [2.0, 1.0, 1.5]);
+    assert_eq!(as_shot_wb(&color_data(1312, 63, [2048, 1024, 1024, 1536])).unwrap(), [2.0, 1.0, 1.5]);
+    assert!(as_shot_wb(&color_data(400, 63, [2048, 1024, 1024, 1536])).is_none());
+    // Unknown versions, zero levels and unlike greens fall back.
+    assert!(as_shot_wb(&color_data(1000, 71, [2048, 1024, 1024, 1536])).is_none());
+    assert!(as_shot_wb(&color_data(1820, 71, [0, 1024, 1024, 1536])).is_none());
+    assert!(as_shot_wb(&color_data(1820, 71, [2048, 1024, 1400, 1536])).is_none());
+}
+
+// A CTMD sample: a time record, then a type 8 record holding a MakerNote TIFF with tag 0x4001.
+fn ctmd_sample(cd: &[u16]) -> Vec<u8> {
+    let mut s = 24u32.to_le_bytes().to_vec();
+    s.extend(1u16.to_le_bytes());
+    s.extend([0; 18]);
+    // A type 7 record with an Exif block, as cameras write it before the type 8 MakerNote.
+    let exif = tiff_short(0x829A, &[1, 2]);
+    s.extend(((exif.len() + 20) as u32).to_le_bytes());
+    s.extend(7u16.to_le_bytes());
+    s.extend([1, 1, 0, 1, 0xFF, 0xFF]);
+    s.extend(((exif.len() + 8) as u32).to_le_bytes());
+    s.extend(0x8769u32.to_le_bytes());
+    s.extend(exif);
+    let tiff = tiff_short(0x4001, cd);
+    let block = [&((tiff.len() + 8) as u32).to_le_bytes()[..], &0x927Cu32.to_le_bytes(), &tiff].concat();
+    s.extend(((block.len() + 12) as u32).to_le_bytes());
+    s.extend(8u16.to_le_bytes());
+    s.extend([1, 1, 0, 1, 0xFF, 0xFF]);
+    s.extend(block);
+    s
+}
+
+#[test]
+fn ctmd_records_carry_the_color_data() {
+    let cd = color_data(1820, 71, [2048, 1024, 1024, 1536]);
+    assert_eq!(ctmd_color_data(&ctmd_sample(&cd)).unwrap(), cd);
+    let s = ctmd_sample(&cd);
+    for n in 0..s.len() {
+        let _ = ctmd_color_data(&s[..n]);
+    }
+}
+
+// A 26 x 18 image whose four planes hold the same ramp, so gray world balances to 1.
+fn ramp_file(meta: &[Vec<u8>], ctmd: Option<&[u8]>) -> Vec<u8> {
+    let (w, h) = (26, 18);
+    let ramp: Vec<i32> = (0..w / 2 * h / 2).map(|i| (i as i32 % 13) * 300 - 6000).collect();
+    let p = vec![ramp; 4];
+    let (s, n) = crx_sample(&lossless(&p, w, h, w, h, true));
+    cr3_ctmd(&s, &cmp1_bytes(w, h, w, h, 14, 0, 0, n), meta, ctmd)
+}
+
+#[test]
+fn cr3_white_balance_comes_from_cmt3_or_ctmd() {
+    let cd = color_data(1820, 71, [2048, 1024, 1024, 1536]);
+    assert_eq!(decode(&ramp_file(&[bx(b"CMT3", &tiff_short(0x4001, &cd))], None)).unwrap().wb, Some([2.0, 1.0, 1.5]));
+    assert_eq!(decode(&ramp_file(&[], Some(&ctmd_sample(&cd)))).unwrap().wb, Some([2.0, 1.0, 1.5]));
+    assert_eq!(decode(&ramp_file(&[], None)).unwrap().wb, None);
+    // raw.rs develops with the as-shot gains: red rises over green, gray world keeps them equal.
+    let mean = |b: &[u8], c: usize| {
+        let r = crate::raw::decode(b).unwrap();
+        r.rgb.iter().skip(c).step_by(3).map(|v| f64::from(*v)).sum::<f64>()
+    };
+    let (shot, gray) = (ramp_file(&[], Some(&ctmd_sample(&cd))), ramp_file(&[], None));
+    let ratio = |b: &[u8]| mean(b, 0) / mean(b, 1);
+    assert!(ratio(&shot) > 1.2 * ratio(&gray), "{} {}", ratio(&shot), ratio(&gray));
+}
+
+#[test]
+fn a_single_plane_track_decodes_as_gray() {
+    let v: Vec<i32> = (0..24).map(|i| i * 9 - 100).collect();
+    let (s, n) = crx_sample(&[vec![(true, vec![BandSpec { data: encode_band(&v, 6, 4, true, None), q: 0, qupd: false }])]]);
+    let mut c = cmp1_bytes(6, 4, 6, 4, 8, 0, 0, n);
+    c[25] = 0x10;
+    // The 4 x 4 Bayer helper track of `cr3` wins over a gray track.
+    assert!(!decode(&cr3(&s, &c, &[])).unwrap().mono);
+    // A file with only the gray track.
+    let ftyp = bx(b"ftyp", b"crx \0\0\0\x01crx isom");
+    let build = |off: u64| bx(b"moov", &trak(Some(&c), s.len(), off));
+    let off = (ftyp.len() + build(0).len() + 8) as u64;
+    let b = [ftyp, build(off), bx(b"mdat", &s)].concat();
+    let m = decode(&b).unwrap();
+    assert!(m.mono);
+    assert_eq!((m.w, m.h, m.raw[0], m.raw[23]), (6, 4, 28 * 257, (128 + 107) * 257));
+    let r = crate::raw::decode(&b).unwrap();
+    assert_eq!((r.w, r.h, r.rgb[0], r.rgb[1]), (6, 4, 28 * 257, 28 * 257));
 }
 
 fn sample_file(meta: &[Vec<u8>]) -> (Vec<u8>, Vec<Vec<i32>>) {
@@ -638,7 +1168,7 @@ fn sample_file(meta: &[Vec<u8>]) -> (Vec<u8>, Vec<Vec<i32>>) {
 #[test]
 fn cmp1_header_fields() {
     let c = cmp1_bytes(6000, 4000, 3000, 4000, 14, 1, 3, 512);
-    assert_eq!(cmp1(&c).unwrap(), Cmp1 { version: 0x100, w: 6000, h: 4000, tw: 3000, th: 4000, bits: 14, planes: 4, cfa: 1, levels: 3, mdat_hdr: 512, median_bits: 14 });
+    assert_eq!(cmp1(&c).unwrap(), Cmp1 { version: 0x100, w: 6000, h: 4000, tw: 3000, th: 4000, bits: 14, planes: 4, cfa: 1, enc: 0, levels: 3, mdat_hdr: 512, median_bits: 14 });
     let mut m = c.clone();
     m.resize(85, 0);
     (m[32], m[56], m[84]) = (0x80, 0x40, 12);
@@ -647,7 +1177,7 @@ fn cmp1_header_fields() {
     assert!(cmp1(&cmp1_bytes(6001, 4000, 3000, 4000, 14, 0, 0, 512)).is_err());
     assert!(cmp1(&cmp1_bytes(6000, 4000, 8000, 4000, 14, 0, 0, 512)).is_err());
     let mut e = c.clone();
-    e[26] = 0x10;
+    e[26] = 0x20;
     assert!(cmp1(&e).unwrap_err().contains("encoding"));
 }
 
@@ -711,6 +1241,6 @@ fn hostile_cr3_returns_errors() {
 
 #[test]
 fn a_tiny_sample_claiming_a_huge_sensor_is_refused_before_allocating() {
-    let h = Cmp1 { version: 0x100, w: 32766, h: 32766, tw: 32766, th: 32766, bits: 14, planes: 4, cfa: 0, levels: 0, mdat_hdr: 64, median_bits: 14 };
+    let h = Cmp1 { version: 0x100, w: 32766, h: 32766, tw: 32766, th: 32766, bits: 14, planes: 4, cfa: 0, enc: 0, levels: 0, mdat_hdr: 64, median_bits: 14 };
     assert!(crx(&h, &[0u8; 1024]).is_err());
 }

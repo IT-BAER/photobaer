@@ -481,12 +481,31 @@ fn js_round(v: f64) -> f64 {
 }
 
 pub(crate) fn convolve(p: &Plane, k: &[f32], horizontal: bool) -> Plane {
-    let r = (k.len() / 2) as isize;
-    let mut out = Plane::new(p.w, p.h);
-    for y in 0..p.h as isize {
-        for x in 0..p.w as isize {
-            let tap = |o: isize| if horizontal { p.at(x + o, y) } else { p.at(x, y + o) };
-            out.v[y as usize * p.w + x as usize] = k.iter().enumerate().map(|(i, w)| w * tap(i as isize - r)).sum();
+    let (w, h, r) = (p.w, p.h, k.len() / 2);
+    let mut out = Plane::new(w, h);
+    if w == 0 || h == 0 {
+        return out;
+    }
+    // Taps sum in kernel order everywhere; edge pixels read replicated samples.
+    let clamp = |v: isize, n: usize| v.clamp(0, n as isize - 1) as usize;
+    if horizontal {
+        for (src, dst) in p.v.chunks_exact(w).zip(out.v.chunks_exact_mut(w)) {
+            for (x, o) in dst.iter_mut().enumerate() {
+                *o = if x >= r && x + r < w {
+                    k.iter().zip(&src[x - r..=x + r]).map(|(k, v)| k * v).sum()
+                } else {
+                    k.iter().enumerate().map(|(i, k)| k * src[clamp((x + i) as isize - r as isize, w)]).sum()
+                };
+            }
+        }
+        return out;
+    }
+    let mut rows: Vec<&[f32]> = Vec::with_capacity(k.len());
+    for (y, dst) in out.v.chunks_exact_mut(w).enumerate() {
+        rows.clear();
+        rows.extend((0..k.len()).map(|i| &p.v[clamp((y + i) as isize - r as isize, h) * w..][..w]));
+        for (x, o) in dst.iter_mut().enumerate() {
+            *o = k.iter().zip(&rows).map(|(k, row)| k * row[x]).sum();
         }
     }
     out
@@ -558,8 +577,46 @@ pub fn spread(p: &Plane, r: f32) -> Plane {
     if r <= 0.0 {
         return p.clone();
     }
-    let d = edt(p, |v| v >= 0.5);
-    p.map(|i, v| v.max((r + 1.0 - d.v[i]).clamp(0.0, 1.0)))
+    // Only a distance under r + 1 changes a pixel, so a small reach searches the nearest shape pixel
+    // in the box of that reach (rows, then columns): the squared distance the full transform finds.
+    let reach = (r as f64 + 1.0).ceil() as usize;
+    if reach > 16 || p.w == 0 || p.h == 0 {
+        let d = edt(p, |v| v >= 0.5);
+        return p.map(|i, v| v.max((r + 1.0 - d.v[i]).clamp(0.0, 1.0)));
+    }
+    let (w, h) = (p.w, p.h);
+    const FAR: u32 = u32::MAX;
+    let mut row = vec![FAR; w * h];
+    for (src, dst) in p.v.chunks_exact(w).zip(row.chunks_exact_mut(w)) {
+        let mut last: Option<usize> = None;
+        for x in 0..w {
+            if src[x] >= 0.5 {
+                last = Some(x);
+            }
+            if let Some(l) = last.filter(|l| x - l <= reach) {
+                dst[x] = ((x - l) * (x - l)) as u32;
+            }
+        }
+        last = None;
+        for x in (0..w).rev() {
+            if src[x] >= 0.5 {
+                last = Some(x);
+            }
+            if let Some(l) = last.filter(|l| l - x <= reach) {
+                dst[x] = dst[x].min(((l - x) * (l - x)) as u32);
+            }
+        }
+    }
+    p.map(|i, v| {
+        let (x, y) = (i % w, i / w);
+        let near = (y.saturating_sub(reach)..(y + reach + 1).min(h))
+            .filter_map(|j| row[j * w + x].checked_add(((j as i64 - y as i64).pow(2)) as u32).filter(|&d| d != FAR))
+            .min();
+        match near {
+            Some(d2) => v.max((r + 1.0 - (d2 as f64).sqrt() as f32).clamp(0.0, 1.0)),
+            None => v.max(0.0),
+        }
+    })
 }
 
 /// The offset for light angle `angle` degrees and distance `d`: `(-d cos A, d sin A)`.
@@ -577,11 +634,18 @@ pub fn shift(p: &Plane, dx: f64, dy: f64) -> Plane {
     let (fx, fy) = ((sx - ix) as f32, (sy - iy) as f32);
     let (ix, iy) = (ix as isize, iy as isize);
     let mut out = Plane::new(p.w, p.h);
+    let (w, h) = (p.w as isize, p.h as isize);
     for y in 0..p.h {
         for x in 0..p.w {
             let (x0, y0) = (x as isize + ix, y as isize + iy);
-            let top = p.at(x0, y0) * (1.0 - fx) + p.at(x0 + 1, y0) * fx;
-            let bottom = p.at(x0, y0 + 1) * (1.0 - fx) + p.at(x0 + 1, y0 + 1) * fx;
+            let [a, b, c, d] = if x0 >= 0 && y0 >= 0 && x0 + 1 < w && y0 + 1 < h {
+                let o = (y0 * w + x0) as usize;
+                [p.v[o], p.v[o + 1], p.v[o + p.w], p.v[o + p.w + 1]]
+            } else {
+                [p.at(x0, y0), p.at(x0 + 1, y0), p.at(x0, y0 + 1), p.at(x0 + 1, y0 + 1)]
+            };
+            let top = a * (1.0 - fx) + b * fx;
+            let bottom = c * (1.0 - fx) + d * fx;
             out.v[y * p.w + x] = top * (1.0 - fy) + bottom * fy;
         }
     }

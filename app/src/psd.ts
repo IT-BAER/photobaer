@@ -10,6 +10,10 @@ import { textIn, textOut } from './psd/text.ts';
 import { filterIn, filterOut, prepareList, opaqueFilter, readPsdRaw, writePsdRaw, type FilterJson, type RawSoLd, type SmartFilterOut } from './psd/filters.ts';
 import { animationIn, animationOut } from './psd/animation.ts';
 import type { Animation } from './app/timeline.ts';
+import { TIMELINE_RESOURCE, timelineIn, timelineOut } from './psd/timeline.ts';
+import type { VideoTimeline } from './app/videoTimeline.ts';
+import type { StoredAudio } from './app/timelinePersist.ts';
+import { psdWithResource } from './app/iccFiles.ts';
 import { compositeFit, duotoneData, finishPsd, PSD_MAX_CHANNELS, psdBottomIsBackground, psdForAgPsd, psdLayerCount, psdTransparency, readDuotone, readPsdChannels, zipPredicted, type Depth, type DuotoneSpec, type PsdChannel } from './psd/depth.ts';
 
 export { filterIn };
@@ -862,7 +866,7 @@ function isEmptyPlaceholder(l: Layer): boolean {
 }
 
 // `psb` accepts PSB (large document) files too, for smart object sources.
-export function importPsd(bytes: Uint8Array, opts: { psb?: boolean } = {}): { engine: Engine; warnings: string[]; sources: PendingSource[]; animation: Animation | null } {
+export function importPsd(bytes: Uint8Array, opts: { psb?: boolean } = {}): { engine: Engine; warnings: string[]; sources: PendingSource[]; animation: Animation | null; video: VideoTimeline | null; audio: StoredAudio | null } {
   ensureCanvas();
   if (!opts.psb && bytes.length >= 6 && bytes[4] === 0 && bytes[5] === 2) throw new Error('PSB files are not supported yet');
   // ag-psd cannot read a 16/32-bit composite with merged transparency; a layered file builds from its layers.
@@ -883,7 +887,7 @@ export function importPsd(bytes: Uint8Array, opts: { psb?: boolean } = {}): { en
     const warnings: string[] = [];
     const warn = (m: string) => { if (!warnings.includes(m)) warnings.push(m); };
     const sources: PendingSource[] = [];
-    let animation: Animation | null = null;
+    let animation: Animation | null = null, timeline: ReturnType<typeof timelineIn> = null;
     const children = psd.children ?? [];
     // A flat PSD (no real layer records) reads back as [] or, via ag-psd's own writer, as one nameless
     // 0x0 placeholder layer; either way there is nothing to build, so the composite becomes the Background.
@@ -904,6 +908,8 @@ export function importPsd(bytes: Uint8Array, opts: { psb?: boolean } = {}): { en
       // An opaque flat image opens as the Background.
       if (data && opaque(data)) e.background_from_layer(1, 255, 255, 255);
     } else {
+      // The engine's own default, so the Background check needs no copy of it.
+      const plainBlending = JSON.stringify((JSON.parse(e.layers_json())[0] as ManifestNode).blending);
       const c: ImportCtx = { e, w, h, warn, files: new Map((psd.linkedFiles ?? []).map(f => [f.id, f])), pats: importDocument(e, psd), comps: new Map(), sources, fx: psd.filterEffectsMasks ?? [], raw,
         res: layout.resolution, guides: layout.guides,
       };
@@ -915,11 +921,14 @@ export function importPsd(bytes: Uint8Array, opts: { psb?: boolean } = {}): { en
       });
       importLayerComps(c, psd);
       animation = animationIn(psd, c.comps, bytes, warn);
+      // The video timeline wins over a frame animation only when the file has one; a document has one mode.
+      timeline = timelineIn(psd, children.map((l, k) => [l, ids[k]]), bytes, warn);
+      if (timeline) animation = null;
       e.delete_node(1);
       // Only a plain bottom layer over the whole canvas, so the Background looks exactly as the layer did.
       const bottom = JSON.parse(e.layers_json())[0] as ManifestNode | undefined, l = children[0];
       const plain = bottom?.id === ids[0] && bottom.kind === 'pixel' && !bottom.clipping && !bottom.mask && !bottom.vector_mask && !bottom.style
-        && bottom.opacity === 1 && bottom.fill === 1 && bottom.blend === 'normal';
+        && bottom.opacity === 1 && bottom.fill === 1 && bottom.blend === 'normal' && JSON.stringify(bottom.blending) === plainBlending;
       const full = (l?.left ?? 0) <= 0 && (l?.top ?? 0) <= 0 && (l?.right ?? 0) >= w && (l?.bottom ?? 0) >= h;
       if (plain && full && psdBottomIsBackground(bytes)) e.background_from_layer(ids[0], 255, 255, 255);
     }
@@ -929,7 +938,7 @@ export function importPsd(bytes: Uint8Array, opts: { psb?: boolean } = {}): { en
       e.set_color_mode(JSON.stringify({ mode: 'duotone', ...duotone }));
     }
     channelsIn(e, bytes, warn);
-    return { engine: e, warnings, sources, animation };
+    return { engine: e, warnings, sources, animation, video: timeline?.video ?? null, audio: timeline?.audio ?? null };
   } catch (err) {
     e.free();
     throw err;
@@ -1272,8 +1281,8 @@ export function grayIcc(e: Engine): Uint8Array | null {
 
 // ag-psd writes RGB/8-bit; Grayscale, 16/32 bits and saved channels are finished by psd/depth.ts.
 // `psb` writes the large document format (smart object sources, D5).
-// `animation`: the document's Window > Timeline frames.
-export function exportPsd(e: Engine, opts: { psb?: boolean; animation?: Animation } = {}): { bytes: Uint8Array<ArrayBuffer>; warnings: string[] } {
+// `animation`: the document's Window > Timeline frames; `video`/`audio`: its video timeline and audio track.
+export function exportPsd(e: Engine, opts: { psb?: boolean; animation?: Animation; video?: VideoTimeline; audio?: StoredAudio | null } = {}): { bytes: Uint8Array<ArrayBuffer>; warnings: string[] } {
   ensureCanvas();
   const w = e.width(), h = e.height();
   const duotone = duotoneOf(e), depth = e.depth() as Depth, gray = grayDoc(e) || !!duotone;
@@ -1318,6 +1327,7 @@ export function exportPsd(e: Engine, opts: { psb?: boolean; animation?: Animatio
     })),
   };
   if (opts.animation) animationOut(psd, manifest.layers, opts.animation);
+  const timelineBlock = opts.video ? timelineOut(psd, manifest.layers, opts.video, opts.audio ?? null) : null;
   if (x.files.size) psd.linkedFiles = [...x.files.values()];
   if (x.fx.length) psd.filterEffectsMasks = x.fx;
   const artboards = manifest.layers.filter(n => n.artboard).length;
@@ -1337,5 +1347,7 @@ export function exportPsd(e: Engine, opts: { psb?: boolean; animation?: Animatio
   if (out) {
     bytes = finishPsd(bytes, { psb: !!opts.psb, depth, gray, width: w, height: h, ...out, extras, ...(duotone ? { duotone: duotoneData(duotone) } : {}) }) as Uint8Array<ArrayBuffer>;
   }
-  return { bytes: manifest.paths.length ? writeSavedPaths(bytes, manifest.paths, w, h) : bytes, warnings };
+  if (manifest.paths.length) bytes = writeSavedPaths(bytes, manifest.paths, w, h);
+  if (timelineBlock) bytes = psdWithResource(bytes, TIMELINE_RESOURCE, timelineBlock) as Uint8Array<ArrayBuffer>;
+  return { bytes, warnings };
 }

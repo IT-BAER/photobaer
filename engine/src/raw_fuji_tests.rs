@@ -139,65 +139,83 @@ impl Enc {
 }
 
 impl Coder for Enc {
-    fn diff(&mut self, p: &Params, k: u32, line: usize, pos: usize, pred: i32, neg: bool) -> Result<i32, String> {
+    // Codes the difference that reconstructs the target best: the nearest multiple of the table's step,
+    // wrapped into the coded range.
+    fn diff(&mut self, p: &Params, q: &Qt, k: u32, line: usize, pos: usize, pred: i32, neg: bool) -> Result<i32, String> {
         let v = i32::from(self.t[line * (p.lw + 2) + 1 + pos]);
-        let mut d = if neg { pred - v } else { v - pred };
-        if d >= p.total / 2 {
-            d -= p.total;
-        } else if d < -p.total / 2 {
-            d += p.total;
+        let m = 2 * q.base + 1;
+        let d0 = if neg { pred - v } else { v - pred };
+        let mut d = (d0 + if d0 >= 0 { q.base } else { -q.base }) / m;
+        if d >= q.total / 2 {
+            d -= q.total;
+        } else if d < -q.total / 2 {
+            d += q.total;
         }
         let code = if d >= 0 { 2 * d } else { -2 * d - 1 };
-        if code >> k < p.limit {
+        let limit = p.max_bits - q.bits as i32 - 1;
+        if code >> k < limit {
             self.put(0, (code >> k) as u32);
             self.put(1, 1);
             self.put(code & ((1 << k) - 1), k);
         } else {
-            self.put(0, p.limit as u32);
+            self.put(0, limit as u32);
             self.put(1, 1);
-            self.put(code - 1, p.bits);
+            self.put(code - 1, q.bits);
         }
         Ok(d)
     }
 }
 
-// The compressed stream (header, block sizes, blocks) of `img`, `w` x `h`, mosaicked with `cfa`.
-fn compress(img: &[u16], w: usize, h: usize, bits: u32, cfa: &Cfa) -> Vec<u8> {
+// The compressed stream (header, block sizes, q bases, blocks) of `img`, `w` x `h`, mosaicked with `cfa`;
+// lossy when `qb` gives the quantization base of every 6-row group.
+fn compress_q(img: &[u16], w: usize, h: usize, bits: u32, cfa: &Cfa, qb: Option<&[u8]>) -> Vec<u8> {
     let xtrans = cfa.n == 6;
-    let p = Params::new(xtrans, bits);
+    let p = Params::new(xtrans, bits, qb.is_none());
     let blocks = w.div_ceil(BLOCK);
-    let mut data = Vec::new();
-    let mut sizes = Vec::new();
+    let (lines, mut data, mut sizes) = (h / 6, Vec::new(), Vec::new());
     for blk in 0..blocks {
-        let bw = BLOCK.min(w - blk * BLOCK);
+        let width = BLOCK.min(w - blk * BLOCK);
         let mut e = Enc { t: vec![0; LINES * (p.lw + 2)], out: Vec::new(), acc: 0, n: 0 };
-        let mut buf = vec![0u16; LINES * (p.lw + 2)];
-        let (mut ge, mut go) = ([[(p.max_diff, 1); 41]; 3], [[(p.max_diff, 1); 41]; 3]);
-        for g in 0..h / 6 {
+        let mut st = Block::new(&p);
+        for g in 0..lines {
+            if let Some(qb) = qb {
+                st.base(&p, i32::from(qb[g]), g == 0);
+            }
             e.t.fill(0);
             for r in 0..6 {
-                for x in 0..bw {
+                for x in 0..width {
                     let (line, pos) = slot(&p, cfa, r, x);
                     e.t[line * (p.lw + 2) + 1 + pos] = img[(g * 6 + r) * w + blk * BLOCK + x];
                 }
             }
-            group(&mut e, &p, &mut buf, &mut ge, &mut go).unwrap();
-            advance(&p, &mut buf);
+            group(&mut e, &p, &mut st).unwrap();
+            advance(&p, &mut st.buf);
         }
         e.flush();
         sizes.push(e.out.len());
         data.extend(e.out);
     }
-    let mut b = vec![0x49, 0x53, 1, if xtrans { 16 } else { 0 }, bits as u8];
+    let mut b = vec![0x49, 0x53, u8::from(qb.is_none()), if xtrans { 16 } else { 0 }, bits as u8];
     for v in [h, blocks * BLOCK, w, BLOCK] {
         b.extend((v as u16).to_be_bytes());
     }
     b.push(blocks as u8);
-    b.extend(((h / 6) as u16).to_be_bytes());
+    b.extend((lines as u16).to_be_bytes());
     sizes.iter().for_each(|s| b.extend((*s as u32).to_be_bytes()));
     b.resize(b.len().div_ceil(16) * 16, 0);
+    if let Some(qb) = qb {
+        for _ in 0..blocks {
+            let mut row = qb[..lines].to_vec();
+            row.resize(lines.div_ceil(16) * 16, 0);
+            b.extend(row);
+        }
+    }
     b.extend(data);
     b
+}
+
+fn compress(img: &[u16], w: usize, h: usize, bits: u32, cfa: &Cfa) -> Vec<u8> {
+    compress_q(img, w, h, bits, cfa, None)
 }
 
 fn xtrans_tag() -> Vec<u8> {
@@ -219,17 +237,69 @@ fn compressed_round_trip_bayer_and_xtrans() {
 }
 
 #[test]
+fn xtrans_interpolated_positions_are_the_unfilled_slots() {
+    // An even line position is interpolated exactly when no pixel of the 6-row group is stored there.
+    let p = Params::new(true, 14, true);
+    let cfa = Cfa { n: 6, p: XT.to_vec() };
+    let mut filled = vec![false; LINES * p.lw];
+    for r in 0..6 {
+        for x in 0..BLOCK {
+            let (line, pos) = slot(&p, &cfa, r, x);
+            filled[line * p.lw + pos] = true;
+        }
+    }
+    for line in (R0 + 2..G0).chain(G0 + 2..B0).chain(B0 + 2..LINES) {
+        for pos in (0..p.lw).step_by(2) {
+            assert_eq!(interpolated(&p, line, pos), !filled[line * p.lw + pos], "line {line} pos {pos}");
+        }
+        assert!((1..p.lw).step_by(2).all(|pos| filled[line * p.lw + pos]), "odd positions of line {line}");
+    }
+}
+
+#[test]
+fn lossy_round_trip_stays_within_the_quantization_step() {
+    let (w, h) = (BLOCK + 48, 24);
+    let qb = [0u8, 1, 3, 2];
+    for (cfa, bits) in [(Cfa { n: 6, p: XT.to_vec() }, 14), (Cfa::from([0, 1, 1, 2]), 12)] {
+        let img = image(w, h, bits, 11 + bits);
+        let stream = compress_q(&img, w, h, bits, &cfa, Some(&qb));
+        let hd = comp_header(&stream).expect("valid lossy header");
+        assert!(!hd.lossless);
+        let out = decompress(&hd, &stream, &cfa).unwrap();
+        for (i, (a, b)) in out.iter().zip(&img).enumerate() {
+            let base = i32::from(qb[i / w / 6]);
+            assert!((i32::from(*a) - i32::from(*b)).abs() <= base, "pixel {i}: {a} vs {b}, base {base}, n={}", cfa.n);
+        }
+    }
+}
+
+#[test]
+fn sixteen_bit_compressed_round_trip_and_header_flag() {
+    let (w, h) = (BLOCK, 12);
+    let cfa = Cfa { n: 6, p: XT.to_vec() };
+    let img = image(w, h, 16, 3);
+    let stream = compress(&img, w, h, 16, &cfa);
+    let hd = comp_header(&stream).expect("16-bit header");
+    assert!(decompress(&hd, &stream, &cfa).unwrap() == img);
+    // Header byte 2 is the lossless flag; other values are rejected.
+    let mut bad = stream.clone();
+    bad[2] = 2;
+    assert!(comp_header(&bad).is_none());
+}
+
+#[test]
 fn hand_built_stream_decodes() {
     // A fresh 12-bit gradient set (64, 1) reads a 6-bit suffix after the unary prefix;
     // "1 000000" codes difference 0.
-    let p = Params::new(false, 12);
-    assert_eq!(bit_diff(p.max_diff, 1), 6);
+    let p = Params::new(false, 12, true);
+    let q = Qt::main(p.max, 0);
+    assert_eq!(bit_diff(max_diff(q.total), 1), 6);
     let mut bits = BitIn { b: &[0b1000_0001, 0b0101_0000], pos: 0, bit: 0 };
-    let d = Coder::diff(&mut bits, &p, 6, 0, 0, 0, false).unwrap();
+    let d = Coder::diff(&mut bits, &p, &q, 6, 0, 0, 0, false).unwrap();
     assert_eq!(d, 0);
     // "1 010100" (code 20) is difference +10; codes are zigzag, odd ones negative.
-    assert_eq!(Coder::diff(&mut bits, &p, 6, 0, 0, 0, false).unwrap(), 10);
-    assert!(Coder::diff(&mut bits, &p, 6, 0, 0, 0, false).is_err());
+    assert_eq!(Coder::diff(&mut bits, &p, &q, 6, 0, 0, 0, false).unwrap(), 10);
+    assert!(Coder::diff(&mut bits, &p, &q, 6, 0, 0, 0, false).is_err());
 }
 
 #[test]
@@ -252,15 +322,20 @@ fn raf_uncompressed_xtrans_with_crop_wb_and_orientation() {
 }
 
 #[test]
-fn raf_bare_big_endian_bayer_and_gray_world() {
+fn raf_bare_samples_in_either_byte_order_and_gray_world() {
     let (w, h) = (8, 6);
     let img: Vec<u16> = (0..w * h).map(|i| if (i / w) % 2 == 0 && i % 2 == 0 { 4000 } else { 1000 + i as u16 }).collect();
-    let data: Vec<u8> = img.iter().flat_map(|v| v.to_be_bytes()).collect();
+    // The S5Pro writes little-endian samples; the order is told by the smoother reading.
+    for le in [true, false] {
+        let data: Vec<u8> = img.iter().flat_map(|v| if le { v.to_le_bytes() } else { v.to_be_bytes() }).collect();
+        assert_eq!(parse(&raf(&[(0x100, pair(h as u16, w as u16))], &data, &[])).unwrap().data, img, "le {le}");
+    }
+    let data: Vec<u8> = img.iter().flat_map(|v| v.to_le_bytes()).collect();
     let b = raf(&[(0x100, pair(h as u16, w as u16))], &data, &[]);
     let f = parse(&b).unwrap();
     assert_eq!((f.w, f.h, f.cfa.n, f.orient), (w, h, 2, 1));
-    assert_eq!(f.data, img);
-    let (s, d, _) = sensor(&b).unwrap();
+    let (s, d, _, diag) = sensor(&b).unwrap();
+    assert_eq!(diag, None);
     assert_eq!((s.w, s.h), (w, h));
     assert!(d.wb[0] < d.wb[1], "gray world lowers the bright red channel: {:?}", d.wb);
 }
@@ -297,6 +372,123 @@ fn truncated_and_corrupt_input_errors_without_panics() {
             c[i] ^= 1 << (lcg(&mut s) % 8);
             let _ = decode(&c);
         }
+    }
+}
+
+#[test]
+fn superccd_samples_land_on_the_rotated_canvas() {
+    // 20 x 10 raw samples for a 16 x 8 image: left margin 2, top margin 0, 8 columns along the diagonal.
+    let (w, h) = (20, 10);
+    let img: Vec<u16> = (0..w * h).map(|i| 100 + i as u16).collect();
+    let data: Vec<u8> = img.iter().flat_map(|v| v.to_be_bytes()).collect();
+    for layout in [false, true] {
+        let meta = [(0x100, pair(h as u16, w as u16)), (0x121, pair(8, 16)), (0x130, vec![if layout { 0x80 } else { 0 }, 0]), (0x2ff0, [300u16, 450, 300, 600].iter().flat_map(|v| v.to_be_bytes()).collect())];
+        let b = raf(&meta, &data, &[]);
+        let f = parse(&b).unwrap();
+        let fw = if layout { 16 } else { 8 };
+        assert_eq!((f.diag, f.w, f.h), (Some(fw), (8 >> usize::from(layout)) + fw, (8 >> usize::from(layout)) + fw - 1));
+        let mut placed = 0;
+        for row in 0..h {
+            for col in 0..fw << usize::from(!layout) {
+                let (y, x, f8) = (row as isize, col as isize, fw as isize);
+                let (r, c) = if layout { (f8 - 1 - x + (y >> 1), x + ((y + 1) >> 1)) } else { (f8 - 1 + y - (x >> 1), y + ((x + 1) >> 1)) };
+                if r >= 0 && c >= 0 && (r as usize) < f.h && (c as usize) < f.w {
+                    assert_eq!(f.data[r as usize * f.w + c as usize], img[row * w + col + 2], "layout {layout} row {row} col {col}");
+                    placed += 1;
+                }
+            }
+        }
+        assert!(placed >= 8 * 16 / 2, "layout {layout}: {placed} samples placed");
+        assert_eq!(f.cfa, Cfa::from([1, 2, 0, 1]));
+        // Developed and turned back: fw / sin 45 wide, (canvas height - fw) / sin 45 high.
+        let r = decode(&b).unwrap();
+        let s = 0.5f64.sqrt();
+        assert_eq!((r.w, r.h), ((fw as f64 / s) as usize, ((f.h - fw) as f64 / s) as usize));
+    }
+}
+
+#[test]
+fn unrotate_turns_the_canvas_back() {
+    // A canvas whose value is its row: rows of the turned image run along the canvas diagonal.
+    let (w, h, fw) = (16, 15, 8);
+    let rgb: Vec<u16> = (0..w * h).flat_map(|i| [(i / w * 100) as u16; 3]).collect();
+    let (out, ow, oh) = unrotate(rgb, w, h, Some(fw));
+    assert_eq!((ow, oh), (11, 9));
+    // Output pixel (row, col) samples canvas row fw + (row - col) / sqrt 2, bilinearly.
+    let s = 0.5f64.sqrt();
+    for (row, col) in [(0, 0), (4, 2), (8, 1)] {
+        let r = fw as f64 + (row as f64 - col as f64) * s;
+        assert!((f64::from(out[(row * ow + col) * 3]) - r * 100.0).abs() <= 1.0, "({row}, {col})");
+    }
+    let (same, sw, sh) = unrotate(vec![1, 2, 3], 1, 1, None);
+    assert_eq!((same, sw, sh), (vec![1, 2, 3], 1, 1));
+}
+
+#[test]
+fn fuji_14bit_packing_reads_little_endian_words() {
+    let (w, h) = (8, 4);
+    let img: Vec<u16> = (0..w * h).map(|i| (i as u16 * 977 + 3) & 0x3FFF).collect();
+    let stride = w * 14 / 8;
+    let mut data = Vec::new();
+    for r in 0..h {
+        let (mut row, mut acc, mut n) = (Vec::new(), 0u32, 0);
+        for v in &img[r * w..(r + 1) * w] {
+            (acc, n) = ((acc << 14) | u32::from(*v), n + 14);
+            while n >= 8 {
+                n -= 8;
+                row.push((acc >> n) as u8);
+            }
+        }
+        row.chunks_exact_mut(4).for_each(|c| c.reverse());
+        assert_eq!(row.len(), stride);
+        data.extend(row);
+    }
+    let b = raf(&[(0x100, pair(h as u16, w as u16))], &data, &[]);
+    assert!(parse(&b).unwrap().data == img);
+}
+
+// The X-Trans same-color 5x5 mean, for comparison: camera RGB per pixel.
+fn mean5(v: &[f32], w: usize, h: usize, cfa: &Cfa) -> Vec<f32> {
+    let mut out = vec![0f32; w * h * 3];
+    for y in 0..h {
+        for x in 0..w {
+            let (mut sum, mut cnt) = ([0f32; 3], [0f32; 3]);
+            for yy in y.saturating_sub(2).min(h - 5)..(y.saturating_sub(2).min(h - 5) + 5) {
+                for xx in x.saturating_sub(2).min(w - 5)..(x.saturating_sub(2).min(w - 5) + 5) {
+                    sum[cfa.at(yy, xx)] += v[yy * w + xx];
+                    cnt[cfa.at(yy, xx)] += 1.0;
+                }
+            }
+            for c in 0..3 {
+                out[(y * w + x) * 3 + c] = if c == cfa.at(y, x) { v[y * w + x] } else { sum[c] / cnt[c] };
+            }
+        }
+    }
+    out
+}
+
+#[test]
+fn xtrans_demosaic_beats_the_same_color_mean() {
+    let (w, h) = (60, 48);
+    let cfa = Cfa { n: 6, p: XT.to_vec() };
+    let mosaic = |f: &dyn Fn(usize, usize) -> [f32; 3]| -> (Vec<f32>, Vec<[f32; 3]>) {
+        let truth: Vec<[f32; 3]> = (0..w * h).map(|i| f(i / w, i % w)).collect();
+        ((0..w * h).map(|i| truth[i][cfa.at(i / w, i % w)]).collect(), truth)
+    };
+    let inner = |i: usize| (8..h - 8).contains(&(i / w)) && (8..w - 8).contains(&(i % w));
+    // A smooth color ramp, white balanced while interpolating: small error everywhere.
+    let wb = [1.5, 1.0, 2.0];
+    let (v, truth) = mosaic(&|y, x| [(0.2 + 0.5 * x as f32 / w as f32) / wb[0], 0.3 + 0.4 * y as f32 / h as f32, (0.7 - 0.3 * (x + y) as f32 / (w + h) as f32) / wb[2]]);
+    let out = demosaic(&v, w, h, &cfa, wb);
+    let worst = (0..w * h).filter(|i| inner(*i)).flat_map(|i| (0..3).map(move |c| (i, c))).map(|(i, c)| (out[i * 3 + c] - truth[i][c]).abs() * wb[c]).fold(0.0, f32::max);
+    assert!(worst < 0.01, "ramp error {worst}");
+    // Gray vertical and diagonal edges: much less false color than the 5x5 mean.
+    let edges: [&dyn Fn(usize, usize) -> bool; 2] = [&|_, x| x >= 30, &|y, x| x + y >= 54];
+    for edge in edges {
+        let (v, _) = mosaic(&|y, x| [if edge(y, x) { 0.8 } else { 0.2 }; 3]);
+        let chroma = |rgb: &[f32]| (0..w * h).filter(|i| inner(*i)).map(|i| (rgb[i * 3] - rgb[i * 3 + 1]).abs() + (rgb[i * 3 + 2] - rgb[i * 3 + 1]).abs()).fold(0.0, f32::max);
+        let (new, old) = (chroma(&demosaic(&v, w, h, &cfa, [1.0; 3])), chroma(&mean5(&v, w, h, &cfa)));
+        assert!(new < old / 2.0, "false color {new} vs mean {old}");
     }
 }
 

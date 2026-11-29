@@ -3,6 +3,7 @@
 import { useImperativeHandle, useRef, useState, type Ref } from 'react';
 import { t } from '@lingui/core/macro';
 import { Trans } from '@lingui/react/macro';
+import { docNameOr, peekUntitled } from './app/untitled.ts';
 
 export interface DuplicateLayerChoice { name: string; dest: string; docName: string }
 export interface DuplicateLayerHandle {
@@ -24,17 +25,17 @@ export function DuplicateLayerDialog({ ref, duplicate }: { ref: Ref<DuplicateLay
       setSource(n); setCount(layers); setGroup(g); setDocs(list);
       setName(t`${n} copy`);
       setDest(list.find(d => d.active)?.key ?? 'new');
-      setDocName(t`Untitled`);
+      setDocName(peekUntitled(t`Untitled`));
       dialog.current?.showModal();
     },
   }));
   const isNew = dest === 'new';
   return (
     <dialog ref={dialog} aria-labelledby="duplicate-layer-title">
-      <form onSubmit={e => { e.preventDefault(); dialog.current?.close(); duplicate({ name: count === 1 ? name : '', dest, docName }); }}>
+      <form onSubmit={e => { e.preventDefault(); dialog.current?.close(); duplicate({ name: count === 1 ? name : '', dest, docName: isNew ? docNameOr(docName, t`Untitled`) : docName }); }}>
         <h2 id="duplicate-layer-title">{count > 1 ? <Trans>Duplicate Layers</Trans> : group ? <Trans>Duplicate Group</Trans> : <Trans>Duplicate Layer</Trans>}</h2>
         <p>{count > 1 ? <Trans>Duplicate: {count} layers</Trans> : <Trans>Duplicate: {source}</Trans>}</p>
-        {count === 1 && <label><Trans>As:</Trans> <input value={name} onChange={e => setName(e.currentTarget.value)} autoFocus /></label>}
+        <label><Trans>As:</Trans> <input value={count === 1 ? name : ''} disabled={count > 1} onChange={e => setName(e.currentTarget.value)} autoFocus={count === 1} /></label>
         <fieldset>
           <legend><Trans>Destination</Trans></legend>
           <label><Trans>Document:</Trans>{' '}

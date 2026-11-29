@@ -1516,6 +1516,10 @@ msgstr "Kaynak Görüntüleri Otomatik Olarak Hizalamayı Dene"
 msgid "Audio"
 msgstr "Ses"
 
+#: app/src/i18n/errors.ts
+msgid "audio clips of the video timeline could not be read and were dropped"
+msgstr "video zaman çizelgesinin ses klipleri okunamadı ve atıldı"
+
 #: app/src/AudioTrackRow.tsx
 msgid "Audio Track"
 msgstr "Ses İzi"
@@ -1679,6 +1683,7 @@ msgid "B44 EXR channels with pLinear set are not supported."
 msgstr "pLinear ayarlı B44 EXR kanalları desteklenmiyor."
 
 #: app/src/app/Dialogs.tsx
+#: app/src/app/layerName.ts
 #: app/src/filters/GalleryStack.tsx
 #: app/src/filters/labels.ts
 #: app/src/i18n/choices.ts
@@ -3034,6 +3039,7 @@ msgstr "Klonlama Damgası"
 #: app/src/app/menus.ts
 #: app/src/HelpDialogs.tsx
 #: app/src/NewDocumentDialog.tsx
+#: app/src/ScriptDialogs.tsx
 msgid "Close"
 msgstr "Kapat"
 
@@ -3231,6 +3237,14 @@ msgstr "Renk Arama"
 #: app/src/FileDialogs.tsx
 msgid "Color Management"
 msgstr "Renk Yönetimi"
+
+#: app/src/app/colorSettings.ts
+msgid "Color Management Off"
+msgstr "Renk Yönetimi Kapalı"
+
+#: app/src/app/colorSettings.ts
+msgid "Color management off: document numbers are kept and go to the display unchanged. sRGB stands in for monitor RGB; CMYK is U.S. SWOP Coated Grade 5."
+msgstr "Renk yönetimi kapalı: belge değerleri korunur ve ekrana değiştirilmeden gönderilir. sRGB, monitör RGB’sinin yerini alır; CMYK, U.S. SWOP Coated Grade 5’tir."
 
 #: app/src/app/colorSettings.ts
 msgid "Color management off: document numbers go to the display unchanged. For screen work without an ICC workflow."
@@ -3468,6 +3482,10 @@ msgstr "Kısıtlamalar"
 #: app/src/filters/labels.ts
 msgid "Conté Crayon"
 msgstr "Conté Boya Kalemi"
+
+#: app/src/app/colorSettings.ts
+msgid "Content for the web: sRGB and Gray Gamma 2.2, embedded profiles are kept. CMYK is U.S. SWOP Coated Grade 5."
+msgstr "Web içeriği: sRGB ve Gray Gamma 2.2, gömülü profiller korunur. CMYK, U.S. SWOP Coated Grade 5’tir."
 
 #: app/src/app/helpers.ts
 #: app/src/i18n/choices.ts
@@ -5083,12 +5101,25 @@ msgid "Down"
 msgstr "Aşağı"
 
 #: app/src/ai/ModelDialog.tsx
+#: app/src/CheckSpellingDialog.tsx
 msgid "Download"
 msgstr "İndir"
+
+#: app/src/CheckSpellingDialog.tsx
+msgid "Download a dictionary:"
+msgstr "Bir sözlük indir:"
+
+#: app/src/filters/LensTools.tsx
+msgid "Download lensfun database"
+msgstr "lensfun veritabanını indir"
 
 #: app/src/ai/ModelDialog.tsx
 msgid "Download the model once ({size} MB from {host}, licence {licence})? It is kept in this browser and also works offline."
 msgstr "Model bir kez indirilsin mi ({size} MB, {host} kaynağından, lisans {licence})? Bu tarayıcıda saklanır ve çevrimdışı da çalışır."
+
+#: app/src/filters/LensTools.tsx
+msgid "Downloading… {done} of {total}"
+msgstr "İndiriliyor… {done} / {total}"
 
 #: app/src/BatchDialog.tsx
 #: app/src/ExportDialogs.tsx
@@ -5448,6 +5479,10 @@ msgstr "Kabartma"
 msgid "Empty layers cannot become frames."
 msgstr "Boş katmanlar kareye dönüştürülemez."
 
+#: app/src/app/colorSettings.ts
+msgid "Emulate Photoshop 4"
+msgstr "Photoshop 4’ü Taklit Et"
+
 #: app/src/LayerStyleDialog.tsx
 #: app/src/shell/BrushPanels.tsx
 msgid "Enable {label}"
@@ -5592,6 +5627,10 @@ msgstr "Temel Öğeler"
 #: app/src/ExportDialogs.tsx
 msgid "Estimate"
 msgstr "Tahmin"
+
+#: app/src/app/colorSettings.ts
+msgid "Europe Prepress Defaults"
+msgstr "Avrupa Baskı Öncesi Varsayılanları"
 
 #: app/src/filters/GalleryStack.tsx
 msgid "Even Fields"
@@ -8094,6 +8133,10 @@ msgstr "Sarmaşık"
 msgid "Jag"
 msgstr "Tırtık"
 
+#: app/src/app/colorSettings.ts
+msgid "Japan Prepress Defaults"
+msgstr "Japonya Baskı Öncesi Varsayılanları"
+
 #. placeholder {0}: bytes(env.performance.memory.jsHeapSizeLimit)
 #: app/src/app/systemInfo.ts
 msgid "JavaScript heap limit: {0}"
@@ -8594,6 +8637,10 @@ msgstr "Mercek Profili"
 msgid "Lens Type"
 msgstr "Mercek Türü"
 
+#: app/src/filters/LensTools.tsx
+msgid "lensfun database, <0>{license}</0>"
+msgstr "lensfun veritabanı, <0>{license}</0>"
+
 #: app/src/app/newDocument.ts
 msgid "Letter"
 msgstr "Letter"
@@ -8628,6 +8675,10 @@ msgstr "Düzeyler"
 #: app/src/App.tsx
 msgid "License"
 msgstr "Lisans"
+
+#: app/src/CheckSpellingDialog.tsx
+msgid "License: <0>{license}</0>"
+msgstr "Lisans: <0>{license}</0>"
 
 #: app/src/app/Dialogs.tsx
 msgid "Licenses"
@@ -9715,6 +9766,10 @@ msgstr "Tek Tonlu"
 msgid "More Points"
 msgstr "Daha Fazla Nokta"
 
+#: app/src/ColorDialog.tsx
+msgid "More Presets"
+msgstr "Diğer Hazır Ayarlar"
+
 #: app/src/filters/labels.ts
 msgid "Mosaic"
 msgstr "Mozaik"
@@ -9811,6 +9866,10 @@ msgstr "Seçimi Taşı"
 #: app/src/i18n/history.ts
 msgid "Move Selection Copy"
 msgstr "Seçim Kopyasını Taşı"
+
+#: app/src/i18n/errors.ts
+msgid "Move the playhead inside a clip to split it."
+msgstr "Bölmek için oynatma kafasını bir klibin içine taşıyın."
 
 #: app/src/shell/DeformSession.tsx
 msgid "Move the selected pins backward"
@@ -10685,16 +10744,16 @@ msgid "Onion Skin (O)"
 msgstr "Soğan Kabuğu (O)"
 
 #: app/src/i18n/errors.ts
+msgid "Only pixel layers and groups without a position lock can be keyframed for position."
+msgstr "Konum için yalnızca konum kilidi olmayan piksel katmanlarına ve gruplara anahtar kare eklenebilir."
+
+#: app/src/i18n/errors.ts
 msgid "Only pixel layers and smart objects can be warped."
 msgstr "Yalnızca piksel katmanları ve akıllı nesneler çarpıtılabilir."
 
 #: app/src/i18n/errors.ts
 msgid "Only pixel layers and smart objects can become frames."
 msgstr "Yalnızca piksel katmanları ve akıllı nesneler kareye dönüştürülebilir."
-
-#: app/src/i18n/errors.ts
-msgid "Only pixel layers without a position lock can be keyframed for position."
-msgstr "Konum için anahtar kareler yalnızca konum kilidi olmayan piksel katmanlarına eklenebilir."
 
 #: app/src/i18n/errors.ts
 msgid "only the first pattern overlay is stored in PSD"
@@ -11433,6 +11492,14 @@ msgstr "Photomerge için en az iki piksel katmanı gerekir."
 msgid "Photomerge…"
 msgstr "Photomerge…"
 
+#: app/src/app/colorSettings.ts
+msgid "Photoshop 4 behavior: color management off and Gray Gamma 1.8. sRGB stands in for Photoshop 4's monitor RGB, and U.S. SWOP Coated Grade 5 for its built-in SWOP CMYK."
+msgstr "Photoshop 4 davranışı: renk yönetimi kapalı ve Gray Gamma 1.8. sRGB, Photoshop 4’ün monitör RGB’sinin yerini alır; U.S. SWOP Coated Grade 5 ise yerleşik SWOP CMYK’nın yerini alır."
+
+#: app/src/app/colorSettings.ts
+msgid "Photoshop 5 Default Spaces"
+msgstr "Photoshop 5 Varsayılan Alanları"
+
 #: app/src/filters/labels.ts
 msgid "Photoshop Filter"
 msgstr "Photoshop Filtresi"
@@ -11749,6 +11816,18 @@ msgstr "Tercihler"
 #: app/src/App.tsx
 msgid "Preparing to print…"
 msgstr "Yazdırmaya hazırlanıyor…"
+
+#: app/src/app/colorSettings.ts
+msgid "Prepress in Europe: Adobe RGB and Dot Gain 15%, mismatches and missing profiles are asked about. Euroscale Coated is not available; U.S. SWOP Coated Grade 3 is the closest CMYK profile here."
+msgstr "Avrupa’da baskı öncesi: Adobe RGB ve Dot Gain 15%, uyuşmazlıklar ve eksik profiller sorulur. Euroscale Coated kullanılamaz; burada en yakın CMYK profili U.S. SWOP Coated Grade 3’tür."
+
+#: app/src/app/colorSettings.ts
+msgid "Prepress in Japan: Adobe RGB, Dot Gain 15% and the Perceptual intent, mismatches and missing profiles are asked about. Japan Standard CMYK is not available; U.S. SWOP Coated Grade 3 is the closest CMYK profile here."
+msgstr "Japonya’da baskı öncesi: Adobe RGB, Dot Gain 15% ve Algısal niyet, uyuşmazlıklar ve eksik profiller sorulur. Japan Standard CMYK kullanılamaz; burada en yakın CMYK profili U.S. SWOP Coated Grade 3’tür."
+
+#: app/src/app/colorSettings.ts
+msgid "Prepress in the United States: Adobe RGB, U.S. SWOP Coated Grade 5 and Dot Gain 20%. Embedded profiles are kept, and mismatches and missing profiles are asked about."
+msgstr "Amerika Birleşik Devletleri’nde baskı öncesi: Adobe RGB, U.S. SWOP Coated Grade 5 ve Dot Gain 20%. Gömülü profiller korunur; uyuşmazlıklar ve eksik profiller sorulur."
 
 #: app/src/filters/labels.ts
 msgid "Preserve"
@@ -14505,6 +14584,14 @@ msgstr "Döndür"
 msgid "Spin Blur"
 msgstr "Çevirerek Bulanıklaştırma"
 
+#: app/src/TimelinePanel.tsx
+msgid "Split at Playhead"
+msgstr "Oynatma Kafasından Böl"
+
+#: app/src/i18n/history.ts
+msgid "Split Clip"
+msgstr "Klibi Böl"
+
 #: app/src/shell/TransformBar.tsx
 msgid "Split crosswise"
 msgstr "Çapraz böl"
@@ -15311,6 +15398,10 @@ msgid "The artboard is outside the canvas."
 msgstr "Çalışma yüzeyi tuvalin dışında."
 
 #: app/src/i18n/errors.ts
+msgid "The audio track is malformed."
+msgstr "Ses izi bozuk."
+
+#: app/src/i18n/errors.ts
 msgid "The BMP file would be larger than 4 GB."
 msgstr "BMP dosyası 4 GB'tan büyük olurdu."
 
@@ -15349,6 +15440,10 @@ msgstr "Yapıştırdığınız verilerde hedef belgeyle eşleşmeyen gömülü b
 #: app/src/i18n/errors.ts
 msgid "The destination document is no longer open."
 msgstr "Hedef belge artık açık değil."
+
+#: app/src/app/dictStore.ts
+msgid "The dictionary download failed (HTTP {status})."
+msgstr "Sözlük indirme başarısız oldu (HTTP {status})."
 
 #: app/src/ColorDialog.tsx
 msgid "The document “{askFile}” has an embedded color profile that does not match the current {askSpace} working space."
@@ -15542,6 +15637,14 @@ msgstr "Katmanda piksel yok."
 msgid "The layer has no track in the timeline."
 msgstr "Katmanın zaman çizelgesinde izi yok."
 
+#: app/src/filters/lensProfiles.ts
+msgid "The lens profile download failed (HTTP {status})."
+msgstr "Mercek profili indirme başarısız oldu (HTTP {status})."
+
+#: app/src/filters/lensProfiles.ts
+msgid "The lens profile download returned no files."
+msgstr "Mercek profili indirme hiçbir dosya döndürmedi."
+
 #: app/src/app/presetManager.ts
 msgid "The library is limited to {max} presets."
 msgstr "Kitaplık en fazla {max} hazır ayarla sınırlı."
@@ -15660,6 +15763,10 @@ msgstr "Ölçeklenen yerine geçecek görüntü çok büyük."
 msgid "The script asks for a file."
 msgstr "Komut dosyası bir dosya istiyor."
 
+#: app/src/ScriptDialogs.tsx
+msgid "The script asks for a folder."
+msgstr "Betik bir klasör istiyor."
+
 #: app/src/app/presetManager.ts
 msgid "The section holds too many presets ({max} at most)."
 msgstr "Bölümde çok fazla hazır ayar var (en fazla {max})."
@@ -15737,12 +15844,24 @@ msgid "The video layer is no longer in the document."
 msgstr "Video katmanı artık belgede değil."
 
 #: app/src/i18n/errors.ts
+msgid "the video timeline could not be read and was not opened"
+msgstr "video zaman çizelgesi okunamadı ve açılmadı"
+
+#: app/src/i18n/errors.ts
+msgid "the video timeline was changed in another app: transitions and photobaer settings were not kept"
+msgstr "video zaman çizelgesi başka bir uygulamada değiştirildi: geçişler ve photobaer ayarları korunmadı"
+
+#: app/src/i18n/errors.ts
 msgid "The warped image exceeds the rendering limit."
 msgstr "Eğriltilmiş görüntü oluşturma sınırını aşıyor."
 
 #: app/src/i18n/errors.ts
 msgid "The work area must lie inside the duration and end after it starts."
 msgstr "Çalışma alanı süre içinde olmalı ve başladıktan sonra bitmelidir."
+
+#: app/src/app/colorSettings.ts
+msgid "The working spaces of Photoshop 5: sRGB and Gray Gamma 2.2; mismatches are asked about when opening. U.S. SWOP Coated Grade 5 stands in for Photoshop 5's default CMYK."
+msgstr "Photoshop 5’in çalışma alanları: sRGB ve Gray Gamma 2.2; açılırken uyuşmazlıklar sorulur. U.S. SWOP Coated Grade 5, Photoshop 5’in varsayılan CMYK’sının yerini alır."
 
 #: app/src/FileDialogs.tsx
 msgid "The XMP is not well-formed. Correct it before you leave Raw Data."
@@ -15779,6 +15898,10 @@ msgstr "Dönüştürülecek yol yok."
 #: app/src/i18n/errors.ts
 msgid "There is no previous Indexed Color palette."
 msgstr "Önceki Dizinlenmiş Renk paleti yok."
+
+#: app/src/i18n/errors.ts
+msgid "There is no such clip."
+msgstr "Böyle bir klip yok."
 
 #: app/src/i18n/errors.ts
 msgid "There is no such keyframe."
@@ -16436,6 +16559,10 @@ msgctxt "preferences"
 msgid "Type…"
 msgstr "Metin…"
 
+#: app/src/app/colorSettings.ts
+msgid "U.S. Prepress Defaults"
+msgstr "ABD Baskı Öncesi Varsayılanları"
+
 #: app/src/filters/GalleryStack.tsx
 msgid "Unaltered Image"
 msgstr "Değiştirilmemiş Görüntü"
@@ -16620,6 +16747,7 @@ msgstr "Etiketsiz ({assumed} olarak kabul edilir)"
 msgid "Untagged {mode}"
 msgstr "Etiketsiz {mode}"
 
+#: app/src/App.tsx
 #: app/src/DuplicateLayerDialog.tsx
 #: app/src/NewDocumentDialog.tsx
 msgid "Untitled"
@@ -17083,6 +17211,10 @@ msgstr "Dalga Boyu Min."
 #: app/src/ModeDialog.tsx
 msgid "Web"
 msgstr "Web"
+
+#: app/src/app/colorSettings.ts
+msgid "Web Graphics Defaults"
+msgstr "Web Grafikleri Varsayılanları"
 
 #: app/src/app/newDocument.ts
 msgid "Web Large"

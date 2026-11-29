@@ -77,11 +77,11 @@ loop over thousands of layers is slower than in Photoshop; Stop Script ends the 
 | Area | ExtendScript (`.jsx`) | UXP (`.psjs`) |
 |------|------------------------|-----------------|
 | Entry | `app`, plus `activeDocument`, `documents`, `preferences` as globals | `require('photoshop')`: `app`, `action.batchPlay`, `core.executeAsModal`, `constants`; top-level `await` works |
-| Application | `activeDocument` (get/set), `documents` (`add`, `getByName`), `foregroundColor`, `backgroundColor`, `preferences.rulerUnits`, `displayDialogs`, `open(file)`, `openDialog()` | the same, plus `createDocument`, `showAlert`; methods return promises |
-| Document | `name`, `width`, `height` (UnitValue in the ruler units), `resolution`, `mode`, `bitsPerChannel`, `layers`, `artLayers`, `layerSets`, `activeLayer`, `selection`, `resizeImage`, `resizeCanvas`, `crop`, `trim`, `flatten`, `mergeVisibleLayers`, `flipCanvas`, `rotateCanvas`, `changeMode`, `convertProfile`, `duplicate`, `paste`, `close`, `save`, `saveAs` (JPEG, PNG, PSD, TIFF, BMP, Targa options), `exportDocument` (Save for Web JPEG/PNG), `suspendHistory` | the same with px numbers, plus `createLayer`, `createLayerGroup`, `groupLayers`, `closeWithoutSaving`, `saveAs.psd/jpg/png/bmp` |
-| Layers | `name`, `visible`, `opacity`, `fillOpacity`, `blendMode`, `kind`, `bounds`, `isBackgroundLayer`, locks, `grouped`, `translate`, `rotate`, `resize`, `duplicate`, `remove`, `move`, `merge`, `clear`, `invert`, `desaturate`, `autoContrast`, `autoLevels`, `equalize`, `posterize`, `threshold`, `adjustBrightnessContrast` and the `apply*` filters (Gaussian, Motion, Radial, Box, Smart, Surface Blur, Blur/More, Average, Add Noise, Median, Despeckle, Dust & Scratches, Sharpen/More/Edges, Unsharp Mask, High Pass, Maximum, Minimum, Offset, Find Edges, Solarize, Emboss, Facet, Fragment, Mosaic, Crystallize, Pointillize, Pinch, Twirl, Spherize, Ripple, Clouds, Difference Clouds, Fibers) | the same, plus `delete`, `scale`, `bringToFront`, `sendToBack` |
-| Selection | `select`, `selectAll`, `deselect`, `invert`, `feather`, `expand`, `contract`, `smooth`, `fill`, `stroke`, `copy`, `cut`, `clear`, `bounds` | the same, plus `selectRectangle`, `selectEllipse`, `selectPolygon`, `inverse` |
-| Values | `SolidColor` (`rgb`, `hsb`, `cmyk`, `lab`, `gray`), `RGBColor`, `HSBColor`, `CMYKColor`, `UnitValue`, the enums (`BlendMode`, `LayerKind`, `SaveOptions`, `ResampleMethod`, `Units`, `DialogModes`, `ElementPlacement`, `AnchorPosition`, `DocumentMode`, ...) | `app.SolidColor`, `constants.*` as strings |
+| Application | `activeDocument` (get/set), `documents` (`add`, `getByName`), `foregroundColor`, `backgroundColor`, `preferences.rulerUnits`, `displayDialogs`, `open(file)`, `openDialog()`, `doAction(action, set)` | the same, plus `createDocument`, `showAlert`, `actionTree` (sets with `actions[i].play()`), `PathPointInfo`, `SubPathInfo`; methods return promises |
+| Document | `name`, `width`, `height` (UnitValue in the ruler units), `resolution`, `mode`, `bitsPerChannel`, `layers`, `artLayers`, `layerSets`, `activeLayer`, `selection`, `channels`, `componentChannels`, `pathItems`, `historyStates`, `activeHistoryState` (get/set), `resizeImage`, `resizeCanvas`, `crop`, `trim`, `flatten`, `mergeVisibleLayers`, `flipCanvas`, `rotateCanvas`, `changeMode`, `convertProfile`, `duplicate`, `paste`, `close`, `save`, `saveAs` (JPEG, PNG, PSD, TIFF, BMP, Targa options), `exportDocument` (Save for Web JPEG/PNG), `suspendHistory` | the same with px numbers, plus `createLayer`, `createLayerGroup`, `groupLayers`, `closeWithoutSaving`, `saveAs.psd/jpg/png/bmp` |
+| Layers | `name`, `visible`, `opacity`, `fillOpacity`, `blendMode`, `kind`, `bounds`, `isBackgroundLayer`, locks, `grouped`, `translate`, `rotate`, `resize`, `duplicate`, `remove`, `move`, `merge`, `clear`, `invert`, `desaturate`, `autoContrast`, `autoLevels`, `equalize`, `posterize`, `threshold`, `adjustBrightnessContrast` and the `apply*` filters (Gaussian, Motion, Radial, Box, Smart, Surface Blur, Blur/More, Average, Add Noise, Median, Despeckle, Dust & Scratches, Sharpen/More/Edges, Unsharp Mask, High Pass, Maximum, Minimum, Offset, Find Edges, Solarize, Emboss, Facet, Fragment, Mosaic, Crystallize, Pointillize, Pinch, Twirl, Spherize, Ripple, Clouds, Difference Clouds, Fibers), `textItem` (`contents`, `size`, `font`, `color`, `position`, `justification`, `kind`), `kind = LayerKind.TEXT` on an empty layer | the same, plus `delete`, `scale`, `bringToFront`, `sendToBack`, `textItem.characterStyle`, `textItem.paragraphStyle` |
+| Selection | `select`, `selectAll`, `deselect`, `invert`, `feather`, `expand`, `contract`, `smooth`, `fill`, `stroke`, `copy`, `cut`, `clear`, `bounds`, `store`, `load`, `makeWorkPath` | the same, plus `selectRectangle`, `selectEllipse`, `selectPolygon`, `inverse` |
+| Values | `SolidColor` (`rgb`, `hsb`, `cmyk`, `lab`, `gray`), `RGBColor`, `HSBColor`, `CMYKColor`, `UnitValue`, `PathPointInfo`, `SubPathInfo`, the enums (`BlendMode`, `LayerKind`, `SaveOptions`, `ResampleMethod`, `Units`, `DialogModes`, `ElementPlacement`, `AnchorPosition`, `DocumentMode`, `Justification`, `TextType`, `ChannelType`, `PathKind`, `ShapeOperation`, `PointKind`, `ToolType`, ...) | `app.SolidColor`, `constants.*` as strings |
 | Descriptors | `executeAction`, `executeActionGet`, `ActionDescriptor`, `ActionReference`, `ActionList`, `charIDToTypeID`, `stringIDToTypeID`, `typeIDToStringID` | `batchPlay` with `_obj` descriptors |
 | Globals | `$` (`writeln`/`write` to the browser console, `sleep`, `os`, `version`, `fileName`, `evalFile` of picked files), `alert`, `confirm`, `prompt`, `localize`, `File`, `Folder` | `require('uxp').storage.localFileSystem.getFileForOpening/getFileForSaving`, `entrypoints` (no-op) |
 
@@ -89,14 +89,51 @@ Descriptor events that run (same for `executeAction` and `batchPlay`): `make` (l
 (layer name, opacity, fill opacity, blend mode, visibility; the selection to all, none or a rectangle/ellipse),
 `select` (layer by target, name, ID or index; document), `delete`, `duplicate`, `hide`, `show`, `gaussianBlur`,
 `imageSize`, `canvasSize`, `fill` (foreground, background, white, black, gray, a color), `move` (by an offset),
-`flattenImage`, `mergeVisible`, `invert` and `get` (layer, document, application properties). Any other event throws
-`not supported in photobaer: action "<event>"`; `batchPlay` rejects instead of returning an error descriptor.
+`flattenImage`, `mergeVisible`, `invert`, `get` (layer, document, application properties) and `play` (an action of
+the Actions panel by action and set name). Any other event throws `not supported in photobaer: action "<event>"`.
+`batchPlay` returns `{ _obj: 'error', result, message }` for a descriptor that fails (`result` -25920 when photobaer
+does not run that event) and stops there unless `continueOnError` is set; `synchronousExecution` returns the results
+directly; with `dialogOptions: 'display'` the call rejects with the error.
 
 **Files.** Browsers do not give scripts paths. `#include`, `File.read` and `app.open` work on files the user picked
 (with the script, or in the script's own open dialog, `File.openDialog` / `getFileForOpening`); `fsName` of such a
-file is its name. `new File("~/Desktop/out.jpg")` is fine as a save target: `saveAs` downloads `out.jpg`. Writing
-text files, `Folder.selectDialog`, ScriptUI windows, BridgeTalk and `app.doAction` are not supported.
+file is its name. `new File("~/Desktop/out.jpg")` is fine as a save target: `saveAs` downloads `out.jpg`.
+`File.open('w'|'a'|'e')`, `write`, `writeln`, `close` (and UXP `entry.write`) write text files: to a file from the
+save dialog or a folder from `Folder.selectDialog` / `getFolder`, otherwise through the save picker (a download when
+the browser has no File System Access API). `encoding` takes UTF-8, UTF-16 and single-byte encodings; `lineFeed`
+applies to written line breaks. `File.saveDialog` and `Folder.selectDialog` use the File System Access API (Chrome,
+Edge, Opera); without it `File.saveDialog` asks for a name (saveAs downloads) and `Folder.selectDialog` throws.
 
-**Other limits.** The active layer starts as the top layer of the document (the editor's layer selection is not
-visible to scripts) and follows the script's own `activeLayer` changes and new layers. `foregroundColor` and
-`backgroundColor` are the script's own (black and white at start), not the toolbar's.
+**ScriptUI.** `new Window(type, title?, bounds?, properties?)` and resource strings (`new Window("dialog { text: 'Title',
+g: Group { e: EditText { text: 'x' } } }")`, also in `add`) build the window in the script worker
+(`app/src/app/scriptUi.ts`); the page renders it as a photobaer dialog. Types: `dialog` blocks in `show()`;
+`palette` and `window` do not block and stay open until `close()` or the end of the script.
+
+| Area | Supported |
+|------|-----------|
+| Containers | `group`, `panel`, `tabbedpanel` with `tab` (`selection`), `add`, `remove`, `findElement`, children by resource name |
+| Controls | `statictext`, `edittext` (`multiline`, `readonly`, `noecho`), `button`, `checkbox`, `radiobutton` (siblings exclusive), `dropdownlist` and `listbox` (`items`, `add('item' \| 'separator')`, `remove`, `removeAll`, `find`, `selection`, `multiselect`, `numberOfColumns`, `columnTitles`, `showHeaders`, `subItems`), `slider`, `scrollbar`, `progressbar` (`value`, `minvalue`, `maxvalue`), `image`, `iconbutton` (`toggle`) |
+| Layout | `orientation` (`row`, `column`, `stack`), `alignChildren`, `alignment`, `spacing`, `margins`, `preferredSize`, `size`, `bounds` (children that all have bounds are placed absolutely), `characters`, `justify`, `graphics.font` (`ScriptUI.newFont`), `graphics.foregroundColor`/`backgroundColor` (`newPen`/`newBrush` with a color) |
+| State | `text`, `value`, `enabled`, `visible`, `helpTip`, `active`, `properties.name` |
+| Events | `onClick`, `onChange`, `onChanging`, `onDoubleClick`, `addEventListener`, `notify`; window `onShow`, `onClose` (returning `false` keeps it open) |
+| Window | `show()` returns the value of `close(n)`; a button without `onClick` closes a dialog with 1 when it is the `defaultElement` (or named or labeled OK) and 2 when it is the `cancelElement` (or Cancel); Enter clicks the default element, Escape the cancel element; the close box and `close()` without a value return 2. `update()`, `center()`, `hide()`, `layout.layout()`, `Window.alert/confirm/prompt/find` |
+| ScriptUI | `version`, `environment.keyboardState` (modifier keys of the last event), `FontStyle`, `newFont`, `newImage`, `applicationFonts` |
+
+Images (`image`, `iconbutton`, `ScriptUI.newImage`, list item `image`) show a picked `File` or a path whose file name
+was picked, and PNG, GIF or JPEG data embedded as a binary string; any other path shows its name. Palette events
+(a Stop button in a progress palette) run their handlers when the script calls `update()` on the palette or shows a
+dialog; changes to a palette reach the page before the next editor request. Not supported: `treeview`,
+`flashplayer`, custom drawing (`onDraw` and the `graphics` drawing methods) and `ScriptUI.events`.
+
+**BridgeTalk.** photobaer is the only application in the browser. `BridgeTalk.appName` is `photoshop`;
+`getSpecifier`, `isRunning`, `launch`, `getStatus` (`IDLE`), `bringToFront` and `getDisplayName` answer for
+`photoshop` and `photobaer` (with or without a version); other applications are not installed (`null`, `false`,
+`ISNOTINSTALLED`). `new BridgeTalk()` with `target`, `body`, `onReceived`, `onResult`, `onError` and `send()`: a
+message to `photoshop` or `photobaer` calls `onReceived`, runs its body as a script in this app and calls `onResult`
+with the value of the body's last expression as text in `body`, all before `send()` returns true (an error in the
+body calls `onError` with its message). A message to any other target calls `onError` with
+`"<target>": application is not available in photobaer` and `send()` returns false.
+
+**Other limits.** The active layer is the editor's active layer and `activeLayer =` selects in the Layers panel;
+`foregroundColor` and `backgroundColor` are the toolbar's colors. `PathItem.strokePath` strokes 1 px with the
+foreground color; `fillPath` takes no blend mode, opacity or feather; the first history state is named Open.

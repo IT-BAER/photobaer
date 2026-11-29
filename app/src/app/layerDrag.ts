@@ -24,6 +24,10 @@ export const layerDrag = () => current;
 // A drag of layers from another document than `doc`.
 export const foreignDrag = (doc: string) => (current && current.doc !== doc ? current : null);
 
+// Every row is dragged to another document (a Background arrives as a normal layer); only a row that is
+// not the Background is reordered within its own.
+export const reorderable = (n: LayerNode) => !n.background;
+
 export type Hover = { key: string; since: number } | null;
 
 // The next hover state for a drag over tab `key` (null: no tab) at `now`, and the tab to switch to

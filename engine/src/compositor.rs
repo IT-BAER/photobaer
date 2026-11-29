@@ -4,12 +4,14 @@
 use super::*;
 use crate::geom;
 
-// Test hooks: force the per-document-tile effect path, and count effect plane renders and shape rasters.
+// Test hooks: force the per-document-tile effect path, and count effect plane renders, shape rasters
+// and region vector mask planes.
 #[cfg(test)]
 thread_local! {
     pub(super) static FX_LEGACY: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
     pub(super) static FX_RENDERS: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
     pub(super) static SHAPE_RASTERS: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+    pub(super) static VECTOR_PLANES: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
 }
 
 // ---------- compositing ----------
@@ -440,6 +442,9 @@ pub(super) struct Program {
     pub(super) payloads: Vec<(u64, Arc<Pixels>)>,
     // `Adjust` data blocks, referenced by the step's `src`.
     pub(super) data: Vec<(u64, Arc<Vec<f32>>)>,
+    // Emission state: the top buffer holds the document composite so far (the root buffer or a
+    // pass-through copy of it), where any knockout reaches the Background.
+    root: bool,
 }
 
 /// One grid tile under a styled node's padded region: a stored or pyramid tile, or the
@@ -461,7 +466,21 @@ pub(super) struct Region {
     mask_default: Option<f32>,
     // An enabled vector mask, its level and the document size; rendered on a style cache miss only.
     vector: Option<(VectorMask, u32, (u32, u32))>,
+    // The vector mask plane, rendered once for the hash and the render of a miss.
+    vplane: std::cell::OnceCell<Vec<f32>>,
     key: u64,
+}
+
+impl Region {
+    fn vector_plane(&self) -> Option<&[f32]> {
+        let (m, level, doc) = self.vector.as_ref()?;
+        let (x0, y0, n) = (self.x0, self.y0, self.n);
+        Some(self.vplane.get_or_init(|| {
+            #[cfg(test)]
+            VECTOR_PLANES.with(|c| c.set(c.get() + 1));
+            super::vector::feather_plane(m, *doc, *level, x0, y0, n, n, super::vector::FEATHER_MAX)
+        }))
+    }
 }
 
 /// What `fx_setup` derives for a styled node at one level.
@@ -575,6 +594,7 @@ impl Program {
             steps,
             payloads,
             data,
+            root: false,
         }
     }
 }
@@ -585,7 +605,22 @@ impl Program {
 pub(super) struct FxMemo {
     inputs: HashMap<u64, u64>,
     bounds: HashMap<u64, [f64; 4]>,
+    ahead: Ahead,
 }
+
+/// `fx_prerender`'s copy of the document with the layer moved off the level grid, under its key.
+/// A clone of the memo starts without it, so history snapshots never hold one.
+#[derive(Default)]
+struct Ahead(Option<Box<(u64, Document)>>);
+
+impl Clone for Ahead {
+    fn clone(&self) -> Ahead {
+        Ahead(None)
+    }
+}
+
+// Tile ids of `Ahead` copies: a block of 2^32 per copy, far above the ids a document allocates.
+static AHEAD_IDS: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(1 << 56);
 
 const FX_MEMO: usize = 4096;
 
@@ -1023,13 +1058,14 @@ impl Document {
                 }
             }
             Kind::Group(children) => {
+                self.deep_punches(children, prog);
                 prog.steps.push(Step::new(Op::PushTransparent));
                 if let Some(t) = node.artboard.as_ref().and_then(|a| self.artboard_tile(a, prog.level, prog.tx, prog.ty)) {
                     let mut s = Step::new(Op::Draw);
                     (s.src, s.node) = (self.payload(prog, t), node.id);
                     prog.steps.push(s);
                 }
-                self.emit_list(children, prog);
+                Document::isolated(prog, |p| self.emit_list(children, p));
                 0
             }
             Kind::Adjustment(a) => {
@@ -1062,7 +1098,10 @@ impl Document {
     fn emit_clipping(&self, base: &Node, clipped: &[Node], prog: &mut Program) {
         let styled = base.style.as_ref().filter(|s| s.any_effect() && !matches!(base.kind, Kind::Adjustment(_)));
         let Some(style) = styled else {
-            return self.clip_steps(base, clipped, base.fill, base.opacity, base.blend, prog);
+            if let (Kind::Group(children), false) = (&base.kind, base.blend == Blend::PassThrough) {
+                self.deep_punches(children, prog);
+            }
+            return Document::isolated(prog, |p| self.clip_steps(base, clipped, base.fill, base.opacity, base.blend, p));
         };
         self.emit_styled(base, style, base.blend, prog);
         let (mk, mkey, mc) = self.node_mask(base, prog);
@@ -1070,7 +1109,7 @@ impl Document {
         (shape.mask_kind, shape.mask, shape.mask_const, shape.scale) = (mk, mkey, mc, base.opacity);
         if let Kind::Group(children) = &base.kind {
             prog.steps.push(Step::new(Op::PushTransparent));
-            self.emit_list(children, prog);
+            Document::isolated(prog, |p| self.emit_list(children, p));
             prog.steps.push(shape);
             prog.steps.push(Step::new(Op::Pop));
         } else {
@@ -1081,11 +1120,13 @@ impl Document {
         // out = (1 - S) dst + S (dst with the clipped nodes drawn); adjustments carry no
         // FLAG_CLIP here, the lerp applies S once.
         prog.steps.push(Step::new(Op::PushCopy));
-        for n in clipped {
-            if n.visible && n.opacity > 0.0 {
-                self.emit_node(n, n.opacity * n.fill, n.blend, false, prog);
+        Document::isolated(prog, |p| {
+            for n in clipped {
+                if n.visible && n.opacity > 0.0 {
+                    self.emit_node(n, n.opacity * n.fill, n.blend, false, p);
+                }
             }
-        }
+        });
         prog.steps.push(Step::new(Op::MulShape));
         prog.steps.push(Step::new(Op::PopAddBackdrop));
         prog.steps.push(Step::new(Op::PopShape));
@@ -1208,7 +1249,7 @@ impl Document {
         let vm = node.vector_mask.as_ref().filter(|m| m.enabled);
         key = mix_bytes(key, serde_json::to_string(&vm).expect("vector mask serializes").as_bytes());
         let vector = vm.map(|m| (m.clone(), level, (self.width, self.height)));
-        Some(Region { x0, y0, n, level, parts, masks, mask_default, vector, key })
+        Some(Region { x0, y0, n, level, parts, masks, mask_default, vector, vplane: Default::default(), key })
     }
 
     // Straight RGBA of a region with alpha times the masks, the raster and the vector mask plane.
@@ -1234,10 +1275,9 @@ impl Document {
             content.iter_mut().zip(&m.v).for_each(|(c, k)| c[3] *= k);
             m
         });
-        let vector = r.vector.as_ref().map(|(m, level, doc)| {
-            let v = super::vector::feather_plane(m, *doc, *level, r.x0, r.y0, n, n, super::vector::FEATHER_MAX);
-            content.iter_mut().zip(&v).for_each(|(c, k)| c[3] *= k);
-            styles::Plane { w: n, h: n, v }
+        let vector = r.vector_plane().map(|v| {
+            content.iter_mut().zip(v).for_each(|(c, k)| c[3] *= k);
+            styles::Plane { w: n, h: n, v: v.to_vec() }
         });
         (content, mask, vector)
     }
@@ -1281,50 +1321,23 @@ impl Document {
     /// Level L scales every px parameter by 2^-L. Effects that never read the position render on
     /// a layer-space grid instead (`fx_composed`), so a moved layer keeps its cached planes.
     fn emit_styled(&self, node: &Node, style: &Style, mode: Blend, prog: &mut Program) {
-        let (level, tx, ty) = (prog.level, prog.tx, prog.ty);
-        let FxSetup { style, mode, pad, group_knock, mut key, random, layer_space } = self.fx_setup(node, style, mode, level);
-        let behind = Document::behind_planes(&style);
-        let count = behind.len() + 1 + group_knock as usize;
-
-        let (keys, planes) = if layer_space {
-            let Some(c) = self.fx_composed(node, &style, mode, key, pad, count, level, tx, ty) else { return };
-            c
-        } else {
-            let n = TILE + 2 * pad;
-            let (x0, y0) = (tx as i64 * TILE as i64 - pad as i64, ty as i64 * TILE as i64 - pad as i64);
-            let Some(region) = self.styled_region(node, level, x0, y0, n) else { return };
-            let (bounds, bounds_key) = self.style_bounds(node, &style);
-            for v in [region.key, bounds_key, tx as u64, ty as u64] {
-                key = mix(key, v);
-            }
-            let keys: Vec<u64> = (0..count).map(|i| mix(key, i as u64) | (1 << 63)).collect();
-            let hits: Option<Vec<Arc<Pixels>>> =
-                if random { None } else { keys.iter().map(|k| self.tile_cache.borrow_mut().get(*k)).collect() };
-            let planes = hits.unwrap_or_else(|| {
-                let planes = self.render_planes(node, &style, mode, &region, pad, bounds, group_knock);
-                if !random {
-                    let mut cache = self.tile_cache.borrow_mut();
-                    keys.iter().zip(&planes).for_each(|(k, p)| cache.insert(*k, p.clone(), level));
-                }
-                planes
-            });
-            (keys, planes)
-        };
-
+        if let Kind::Group(children) = &node.kind {
+            self.deep_punches(children, prog);
+        }
+        let Some((fx, keys, planes)) = self.styled_planes(node, style, mode, prog) else { return };
+        let behind = Document::behind_planes(&fx.style);
         if Document::knocks_out(node) {
             // Layers knock out by their content tile and mask, groups by their composite.
-            let (src, (mk, mkey, mc)) = if group_knock {
-                (Some(self.payload(prog, (keys[behind.len() + 1], planes[behind.len() + 1].clone()))), (0, 0, 0.0))
+            let src = if fx.group_knock {
+                Some((self.payload(prog, (keys[behind.len() + 1], planes[behind.len() + 1].clone())), 0, 0, 0.0))
             } else {
-                (self.node_src(node, prog), self.node_mask(node, prog))
+                self.knock_src(node, prog)
             };
             if let Some(src) = src {
-                let mut s = Step::new(Op::Knockout);
-                (s.src, s.mask_kind, s.mask, s.mask_const, s.scale) = (src, mk, mkey, mc, node.opacity);
-                prog.steps.push(s);
+                self.knock(src, node.opacity, node.blending.knockout == Knockout::Deep, prog);
             }
         }
-        let draws = behind.iter().copied().chain([(mode, 1.0)]).enumerate();
+        let draws = behind.iter().copied().chain([(fx.mode, 1.0)]).enumerate();
         for (i, (blend, opacity)) in draws {
             if !planes[i].any_alpha() {
                 continue;
@@ -1335,6 +1348,102 @@ impl Document {
                 s.blend_if = node.blending.blend_if.clone();
             }
             prog.steps.push(s);
+        }
+    }
+
+    // A styled node's setup at the program's level with the plane keys and planes of its tile: the
+    // behind planes, the styled content and for a knockout group its composite.
+    fn styled_planes(&self, node: &Node, style: &Style, mode: Blend, prog: &Program) -> Option<(FxSetup, Vec<u64>, Vec<Arc<Pixels>>)> {
+        let (level, tx, ty) = (prog.level, prog.tx, prog.ty);
+        let fx = self.fx_setup(node, style, mode, level);
+        let FxSetup { ref style, mode, pad, group_knock, mut key, random, layer_space } = fx;
+        let count = Document::behind_planes(style).len() + 1 + group_knock as usize;
+        let (keys, planes) = if layer_space {
+            self.fx_composed(node, style, mode, key, pad, count, level, tx, ty)?
+        } else {
+            let n = TILE + 2 * pad;
+            let (x0, y0) = (tx as i64 * TILE as i64 - pad as i64, ty as i64 * TILE as i64 - pad as i64);
+            let region = self.styled_region(node, level, x0, y0, n)?;
+            let (bounds, bounds_key) = self.style_bounds(node, style);
+            for v in [region.key, bounds_key, tx as u64, ty as u64] {
+                key = mix(key, v);
+            }
+            let keys: Vec<u64> = (0..count).map(|i| mix(key, i as u64) | (1 << 63)).collect();
+            let hits: Option<Vec<Arc<Pixels>>> =
+                if random { None } else { keys.iter().map(|k| self.tile_cache.borrow_mut().get(*k)).collect() };
+            let planes = hits.unwrap_or_else(|| {
+                let planes = self.render_planes(node, style, mode, &region, pad, bounds, group_knock);
+                if !random {
+                    let mut cache = self.tile_cache.borrow_mut();
+                    keys.iter().zip(&planes).for_each(|(k, p)| cache.insert(*k, p.clone(), level));
+                }
+                planes
+            });
+            (keys, planes)
+        };
+        Some((fx, keys, planes))
+    }
+
+    // `f` emitting onto a buffer that is not the document composite (`Program::root`).
+    fn isolated<R>(prog: &mut Program, f: impl FnOnce(&mut Program) -> R) -> R {
+        let root = std::mem::replace(&mut prog.root, false);
+        let r = f(prog);
+        prog.root = root;
+        r
+    }
+
+    // The shape a layer knocks out by: (content payload, mask kind, mask key, mask constant), or
+    // for a knockout group its composite.
+    fn knock_src(&self, node: &Node, prog: &mut Program) -> Option<(u64, u8, u64, f32)> {
+        if let (Kind::Group(_), Some(style)) = (&node.kind, node.style.as_ref()) {
+            let (fx, keys, planes) = self.styled_planes(node, style, node.blend, prog)?;
+            let i = Document::behind_planes(&fx.style).len() + 1;
+            return fx.group_knock.then(|| (self.payload(prog, (keys[i], planes[i].clone())), 0, 0, 0.0));
+        }
+        let (src, (mk, mkey, mc)) = (self.node_src(node, prog), self.node_mask(node, prog));
+        Some((src?, mk, mkey, mc))
+    }
+
+    // A knockout by shape `src` at `opacity`. Deep, or any knockout on the document composite, lerps
+    // the top buffer to a visible Background (an opaque Background over the buffer's backdrop shows
+    // as itself); else the top buffer punches to transparent, the bottom of its group.
+    fn knock(&self, (src, mk, mkey, mc): (u64, u8, u64, f32), opacity: f32, deep: bool, prog: &mut Program) {
+        let bg = self.nodes.first().filter(|n| n.background && n.visible && (deep || prog.root));
+        let Some((bsrc, bid)) = bg.and_then(|n| Some((self.node_src(n, prog)?, n.id))) else {
+            let mut s = Step::new(Op::Knockout);
+            (s.src, s.mask_kind, s.mask, s.mask_const, s.scale) = (src, mk, mkey, mc, opacity);
+            return prog.steps.push(s);
+        };
+        // top = (1 - S) top + S Background, S = shape x mask x opacity.
+        let mut shape = Step::new(Op::PushShape);
+        (shape.src, shape.mask_kind, shape.mask, shape.mask_const, shape.scale) = (src, mk, mkey, mc, opacity);
+        let mut draw = Step::new(Op::Draw);
+        (draw.src, draw.node) = (bsrc, bid);
+        prog.steps.extend([shape, Step::new(Op::PushTransparent), draw, Step::new(Op::MulShape), Step::new(Op::PopAddBackdrop), Step::new(Op::PopShape)]);
+    }
+
+    // With no visible Background, the deep knockouts inside a group's `nodes` also punch the buffer
+    // the group draws onto, so they reach transparency through every enclosing group.
+    fn deep_punches(&self, nodes: &[Node], prog: &mut Program) {
+        fn deep<'a>(nodes: &'a [Node], out: &mut Vec<&'a Node>) {
+            for n in nodes.iter().filter(|n| n.visible && n.opacity > 0.0 && !n.clipping) {
+                if n.blending.knockout == Knockout::Deep && Document::knocks_out(n) && !matches!(n.kind, Kind::Adjustment(_)) {
+                    out.push(n);
+                }
+                if let Kind::Group(c) = &n.kind {
+                    deep(c, out);
+                }
+            }
+        }
+        if self.nodes.first().is_some_and(|n| n.background && n.visible) {
+            return;
+        }
+        let mut found = Vec::new();
+        deep(nodes, &mut found);
+        for n in found {
+            if let Some(src) = self.knock_src(n, prog) {
+                self.knock(src, n.opacity, true, prog);
+            }
         }
     }
 
@@ -1367,17 +1476,64 @@ impl Document {
 
     /// Renders at most one layer-space effect window that the display tiles over `view` (document
     /// px) at `level` would read once node `id` (and its descendants) moved by (dx, dy), nearest to
-    /// the view's centre first. False when none is missing, or when the move is off the level grid
-    /// (the moved layer's level pixels differ, so the drop reads other windows).
+    /// the view's centre first. False when none is missing. Off the level grid the moved layer's
+    /// level pixels differ, so the windows render on a copy of the document with the layer moved.
     pub fn fx_prerender(&self, id: u32, level: u32, view: [f64; 4], dx: i32, dy: i32) -> Result<bool, String> {
         if level > 8 {
             return Err("level must be <= 8".into());
         }
-        let (s, t) = (1i64 << level, TILE as i64);
-        let (dx, dy) = (dx as i64, dy as i64);
-        if dx.rem_euclid(s) != 0 || dy.rem_euclid(s) != 0 || !view.iter().all(|v| v.is_finite()) {
+        let s = 1i64 << level;
+        if !view.iter().all(|v| v.is_finite()) || self.loading.is_some() {
             return Ok(false);
         }
+        if (dx as i64).rem_euclid(s) == 0 && (dy as i64).rem_euclid(s) == 0 {
+            return self.prerender_on_grid(id, level, view, dx, dy);
+        }
+        // Moves the Move tool makes: the node, or a group's pixel, smart, shape and text layers.
+        fn leaves(n: &Node, out: &mut Vec<u32>) {
+            match &n.kind {
+                Kind::Group(c) => c.iter().for_each(|c| leaves(c, out)),
+                Kind::Pixel(_) | Kind::Smart(_) | Kind::Shape(_) | Kind::Text(_) => out.push(n.id),
+                Kind::Fill(_) | Kind::Adjustment(_) => {}
+            }
+        }
+        let mut ids = Vec::new();
+        leaves(self.node(id)?, &mut ids);
+        // The copy stays valid while the moved layers keep their content, anchor and paths.
+        let mut key = mix(mix(mix(0xAEAD_0000_0000_0001, id as u64), dx as u64), dy as u64);
+        for &leaf in &ids {
+            let n = self.node(leaf)?;
+            key = mix(mix(mix(key, leaf as u64), n.fx_anchor[0] as u64), n.fx_anchor[1] as u64);
+            key = content_tiles(n).map_or(key, |t| t.iter().fold(key, |k, (_, t)| mix(k, t.id)));
+            key = n.mask.as_ref().map_or(key, |m| m.tiles.iter().fold(key, |k, (_, t)| mix(k, t.id)));
+            if let Kind::Shape(sh) = &n.kind {
+                key = mix_bytes(key, serde_json::to_string(&sh.path).expect("path serializes").as_bytes());
+            }
+            key = mix_bytes(key, serde_json::to_string(&n.vector_mask).expect("vector mask serializes").as_bytes());
+        }
+        let held = self.fx_memo.borrow_mut().ahead.0.take().filter(|b| b.0 == key);
+        let moved = match held {
+            Some(b) => b,
+            None => {
+                let mut d = self.clone();
+                d.next_id = AHEAD_IDS.fetch_add(1 << 32, std::sync::atomic::Ordering::Relaxed);
+                for &leaf in &ids {
+                    if d.offset_layer(leaf, dx, dy).is_err() {
+                        return Ok(false);
+                    }
+                }
+                Box::new((key, d))
+            }
+        };
+        let more = moved.1.prerender_on_grid(id, level, view, 0, 0);
+        self.fx_memo.borrow_mut().ahead.0 = Some(moved);
+        more
+    }
+
+    // `fx_prerender` for a move by whole level px.
+    fn prerender_on_grid(&self, id: u32, level: u32, view: [f64; 4], dx: i32, dy: i32) -> Result<bool, String> {
+        let (s, t) = (1i64 << level, TILE as i64);
+        let (dx, dy) = (dx as i64, dy as i64);
         let (ntx, nty) = self.level_tiles(level);
         let span = |a: f64, b: f64, n: u32| {
             let (a, b) = ((a / (t * s) as f64).floor().max(0.0), (b / (t * s) as f64).ceil().min(n as f64));
@@ -1479,7 +1635,8 @@ impl Document {
         let r = styles::render_padded(style, &layer, &cx, pad);
         debug_assert!(r.behind.iter().map(|b| (b.blend, b.opacity)).eq(Document::behind_planes(style)));
         let crop = |p: &[[f32; 4]]| {
-            let v: Vec<f32> = (0..TILE).flat_map(|y| p[(y + pad) * n + pad..(y + pad) * n + pad + TILE].iter().flatten().copied()).collect();
+            let mut v: Vec<f32> = Vec::with_capacity(TILE_PIXELS * 4);
+            (0..TILE).for_each(|y| v.extend_from_slice(p[(y + pad) * n + pad..(y + pad) * n + pad + TILE].as_flattened()));
             Arc::new(Pixels::from_straight(self.depth, &v))
         };
         let mut planes: Vec<Arc<Pixels>> = r.behind.iter().map(|b| crop(&b.rgba)).chain([crop(&r.content)]).collect();
@@ -1694,13 +1851,15 @@ impl Document {
 
     // A hash of a region's content and mask values in window order, so the same pixels hash the
     // same wherever the window sits and however its tiles are cut. A sub-program hashes by what it
-    // draws (premultiplied): the tile ids it holds change with every move.
+    // draws (premultiplied): the tile ids it holds change with every move. Content mixes into four
+    // chains by window column mod 4, which run in parallel.
     fn region_hash(r: &Region) -> u64 {
         let t = TILE as i64;
         let n = r.n as i64;
         let runs: Vec<Option<Vec<f32>>> =
             r.parts.iter().map(|p| if let Part::Prog(p) = &p.2 { Some(Document::run_program(p)) } else { None }).collect();
-        let (mut h, mut hm) = (mix(0x57E1_ED00_0000_0003, r.n as u64), mix(0x57E1_ED00_0000_0004, r.n as u64));
+        let (h, mut hm) = (mix(0x57E1_ED00_0000_0003, r.n as u64), mix(0x57E1_ED00_0000_0004, r.n as u64));
+        let mut lanes = [0u64, 1, 2, 3].map(|l| mix(h, l));
         for gy in r.y0..r.y0 + n {
             let j = gy.div_euclid(t);
             let row = ((gy - j * t) * t) as usize;
@@ -1714,24 +1873,29 @@ impl Document {
                 let mval = |s: usize| mask.map(|(def, m)| m.map_or(def, |m| m.mask_f32(s)));
                 // Color under alpha 0 or a 0 mask never shows and a move drops tiles holding only that, so it hashes as 0.
                 let hidden = |s: usize| mval(s) == Some(0.0);
+                // The chain of tile pixel `s`: its window column mod 4.
+                let lane = ((gx - r.x0) as usize).wrapping_sub(a);
+                let at = |s: usize| lane.wrapping_add(s) & 3;
                 match part.map(|(p, run)| (&p.2, run)) {
                     Some((Part::Px(px), _)) => match px.as_ref() {
                         Pixels::U8(d) => (a..b).for_each(|s| {
                             let c = &d[s * 4..s * 4 + 4];
-                            h = mix(h, if c[3] == 0 || hidden(s) { 0 } else { u32::from_le_bytes([c[0], c[1], c[2], c[3]]) as u64 })
+                            let v = if c[3] == 0 || hidden(s) { 0 } else { u32::from_le_bytes([c[0], c[1], c[2], c[3]]) as u64 };
+                            lanes[at(s)] = mix(lanes[at(s)], v);
                         }),
                         Pixels::U16(d) => (a..b).for_each(|s| {
                             let c = &d[s * 4..s * 4 + 4];
-                            h = mix(h, if c[3] == 0 || hidden(s) { 0 } else { c.iter().fold(0, |w, &v| w << 16 | v as u64) })
+                            let v = if c[3] == 0 || hidden(s) { 0 } else { c.iter().fold(0, |w, &v| w << 16 | v as u64) };
+                            lanes[at(s)] = mix(lanes[at(s)], v);
                         }),
-                        Pixels::F32(d) => (a..b).for_each(|s| h = hash_f32(h, &d[s * 4..s * 4 + 4], d[s * 4 + 3] == 0.0 || hidden(s))),
-                        _ => (a..b).for_each(|_| h = mix(h, 0)),
+                        Pixels::F32(d) => (a..b).for_each(|s| lanes[at(s)] = hash_f32(lanes[at(s)], &d[s * 4..s * 4 + 4], d[s * 4 + 3] == 0.0 || hidden(s))),
+                        _ => (a..b).for_each(|s| lanes[at(s)] = mix(lanes[at(s)], 0)),
                     },
                     // `Src::Buf` reads color as premultiplied / alpha, and nothing where alpha <= 0.
-                    Some((Part::Prog(_), Some(run))) => {
-                        (a..b).for_each(|s| h = hash_f32(h, &run[s * 4..s * 4 + 4], !(run[s * 4 + 3] > 0.0) || hidden(s)))
-                    }
-                    _ => (a..b).for_each(|_| h = mix(h, 0)),
+                    Some((Part::Prog(_), Some(run))) => (a..b).for_each(|s| {
+                        lanes[at(s)] = hash_f32(lanes[at(s)], &run[s * 4..s * 4 + 4], !(run[s * 4 + 3] > 0.0) || hidden(s))
+                    }),
+                    _ => (a..b).for_each(|s| lanes[at(s)] = mix(lanes[at(s)], 0)),
                 }
                 if mask.is_some() {
                     (a..b).for_each(|s| hm = mix(hm, mval(s).expect("a mask applies").to_bits() as u64));
@@ -1740,11 +1904,8 @@ impl Document {
             }
         }
         // The vector mask plane, origin independent (`feather_plane`), so a linked mask moved with the layer hashes the same.
-        let hv = r.vector.as_ref().map_or(0, |(m, level, doc)| {
-            let v = super::vector::feather_plane(m, *doc, *level, r.x0, r.y0, r.n, r.n, super::vector::FEATHER_MAX);
-            v.iter().fold(0x57E1_ED00_0000_0006, |h, k| mix(h, k.to_bits() as u64))
-        });
-        mix(mix(h, hm), hv)
+        let hv = r.vector_plane().map_or(0, |v| v.iter().fold(0x57E1_ED00_0000_0006, |h, k| mix(h, k.to_bits() as u64)));
+        mix(mix(lanes.into_iter().fold(h, mix), hm), hv)
     }
 
     fn emit_list(&self, nodes: &[Node], prog: &mut Program) {
@@ -1772,6 +1933,7 @@ impl Document {
             return Err("level must be <= 8".into());
         }
         let mut prog = self.blank_program(level, tx, ty);
+        prog.root = true;
         self.emit_list(&self.nodes, &mut prog);
         Ok(prog)
     }
@@ -1791,6 +1953,7 @@ impl Document {
             steps: Vec::new(),
             payloads: Vec::new(),
             data: Vec::new(),
+            root: false,
         }
     }
 

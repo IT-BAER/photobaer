@@ -1519,6 +1519,10 @@ msgstr "Tenter d’aligner automatiquement les images source"
 msgid "Audio"
 msgstr "Audio"
 
+#: app/src/i18n/errors.ts
+msgid "audio clips of the video timeline could not be read and were dropped"
+msgstr "les clips audio du montage vidéo n’ont pas pu être lus et ont été supprimés"
+
 #: app/src/AudioTrackRow.tsx
 msgid "Audio Track"
 msgstr "Piste audio"
@@ -1682,6 +1686,7 @@ msgid "B44 EXR channels with pLinear set are not supported."
 msgstr "Les canaux EXR B44 avec pLinear activé ne sont pas pris en charge."
 
 #: app/src/app/Dialogs.tsx
+#: app/src/app/layerName.ts
 #: app/src/filters/GalleryStack.tsx
 #: app/src/filters/labels.ts
 #: app/src/i18n/choices.ts
@@ -3037,6 +3042,7 @@ msgstr "Tampon de duplication"
 #: app/src/app/menus.ts
 #: app/src/HelpDialogs.tsx
 #: app/src/NewDocumentDialog.tsx
+#: app/src/ScriptDialogs.tsx
 msgid "Close"
 msgstr "Fermer"
 
@@ -3234,6 +3240,14 @@ msgstr "Recherche de couleurs"
 #: app/src/FileDialogs.tsx
 msgid "Color Management"
 msgstr "Gestion des couleurs"
+
+#: app/src/app/colorSettings.ts
+msgid "Color Management Off"
+msgstr "Gestion des couleurs désactivée"
+
+#: app/src/app/colorSettings.ts
+msgid "Color management off: document numbers are kept and go to the display unchanged. sRGB stands in for monitor RGB; CMYK is U.S. SWOP Coated Grade 5."
+msgstr "Gestion des couleurs désactivée : les valeurs du document sont conservées et envoyées à l’affichage sans modification. sRGB remplace le RVB du moniteur ; le CMJN est U.S. SWOP Coated Grade 5."
 
 #: app/src/app/colorSettings.ts
 msgid "Color management off: document numbers go to the display unchanged. For screen work without an ICC workflow."
@@ -3471,6 +3485,10 @@ msgstr "Contraintes"
 #: app/src/filters/labels.ts
 msgid "Conté Crayon"
 msgstr "Crayon Conté"
+
+#: app/src/app/colorSettings.ts
+msgid "Content for the web: sRGB and Gray Gamma 2.2, embedded profiles are kept. CMYK is U.S. SWOP Coated Grade 5."
+msgstr "Contenu pour le Web : sRGB et Gray Gamma 2.2, les profils intégrés sont conservés. Le CMJN est U.S. SWOP Coated Grade 5."
 
 #: app/src/app/helpers.ts
 #: app/src/i18n/choices.ts
@@ -5086,12 +5104,25 @@ msgid "Down"
 msgstr "Bas"
 
 #: app/src/ai/ModelDialog.tsx
+#: app/src/CheckSpellingDialog.tsx
 msgid "Download"
 msgstr "Télécharger"
+
+#: app/src/CheckSpellingDialog.tsx
+msgid "Download a dictionary:"
+msgstr "Télécharger un dictionnaire :"
+
+#: app/src/filters/LensTools.tsx
+msgid "Download lensfun database"
+msgstr "Télécharger la base de données lensfun"
 
 #: app/src/ai/ModelDialog.tsx
 msgid "Download the model once ({size} MB from {host}, licence {licence})? It is kept in this browser and also works offline."
 msgstr "Télécharger le modèle une fois ({size} Mo depuis {host}, licence {licence}) ? Il est conservé dans ce navigateur et fonctionne aussi hors ligne."
+
+#: app/src/filters/LensTools.tsx
+msgid "Downloading… {done} of {total}"
+msgstr "Téléchargement… {done} sur {total}"
 
 #: app/src/BatchDialog.tsx
 #: app/src/ExportDialogs.tsx
@@ -5451,6 +5482,10 @@ msgstr "Estampage"
 msgid "Empty layers cannot become frames."
 msgstr "Les calques vides ne peuvent pas devenir des images."
 
+#: app/src/app/colorSettings.ts
+msgid "Emulate Photoshop 4"
+msgstr "Émuler Photoshop 4"
+
 #: app/src/LayerStyleDialog.tsx
 #: app/src/shell/BrushPanels.tsx
 msgid "Enable {label}"
@@ -5595,6 +5630,10 @@ msgstr "Fondamentaux"
 #: app/src/ExportDialogs.tsx
 msgid "Estimate"
 msgstr "Estimation"
+
+#: app/src/app/colorSettings.ts
+msgid "Europe Prepress Defaults"
+msgstr "Prépresse par défaut – Europe"
 
 #: app/src/filters/GalleryStack.tsx
 msgid "Even Fields"
@@ -8097,6 +8136,10 @@ msgstr "Lierre"
 msgid "Jag"
 msgstr "Dentelure"
 
+#: app/src/app/colorSettings.ts
+msgid "Japan Prepress Defaults"
+msgstr "Prépresse par défaut – Japon"
+
 #. placeholder {0}: bytes(env.performance.memory.jsHeapSizeLimit)
 #: app/src/app/systemInfo.ts
 msgid "JavaScript heap limit: {0}"
@@ -8597,6 +8640,10 @@ msgstr "Profil d’objectif"
 msgid "Lens Type"
 msgstr "Type d’objectif"
 
+#: app/src/filters/LensTools.tsx
+msgid "lensfun database, <0>{license}</0>"
+msgstr "base de données lensfun, <0>{license}</0>"
+
 #: app/src/app/newDocument.ts
 msgid "Letter"
 msgstr "Lettre US"
@@ -8631,6 +8678,10 @@ msgstr "Niveaux"
 #: app/src/App.tsx
 msgid "License"
 msgstr "Licence"
+
+#: app/src/CheckSpellingDialog.tsx
+msgid "License: <0>{license}</0>"
+msgstr "Licence : <0>{license}</0>"
 
 #: app/src/app/Dialogs.tsx
 msgid "Licenses"
@@ -9718,6 +9769,10 @@ msgstr "Monotone"
 msgid "More Points"
 msgstr "Plus de points"
 
+#: app/src/ColorDialog.tsx
+msgid "More Presets"
+msgstr "Plus de paramètres prédéfinis"
+
 #: app/src/filters/labels.ts
 msgid "Mosaic"
 msgstr "Mosaïque"
@@ -9814,6 +9869,10 @@ msgstr "Déplacer la sélection"
 #: app/src/i18n/history.ts
 msgid "Move Selection Copy"
 msgstr "Copie de la sélection déplacée"
+
+#: app/src/i18n/errors.ts
+msgid "Move the playhead inside a clip to split it."
+msgstr "Placez la tête de lecture dans un clip pour le diviser."
 
 #: app/src/shell/DeformSession.tsx
 msgid "Move the selected pins backward"
@@ -10688,16 +10747,16 @@ msgid "Onion Skin (O)"
 msgstr "Pelure d’oignon (O)"
 
 #: app/src/i18n/errors.ts
+msgid "Only pixel layers and groups without a position lock can be keyframed for position."
+msgstr "Seuls les calques de pixels et les groupes sans verrouillage de position peuvent avoir des images clés de position."
+
+#: app/src/i18n/errors.ts
 msgid "Only pixel layers and smart objects can be warped."
 msgstr "Seuls les calques de pixels et les objets dynamiques peuvent être déformés."
 
 #: app/src/i18n/errors.ts
 msgid "Only pixel layers and smart objects can become frames."
 msgstr "Seuls les calques de pixels et les objets dynamiques peuvent devenir des images."
-
-#: app/src/i18n/errors.ts
-msgid "Only pixel layers without a position lock can be keyframed for position."
-msgstr "Seuls les calques de pixels sans verrouillage de la position peuvent avoir des images clés de position."
 
 #: app/src/i18n/errors.ts
 msgid "only the first pattern overlay is stored in PSD"
@@ -11436,6 +11495,14 @@ msgstr "Photomerge nécessite au moins deux calques de pixels."
 msgid "Photomerge…"
 msgstr "Photomerge…"
 
+#: app/src/app/colorSettings.ts
+msgid "Photoshop 4 behavior: color management off and Gray Gamma 1.8. sRGB stands in for Photoshop 4's monitor RGB, and U.S. SWOP Coated Grade 5 for its built-in SWOP CMYK."
+msgstr "Comportement de Photoshop 4 : gestion des couleurs désactivée et Gray Gamma 1.8. sRGB remplace le RVB du moniteur de Photoshop 4, et U.S. SWOP Coated Grade 5 son CMJN SWOP intégré."
+
+#: app/src/app/colorSettings.ts
+msgid "Photoshop 5 Default Spaces"
+msgstr "Espaces par défaut de Photoshop 5"
+
 #: app/src/filters/labels.ts
 msgid "Photoshop Filter"
 msgstr "Filtre Photoshop"
@@ -11752,6 +11819,18 @@ msgstr "Préférences"
 #: app/src/App.tsx
 msgid "Preparing to print…"
 msgstr "Préparation de l’impression…"
+
+#: app/src/app/colorSettings.ts
+msgid "Prepress in Europe: Adobe RGB and Dot Gain 15%, mismatches and missing profiles are asked about. Euroscale Coated is not available; U.S. SWOP Coated Grade 3 is the closest CMYK profile here."
+msgstr "Pré-presse en Europe : Adobe RGB et Dot Gain 15%, une confirmation est demandée en cas de divergence ou de profil manquant. Euroscale Coated n’est pas disponible ; U.S. SWOP Coated Grade 3 est ici le profil CMJN le plus proche."
+
+#: app/src/app/colorSettings.ts
+msgid "Prepress in Japan: Adobe RGB, Dot Gain 15% and the Perceptual intent, mismatches and missing profiles are asked about. Japan Standard CMYK is not available; U.S. SWOP Coated Grade 3 is the closest CMYK profile here."
+msgstr "Pré-presse au Japon : Adobe RGB, Dot Gain 15% et l’intention Perceptuel, une confirmation est demandée en cas de divergence ou de profil manquant. Japan Standard CMJN n’est pas disponible ; U.S. SWOP Coated Grade 3 est ici le profil CMJN le plus proche."
+
+#: app/src/app/colorSettings.ts
+msgid "Prepress in the United States: Adobe RGB, U.S. SWOP Coated Grade 5 and Dot Gain 20%. Embedded profiles are kept, and mismatches and missing profiles are asked about."
+msgstr "Pré-presse aux États-Unis : Adobe RGB, U.S. SWOP Coated Grade 5 et Dot Gain 20%. Les profils intégrés sont conservés, et une confirmation est demandée en cas de divergence ou de profil manquant."
 
 #: app/src/filters/labels.ts
 msgid "Preserve"
@@ -14508,6 +14587,14 @@ msgstr "Rotation"
 msgid "Spin Blur"
 msgstr "Flou de rotation"
 
+#: app/src/TimelinePanel.tsx
+msgid "Split at Playhead"
+msgstr "Diviser à la tête de lecture"
+
+#: app/src/i18n/history.ts
+msgid "Split Clip"
+msgstr "Diviser le clip"
+
 #: app/src/shell/TransformBar.tsx
 msgid "Split crosswise"
 msgstr "Diviser en croix"
@@ -15314,6 +15401,10 @@ msgid "The artboard is outside the canvas."
 msgstr "Le plan de travail est en dehors de la zone de travail."
 
 #: app/src/i18n/errors.ts
+msgid "The audio track is malformed."
+msgstr "La piste audio est mal formée."
+
+#: app/src/i18n/errors.ts
 msgid "The BMP file would be larger than 4 GB."
 msgstr "Le fichier BMP dépasserait 4 Go."
 
@@ -15352,6 +15443,10 @@ msgstr "Les données collées comportent un profil colorimétrique incorporé qu
 #: app/src/i18n/errors.ts
 msgid "The destination document is no longer open."
 msgstr "Le document de destination n’est plus ouvert."
+
+#: app/src/app/dictStore.ts
+msgid "The dictionary download failed (HTTP {status})."
+msgstr "Le téléchargement du dictionnaire a échoué (HTTP {status})."
 
 #: app/src/ColorDialog.tsx
 msgid "The document “{askFile}” has an embedded color profile that does not match the current {askSpace} working space."
@@ -15545,6 +15640,14 @@ msgstr "Le calque ne contient aucun pixel."
 msgid "The layer has no track in the timeline."
 msgstr "Le calque n’a pas de piste dans le montage."
 
+#: app/src/filters/lensProfiles.ts
+msgid "The lens profile download failed (HTTP {status})."
+msgstr "Le téléchargement du profil d’objectif a échoué (HTTP {status})."
+
+#: app/src/filters/lensProfiles.ts
+msgid "The lens profile download returned no files."
+msgstr "Le téléchargement du profil d’objectif n’a renvoyé aucun fichier."
+
 #: app/src/app/presetManager.ts
 msgid "The library is limited to {max} presets."
 msgstr "La bibliothèque est limitée à {max} paramètres prédéfinis."
@@ -15663,6 +15766,10 @@ msgstr "L’image de remplacement mise à l’échelle est trop grande."
 msgid "The script asks for a file."
 msgstr "Le script demande un fichier."
 
+#: app/src/ScriptDialogs.tsx
+msgid "The script asks for a folder."
+msgstr "Le script demande un dossier."
+
 #: app/src/app/presetManager.ts
 msgid "The section holds too many presets ({max} at most)."
 msgstr "La section contient trop de paramètres prédéfinis ({max} au maximum)."
@@ -15740,12 +15847,24 @@ msgid "The video layer is no longer in the document."
 msgstr "Le calque vidéo n’est plus dans le document."
 
 #: app/src/i18n/errors.ts
+msgid "the video timeline could not be read and was not opened"
+msgstr "le montage vidéo n’a pas pu être lu et n’a pas été ouvert"
+
+#: app/src/i18n/errors.ts
+msgid "the video timeline was changed in another app: transitions and photobaer settings were not kept"
+msgstr "le montage vidéo a été modifié dans une autre application : les transitions et les réglages de photobaer n’ont pas été conservés"
+
+#: app/src/i18n/errors.ts
 msgid "The warped image exceeds the rendering limit."
 msgstr "L’image déformée dépasse la limite de rendu."
 
 #: app/src/i18n/errors.ts
 msgid "The work area must lie inside the duration and end after it starts."
 msgstr "La zone de travail doit se situer dans la durée et se terminer après son début."
+
+#: app/src/app/colorSettings.ts
+msgid "The working spaces of Photoshop 5: sRGB and Gray Gamma 2.2; mismatches are asked about when opening. U.S. SWOP Coated Grade 5 stands in for Photoshop 5's default CMYK."
+msgstr "Les espaces de travail de Photoshop 5 : sRGB et Gray Gamma 2.2 ; une confirmation est demandée à l’ouverture en cas de divergence. U.S. SWOP Coated Grade 5 remplace le CMJN par défaut de Photoshop 5."
 
 #: app/src/FileDialogs.tsx
 msgid "The XMP is not well-formed. Correct it before you leave Raw Data."
@@ -15782,6 +15901,10 @@ msgstr "Il n’y a aucun tracé à convertir."
 #: app/src/i18n/errors.ts
 msgid "There is no previous Indexed Color palette."
 msgstr "Il n’existe aucune palette de couleurs indexées précédente."
+
+#: app/src/i18n/errors.ts
+msgid "There is no such clip."
+msgstr "Ce clip n’existe pas."
 
 #: app/src/i18n/errors.ts
 msgid "There is no such keyframe."
@@ -16439,6 +16562,10 @@ msgctxt "preferences"
 msgid "Type…"
 msgstr "Texte…"
 
+#: app/src/app/colorSettings.ts
+msgid "U.S. Prepress Defaults"
+msgstr "Prépresse par défaut – États-Unis"
+
 #: app/src/filters/GalleryStack.tsx
 msgid "Unaltered Image"
 msgstr "Image inchangée"
@@ -16623,6 +16750,7 @@ msgstr "Sans balise (traité comme {assumed})"
 msgid "Untagged {mode}"
 msgstr "{mode} sans balise"
 
+#: app/src/App.tsx
 #: app/src/DuplicateLayerDialog.tsx
 #: app/src/NewDocumentDialog.tsx
 msgid "Untitled"
@@ -17086,6 +17214,10 @@ msgstr "Longueur d’onde min."
 #: app/src/ModeDialog.tsx
 msgid "Web"
 msgstr "Web"
+
+#: app/src/app/colorSettings.ts
+msgid "Web Graphics Defaults"
+msgstr "Paramètres par défaut pour graphismes Web"
 
 #: app/src/app/newDocument.ts
 msgid "Web Large"

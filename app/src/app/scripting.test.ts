@@ -2,7 +2,8 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import vm from 'node:vm';
 import { Worker } from 'node:worker_threads';
-import { pickMain, scriptHost, scriptRuntime, scriptSession, scriptSource, type ScriptDeps } from './scripting.ts';
+import { pickMain, scriptHost, scriptRuntime, scriptSession, scriptSource, syncAnswer, type ScriptDeps } from './scripting.ts';
+import type { ActionSet } from '../actions.ts';
 import type { ScriptStart } from './script.worker.ts';
 import { fakeHost } from './scriptTestHost.ts';
 import type { DocInfo } from '../worker/types.ts';
@@ -23,6 +24,16 @@ function deps(doc: object | null = { name: 'a', layers: [{ id: 1 }] }) {
     newDoc: async () => null,
     pickFiles: async () => null,
     askName: async () => null,
+    activeLayer: () => null,
+    setActiveLayer: () => {},
+    colors: () => ({ fg: [0, 0, 0], bg: [255, 255, 255] }),
+    setColors: () => {},
+    actionSets: () => [],
+    playAction: async () => true,
+    saveHandle: null,
+    folderHandle: null,
+    downloadFile: (...a) => { downloads.push(['file', ...a]); },
+    saveTo: async () => {},
   };
   return { d, calls, alerts, downloads, docs };
 }
@@ -110,6 +121,97 @@ test('confirm, prompt, activate and newDoc requests reach the deps', async () =>
   await assert.rejects(scriptHost('newDoc', null, [0, 20, 72, '', 'rgb', null], d), /width/);
 });
 
+test('active layer, colors and history states reach the editor; ids and states are checked', async () => {
+  const doc = { name: 'a', layers: [{ id: 1, name: 'L' }], docs: [], history: { labels: ['A', 'B'], current: 2 } };
+  const { d, calls } = deps(doc);
+  const seen: unknown[][] = [];
+  Object.assign(d, {
+    activeLayer: () => 1, setActiveLayer: (id: number) => seen.push(['layer', id]),
+    colors: () => ({ fg: [1, 2, 3], bg: [4, 5, 6] }), setColors: (fg: unknown, bg: unknown) => seen.push(['colors', fg, bg]),
+  });
+  assert.equal(await scriptHost('activeLayer', null, [], d), 1);
+  await scriptHost('setActiveLayer', null, [1], d);
+  await assert.rejects(scriptHost('setActiveLayer', null, [9], d), /no layer with that id/);
+  assert.deepEqual(await scriptHost('colors', null, [], d), { fg: [1, 2, 3], bg: [4, 5, 6] });
+  await scriptHost('setColors', null, [[300, 12.4, -1], null], d);
+  assert.deepEqual(seen, [['layer', 1], ['colors', [255, 12, 0], null]]);
+  await scriptHost('historyGoto', null, [1], d);
+  assert.deepEqual(calls, [['historyGoto', 1]]);
+  await assert.rejects(scriptHost('historyGoto', null, [3], d), /no such history state/);
+  await assert.rejects(scriptHost('call', 'historyGoto', [0], d), /cannot run in a script/);
+});
+
+test('doAction plays a recorded action of the Actions panel; an unknown one fails with the Photoshop error', async () => {
+  const { d } = deps();
+  const sets: ActionSet[] = [{ id: 's1', name: 'My Set', actions: [{ id: 'a1', name: 'Tint', steps: [] }] }];
+  const played: string[] = [];
+  let finish = true;
+  Object.assign(d, { actionSets: () => sets, playAction: async (s: ActionSet, a: { name: string }) => { played.push(`${s.name}/${a.name}`); return finish; } });
+  assert.deepEqual(await scriptHost('actionTree', null, [], d), [{ name: 'My Set', actions: ['Tint'] }]);
+  await scriptHost('doAction', null, ['Tint', 'My Set'], d);
+  assert.deepEqual(played, ['My Set/Tint']);
+  await assert.rejects(scriptHost('doAction', null, ['Tint', 'Default Actions'], d), {
+    message: 'General Photoshop error occurred. This functionality may not be available in this version of Photoshop.\n- The object “action “Tint” of set “Default Actions”” is not currently available.',
+  });
+  finish = false;
+  await assert.rejects(scriptHost('doAction', null, ['Tint', 'My Set'], d), { message: 'User cancelled the operation' });
+});
+
+// File System Access stand-ins: a folder of text files kept in `store`.
+function fsStub(store: Record<string, string>) {
+  const file = (name: string) => ({
+    kind: 'file', name,
+    getFile: async () => new File([store[name] ?? ''], name),
+    createWritable: async () => {
+      const parts: Blob[] = [];
+      return { write: async (b: Blob) => { parts.push(b); }, close: async () => { store[name] = await new Blob(parts).text(); } };
+    },
+  }) as unknown as FileSystemFileHandle;
+  const handles = new Map<string, FileSystemFileHandle>();
+  const get = (name: string) => { if (!handles.has(name)) handles.set(name, file(name)); return handles.get(name)!; };
+  const dir = {
+    kind: 'directory', name: 'out',
+    getFileHandle: async (name: string) => get(name),
+    values: async function* () { for (const n of Object.keys(store)) yield get(n); },
+  } as unknown as FileSystemDirectoryHandle;
+  return { get, dir };
+}
+
+test('script file requests: save picker, folder picker, listing, text writes and the download fallback', async () => {
+  const store: Record<string, string> = { 'a.txt': 'old' };
+  const fs = fsStub(store);
+  const { d } = deps();
+  const asked: unknown[] = [];
+  Object.assign(d, { saveHandle: async (o: { name: string }) => { asked.push(o.name); return fs.get(o.name || 'picked.txt'); }, folderHandle: async () => fs.dir });
+  const answer = syncAnswer(d, new Map());
+  const bytes = (s: string) => new TextEncoder().encode(s);
+  const saved = await answer('saveDialog', null, ['Save', 'log.txt']) as { token: string; name: string };
+  assert.deepEqual(saved, { token: 'h1', name: 'log.txt' });
+  assert.deepEqual(await answer('writeFile', null, [saved.token, null, 'log.txt', bytes('hello')]), saved);
+  assert.equal(store['log.txt'], 'hello');
+  assert.equal(await answer('readFile', null, [saved.token]), 'hello');
+  const folder = await answer('folderDialog', null, ['Pick']) as { token: string };
+  const list = await answer('listFolder', null, [folder.token]) as { name: string; token: string }[];
+  assert.deepEqual(list.map(e => e.name), ['a.txt', 'log.txt']);
+  assert.equal(list[1].token, saved.token);
+  await answer('writeFile', null, [null, folder.token, 'new.txt', bytes('n')]);
+  assert.equal(store['new.txt'], 'n');
+  await answer('writeFile', null, [null, null, 'other.txt', bytes('o')]);
+  assert.deepEqual(asked, ['log.txt', 'other.txt']);
+  assert.equal(store['other.txt'], 'o');
+  const saves: string[] = [];
+  d.saveTo = async h => { saves.push(h.name); };
+  assert.equal(await answer('saveTo', null, ['p1']), null);
+  await answer('saveTo', null, [saved.token]);
+  assert.deepEqual(saves, ['log.txt']);
+  const plain = deps();
+  const fallback = syncAnswer(plain.d, new Map());
+  assert.deepEqual(await fallback('writeFile', null, [null, null, 'x.txt', bytes('x')]), { name: 'x.txt' });
+  assert.equal(await (plain.downloads[0][2] as Blob).text(), 'x');
+  await assert.rejects(fallback('folderDialog', null, ['']), /File System Access API/);
+  assert.equal(await fallback('saveDialog', null, ['', 'a.jpg']), null);
+});
+
 // Runs a start message in a real worker thread: the script blocks on Atomics.wait while this thread answers.
 function runInWorker(start: ScriptStart, d: ScriptDeps, files = new Map<string, File>()) {
   const boot = `const { parentPort, workerData } = require('node:worker_threads');
@@ -129,13 +231,20 @@ import(workerData.url).then(() => parentPort.postMessage({ ready: true }));`;
   });
 }
 
+// The page side over the fake document: action playback replays each step's calls, history goes to its states.
 function fakeDeps(h = fakeHost()): ScriptDeps {
   return {
     ...deps().d,
     doc: () => h.request('document') as DocInfo,
-    call: async (op, args) => h.request('call', op, args),
+    call: async (op, args) => op === 'historyGoto' ? h.request('historyGoto', null, args) : h.request('call', op, args),
     alert: m => { h.alerts.push(m); },
     pickFiles: async () => [new File(['x'.repeat(200000)], 'big.txt')],
+    activeLayer: () => h.selected,
+    setActiveLayer: id => { h.selected = id; },
+    colors: () => h.colors,
+    setColors: (fg, bg) => { h.colors = { fg: fg ?? h.colors.fg, bg: bg ?? h.colors.bg }; },
+    actionSets: () => h.actionSets,
+    playAction: async (_set, a) => { for (const s of a.steps) for (const c of s.calls) h.request('call', c.op, c.args); return true; },
   };
 }
 
@@ -147,12 +256,12 @@ function addNamed(n) { var l = doc.artLayers.add(); l.name = n; return l; }
 var made = [];
 for (var i = 0; i < 3; i++) made.push((function (k) { return addNamed("L" + k); })(i));
 var caught = "";
-try { doc.channels; } catch (e) { caught = e.message; }
+try { doc.guides; } catch (e) { caught = e.message; }
 var f = File.openDialog("Pick", "", false); f.open("r");
 alert(doc.layers.length + " " + made[2].name + " " + caught + " " + f.read().length);
 ` }, fakeDeps(h));
   assert.equal(err, undefined);
-  assert.deepEqual(h.alerts, ['5 L2 not supported in photobaer: Document.channels 200000']);
+  assert.deepEqual(h.alerts, ['5 L2 not supported in photobaer: Document.guides 200000']);
 });
 
 test('a UXP script runs through the worker and a script error ends it with the message', async () => {
@@ -162,5 +271,34 @@ const { app, action } = require('photoshop');
 await action.batchPlay([{ _obj: 'make', _target: [{ _ref: 'layer' }], using: { _obj: 'layer', name: 'U' } }], {});
 await app.showAlert(app.activeDocument.layers[0].name);` }, fakeDeps(h)), undefined);
   assert.deepEqual(h.alerts, ['U']);
-  assert.equal(await runInWorker({ runtime: 'extendscript', name: 'e.jsx', includes: [], files: [], text: 'app.doAction("a", "b");' }, fakeDeps(h)), 'not supported in photobaer: app.doAction');
+  assert.match(await runInWorker({ runtime: 'extendscript', name: 'e.jsx', includes: [], files: [], text: 'app.doAction("a", "b");' }, fakeDeps(h)) ?? '', /The object \u201Caction \u201Ca\u201D of set \u201Cb\u201D\u201D is not currently available/);
+});
+
+test('end to end: a .jsx plays a recorded action, edits a text layer, writes a text file through the save picker and steps back in history', async () => {
+  const h = fakeHost();
+  h.doc!.layers.push({
+    id: 9, name: 'Caption', kind: 'text', visible: true, opacity: 1, fill: 1, blend: 'normal', clipping: false, locks: { transparency: false, pixels: false, position: false },
+    text: { text: 'Old', runs: [{ length: 3, family: 'Noto Sans', size: 12, color: [0, 0, 0] }], paragraphs: [{ length: 3, alignment: 'left' }], shape: { type: 'point' }, transform: [1, 0, 0, 1, 0, 20] },
+  });
+  h.actionSets = [{ id: 's', name: 'Batch', actions: [{ id: 'a', name: 'Hide Layer 1', steps: [{ id: 'x', label: 'Hide', enabled: true, calls: [{ op: 'setVisibility', args: [[2], false] }] }] }] }];
+  const store: Record<string, string> = {};
+  const fs = fsStub(store);
+  const d = { ...fakeDeps(h), saveHandle: async (o: { name: string }) => fs.get(o.name || 'picked.txt') };
+  const err = await runInWorker({ runtime: 'extendscript', name: 'e2e.jsx', includes: [], files: [], text: `
+var doc = app.activeDocument;
+app.doAction("Hide Layer 1", "Batch");
+var caption = doc.layers.getByName("Caption");
+caption.textItem.contents = "New caption";
+var out = File.saveDialog("Save the report");
+out.open("w");
+out.writeln(caption.textItem.contents);
+out.write(doc.layers.getByName("Layer 1").visible);
+out.close();
+doc.activeHistoryState = doc.historyStates[doc.historyStates.length - 2];
+alert(caption.textItem.contents + " | " + doc.activeHistoryState.name + " | " + doc.layers.getByName("Layer 1").visible);
+` }, d);
+  assert.equal(err, undefined);
+  assert.equal(store['picked.txt'], 'New caption\nfalse');
+  assert.deepEqual(h.alerts, ['Old | setVisibility | false']);
+  assert.deepEqual(h.calls.map(c => c[0]), ['setVisibility', 'typeSet', 'historyGoto']);
 });

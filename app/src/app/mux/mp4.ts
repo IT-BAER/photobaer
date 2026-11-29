@@ -5,8 +5,9 @@ import type { MuxChunk } from './webm.ts';
 /** `avcC`: the AVCDecoderConfigurationRecord (VideoEncoder's decoderConfig.description in 'avc' format);
  * `frameDuration` in microseconds, used for the last sample. */
 export interface Mp4Video { width: number; height: number; avcC: Uint8Array; frameDuration: number }
-/** `asc`: the AAC AudioSpecificConfig; `frameDuration` in microseconds. */
-export interface Mp4Audio { sampleRate: number; channels: number; asc: Uint8Array; frameDuration: number }
+/** `asc`: the AAC AudioSpecificConfig; `frameDuration` in microseconds; `priming`: encoder delay samples at the start,
+ * which an edit list skips. */
+export interface Mp4Audio { sampleRate: number; channels: number; asc: Uint8Array; frameDuration: number; priming?: number }
 export interface Mp4Input { video: Mp4Video; videoChunks: MuxChunk[]; audio?: Mp4Audio; audioChunks?: MuxChunk[] }
 
 const VIDEO_SCALE = 90_000;
@@ -43,7 +44,7 @@ const desc = (tag: number, ...body: Uint8Array[]) => { const c = concat(body); r
 
 interface Track {
   id: number; kind: 'vide' | 'soun'; scale: number; chunks: MuxChunk[]; lastDelta: number; entry: Uint8Array;
-  width: number; height: number;
+  width: number; height: number; skip: number;
 }
 
 const toScale = (us: number, scale: number) => Math.round(us * scale / 1e6);
@@ -54,7 +55,10 @@ function deltas(t: Track) {
 }
 
 function trak(t: Track, offsets: number[]) {
-  const d = deltas(t), duration = d.reduce((a, b) => a + b, 0), movieDur = Math.round(duration / t.scale * MOVIE_SCALE);
+  const d = deltas(t), duration = d.reduce((a, b) => a + b, 0), skip = Math.min(t.skip, duration);
+  const movieDur = Math.round((duration - skip) / t.scale * MOVIE_SCALE);
+  // One edit: play from media time `skip` for the rest of the track.
+  const edts = skip ? [box('edts', full('elst', 0, 0, bytes([4, 1], [4, movieDur], [4, skip], [4, 0x10000])))] : [];
   const runs: [number, number][] = [];
   for (const v of d) { const r = runs.at(-1); if (r && r[1] === v) r[0]++; else runs.push([1, v]); }
   const keys = t.chunks.flatMap((c, i) => (c.key ? [i + 1] : []));
@@ -79,7 +83,7 @@ function trak(t: Track, offsets: number[]) {
   );
   const tkhd = full('tkhd', 0, 3, bytes([4, 0], [4, 0], [4, t.id], [4, 0], [4, movieDur], zeros(8), [2, 0], [2, 0],
     [2, video ? 0 : 0x100], [2, 0], MATRIX, [4, t.width * 0x10000], [4, t.height * 0x10000]));
-  return { box: box('trak', tkhd, mdia), movieDur };
+  return { box: box('trak', tkhd, ...edts, mdia), movieDur };
 }
 
 function videoEntry(v: Mp4Video) {
@@ -98,11 +102,11 @@ function audioEntry(a: Mp4Audio, id: number) {
 export function muxMp4(input: Mp4Input): Uint8Array {
   const tracks: Track[] = [{
     id: 1, kind: 'vide', scale: VIDEO_SCALE, chunks: input.videoChunks, lastDelta: input.video.frameDuration,
-    entry: videoEntry(input.video), width: input.video.width, height: input.video.height,
+    entry: videoEntry(input.video), width: input.video.width, height: input.video.height, skip: 0,
   }];
   if (input.audio && input.audioChunks?.length) tracks.push({
     id: 2, kind: 'soun', scale: input.audio.sampleRate, chunks: input.audioChunks, lastDelta: input.audio.frameDuration,
-    entry: audioEntry(input.audio, 2), width: 0, height: 0,
+    entry: audioEntry(input.audio, 2), width: 0, height: 0, skip: Math.max(0, Math.round(input.audio.priming ?? 0)),
   });
 
   const order = tracks.flatMap((t, ti) => t.chunks.map((c, i) => ({ ti, i, c })))

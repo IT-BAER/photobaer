@@ -299,10 +299,12 @@ impl Document {
             let v = convert(c).map(|v| (v + noise() * step) as f32);
             [v[0], v[1], v[2], c[3]]
         })?;
-        d.map_layer_colors(&|c| {
+        let colors = |c: [f32; 4]| {
             let v = convert(c).map(|v| v as f32);
             [v[0], v[1], v[2], c[3]]
-        })?;
+        };
+        d.map_layer_colors(&colors)?;
+        d.map_sources_and_patterns(&colors)?;
         d.vector.gray = to_gray;
         d.vector.mode = (dst.space == Space::Cmyk).then_some(M::Cmyk);
         d.vector.profile = Some(tag);
@@ -312,7 +314,7 @@ impl Document {
 
     /// Straight RGBA `f` (0..1) over the colors text, shape and fill layers and layer styles hold, and over
     /// rendered text, so a profile conversion keeps how they look. Adjustment layers keep their numbers, as
-    /// Photoshop's Convert to Profile does without Flatten; smart objects keep their own source profile.
+    /// Photoshop's Convert to Profile does without Flatten.
     fn map_layer_colors(&mut self, f: &dyn Fn([f32; 4]) -> [f32; 4]) -> Result<(), String> {
         const KEYS: [&str; 3] = ["color", "highlight_color", "shadow_color"];
         let rgb = |c: [u8; 3]| {
@@ -375,6 +377,58 @@ impl Document {
                 }
                 _ => {}
             }
+        }
+        Ok(())
+    }
+
+    // Straight RGBA `f` over placed smart objects' sources (their caches render again) and pattern pixels,
+    // so they keep their look in the new profile. A shared source tile maps once; a pattern gets a new blob.
+    fn map_sources_and_patterns(&mut self, f: &dyn Fn([f32; 4]) -> [f32; 4]) -> Result<(), String> {
+        let mut ids = Vec::new();
+        super::canvas::collect_ids(&self.nodes, &mut ids);
+        let depth = self.depth;
+        let mut done: HashMap<u64, Option<Tile>> = HashMap::new();
+        for id in ids {
+            if !matches!(self.node(id)?.kind, Kind::Smart(_)) || self.placement_source(id).is_err() {
+                continue;
+            }
+            let src = self.smart(id)?.source_tiles.clone();
+            let mut fresh = Tiles::default();
+            for (tx, ty) in src.coords() {
+                let old = src.get(tx, ty).expect("a listed tile");
+                let tile = match done.get(&old.id) {
+                    Some(t) => t.clone(),
+                    None => {
+                        let px = edit_rgba(depth, Some(&old.px), &Cov::Uniform(1.0), true, &|_, c| f(c));
+                        let t = px.map(|px| Tile { id: self.alloc_tile_id(), px: Arc::new(px) });
+                        done.insert(old.id, t.clone());
+                        t
+                    }
+                };
+                fresh.put(tx, ty, tile);
+            }
+            self.node_mut(id)?.smart_mut().source_tiles = fresh;
+            self.render_smart(id)?;
+        }
+        let mut blobs: HashMap<u64, u64> = HashMap::new();
+        for i in 0..self.patterns.len() {
+            let (old, w, h) = (self.patterns[i].blob, self.patterns[i].width as usize, self.patterns[i].height as usize);
+            if let Some(&new) = blobs.get(&old) {
+                self.patterns[i].blob = new;
+                continue;
+            }
+            let Some(b) = self.blobs.get(&old).filter(|b| b.len() == w * h * 4).cloned() else { continue };
+            let out: Vec<u8> = b
+                .chunks_exact(4)
+                .flat_map(|p| {
+                    let o = f([p[0] as f32 / 255.0, p[1] as f32 / 255.0, p[2] as f32 / 255.0, p[3] as f32 / 255.0]);
+                    [0, 1, 2].map(|k| (o[k].clamp(0.0, 1.0) * 255.0).round() as u8).into_iter().chain([p[3]])
+                })
+                .collect();
+            let new = self.alloc_tile_id();
+            self.blobs.insert(new, Arc::new(out));
+            blobs.insert(old, new);
+            self.patterns[i].blob = new;
         }
         Ok(())
     }
@@ -687,6 +741,27 @@ mod tests {
         let p = get_px(&d, 1, 0, 0);
         assert!(d.vector.gray && p[0] == p[1] && p[1] == p[2], "{p:?}");
         assert!(d.convert_to_profile(&Profile::builtin(crate::icc::LAB).unwrap(), ConvertOpts::default()).is_err());
+    }
+
+    #[test]
+    fn convert_maps_smart_object_sources_and_pattern_pixels_so_they_keep_their_look() {
+        use serde_json::json;
+        let mut d = Document::new(64, 64, 8).unwrap();
+        let j = json!({ "name": "Placed", "link": { "type": "embedded", "id": "s" }, "source_blob": null, "source_size": [4, 4], "transform": [1.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 1.0] });
+        let id = d.place_smart(0, &j.to_string(), &[255u8, 0, 0, 255].repeat(16)).unwrap();
+        let blob = d.blob_add(&[255u8, 0, 0, 255].repeat(4)).unwrap();
+        d.set_document_m3(&json!({ "patterns": [{ "id": "p", "name": "P", "width": 2, "height": 2, "blob": blob }] }).to_string()).unwrap();
+        let adobe = Profile::builtin("Adobe RGB (1998)").unwrap();
+        assert!(d.convert_to_profile(&adobe, ConvertOpts::default()).unwrap());
+        let src = d.smart(id).unwrap().source_tiles.get(0, 0).unwrap().px.rgba_f32(0).map(|c| (c * 255.0).round() as u8);
+        assert_eq!(src, [219, 0, 0, 255], "the source");
+        assert_eq!(get_px(&d, id, 0, 0), [219, 0, 0, 255], "the cache renders from it");
+        assert!(shown(&d, 0)[0] >= 254, "{:?}", shown(&d, 0));
+        let pe = &d.patterns[0];
+        assert_ne!(pe.blob, blob, "a converted pattern gets a new blob");
+        assert_eq!(d.blobs[&pe.blob][..4], [219, 0, 0, 255]);
+        assert_eq!(d.blobs[&blob][..4], [255, 0, 0, 255], "the old blob is untouched");
+        assert_eq!(reload(&d).manifest(), d.manifest());
     }
 
     #[test]

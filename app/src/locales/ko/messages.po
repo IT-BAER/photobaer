@@ -1516,6 +1516,10 @@ msgstr "소스 이미지 자동 정렬 시도"
 msgid "Audio"
 msgstr "오디오"
 
+#: app/src/i18n/errors.ts
+msgid "audio clips of the video timeline could not be read and were dropped"
+msgstr "비디오 타임라인의 오디오 클립을 읽을 수 없어 삭제되었습니다"
+
 #: app/src/AudioTrackRow.tsx
 msgid "Audio Track"
 msgstr "오디오 트랙"
@@ -1679,6 +1683,7 @@ msgid "B44 EXR channels with pLinear set are not supported."
 msgstr "pLinear가 설정된 B44 EXR 채널은 지원되지 않습니다."
 
 #: app/src/app/Dialogs.tsx
+#: app/src/app/layerName.ts
 #: app/src/filters/GalleryStack.tsx
 #: app/src/filters/labels.ts
 #: app/src/i18n/choices.ts
@@ -3034,6 +3039,7 @@ msgstr "복제 도장"
 #: app/src/app/menus.ts
 #: app/src/HelpDialogs.tsx
 #: app/src/NewDocumentDialog.tsx
+#: app/src/ScriptDialogs.tsx
 msgid "Close"
 msgstr "닫기"
 
@@ -3231,6 +3237,14 @@ msgstr "색상 검색"
 #: app/src/FileDialogs.tsx
 msgid "Color Management"
 msgstr "색상 관리"
+
+#: app/src/app/colorSettings.ts
+msgid "Color Management Off"
+msgstr "색상 관리 끔"
+
+#: app/src/app/colorSettings.ts
+msgid "Color management off: document numbers are kept and go to the display unchanged. sRGB stands in for monitor RGB; CMYK is U.S. SWOP Coated Grade 5."
+msgstr "색상 관리 끔: 문서 값이 유지되며 변경 없이 디스플레이로 전달됩니다. sRGB가 모니터 RGB를 대신하며 CMYK는 U.S. SWOP Coated Grade 5입니다."
 
 #: app/src/app/colorSettings.ts
 msgid "Color management off: document numbers go to the display unchanged. For screen work without an ICC workflow."
@@ -3468,6 +3482,10 @@ msgstr "제약"
 #: app/src/filters/labels.ts
 msgid "Conté Crayon"
 msgstr "콘테 크레용"
+
+#: app/src/app/colorSettings.ts
+msgid "Content for the web: sRGB and Gray Gamma 2.2, embedded profiles are kept. CMYK is U.S. SWOP Coated Grade 5."
+msgstr "웹용 콘텐츠: sRGB 및 Gray Gamma 2.2, 포함된 프로필이 유지됩니다. CMYK는 U.S. SWOP Coated Grade 5입니다."
 
 #: app/src/app/helpers.ts
 #: app/src/i18n/choices.ts
@@ -5083,12 +5101,25 @@ msgid "Down"
 msgstr "아래로"
 
 #: app/src/ai/ModelDialog.tsx
+#: app/src/CheckSpellingDialog.tsx
 msgid "Download"
 msgstr "다운로드"
+
+#: app/src/CheckSpellingDialog.tsx
+msgid "Download a dictionary:"
+msgstr "사전 다운로드:"
+
+#: app/src/filters/LensTools.tsx
+msgid "Download lensfun database"
+msgstr "lensfun 데이터베이스 다운로드"
 
 #: app/src/ai/ModelDialog.tsx
 msgid "Download the model once ({size} MB from {host}, licence {licence})? It is kept in this browser and also works offline."
 msgstr "모델을 한 번 다운로드하시겠습니까? ({size}MB, {host}에서, 라이선스 {licence}) 이 브라우저에 보관되며 오프라인에서도 작동합니다."
+
+#: app/src/filters/LensTools.tsx
+msgid "Downloading… {done} of {total}"
+msgstr "다운로드 중… {done}/{total}"
 
 #: app/src/BatchDialog.tsx
 #: app/src/ExportDialogs.tsx
@@ -5448,6 +5479,10 @@ msgstr "엠보스"
 msgid "Empty layers cannot become frames."
 msgstr "빈 레이어는 프레임이 될 수 없습니다."
 
+#: app/src/app/colorSettings.ts
+msgid "Emulate Photoshop 4"
+msgstr "Photoshop 4 에뮬레이트"
+
 #: app/src/LayerStyleDialog.tsx
 #: app/src/shell/BrushPanels.tsx
 msgid "Enable {label}"
@@ -5592,6 +5627,10 @@ msgstr "필수"
 #: app/src/ExportDialogs.tsx
 msgid "Estimate"
 msgstr "예상"
+
+#: app/src/app/colorSettings.ts
+msgid "Europe Prepress Defaults"
+msgstr "유럽 프리프레스 기본값"
 
 #: app/src/filters/GalleryStack.tsx
 msgid "Even Fields"
@@ -8094,6 +8133,10 @@ msgstr "담쟁이"
 msgid "Jag"
 msgstr "들쭉날쭉"
 
+#: app/src/app/colorSettings.ts
+msgid "Japan Prepress Defaults"
+msgstr "일본 프리프레스 기본값"
+
 #. placeholder {0}: bytes(env.performance.memory.jsHeapSizeLimit)
 #: app/src/app/systemInfo.ts
 msgid "JavaScript heap limit: {0}"
@@ -8594,6 +8637,10 @@ msgstr "렌즈 프로필"
 msgid "Lens Type"
 msgstr "렌즈 유형"
 
+#: app/src/filters/LensTools.tsx
+msgid "lensfun database, <0>{license}</0>"
+msgstr "lensfun 데이터베이스, <0>{license}</0>"
+
 #: app/src/app/newDocument.ts
 msgid "Letter"
 msgstr "레터"
@@ -8628,6 +8675,10 @@ msgstr "레벨"
 #: app/src/App.tsx
 msgid "License"
 msgstr "라이선스"
+
+#: app/src/CheckSpellingDialog.tsx
+msgid "License: <0>{license}</0>"
+msgstr "라이선스: <0>{license}</0>"
 
 #: app/src/app/Dialogs.tsx
 msgid "Licenses"
@@ -9715,6 +9766,10 @@ msgstr "단색조"
 msgid "More Points"
 msgstr "점 늘리기"
 
+#: app/src/ColorDialog.tsx
+msgid "More Presets"
+msgstr "추가 사전 설정"
+
 #: app/src/filters/labels.ts
 msgid "Mosaic"
 msgstr "모자이크"
@@ -9811,6 +9866,10 @@ msgstr "선택 영역 이동"
 #: app/src/i18n/history.ts
 msgid "Move Selection Copy"
 msgstr "선택 영역 복사본 이동"
+
+#: app/src/i18n/errors.ts
+msgid "Move the playhead inside a clip to split it."
+msgstr "재생 헤드를 클립 안으로 이동하여 분할하세요."
 
 #: app/src/shell/DeformSession.tsx
 msgid "Move the selected pins backward"
@@ -10685,16 +10744,16 @@ msgid "Onion Skin (O)"
 msgstr "어니언 스킨 (O)"
 
 #: app/src/i18n/errors.ts
+msgid "Only pixel layers and groups without a position lock can be keyframed for position."
+msgstr "위치 키프레임은 위치 잠금이 없는 픽셀 레이어와 그룹에만 설정할 수 있습니다."
+
+#: app/src/i18n/errors.ts
 msgid "Only pixel layers and smart objects can be warped."
 msgstr "픽셀 레이어와 고급 개체만 뒤틀 수 있습니다."
 
 #: app/src/i18n/errors.ts
 msgid "Only pixel layers and smart objects can become frames."
 msgstr "픽셀 레이어와 고급 개체만 프레임이 될 수 있습니다."
-
-#: app/src/i18n/errors.ts
-msgid "Only pixel layers without a position lock can be keyframed for position."
-msgstr "위치가 잠겨 있지 않은 픽셀 레이어에만 위치 키프레임을 지정할 수 있습니다."
 
 #: app/src/i18n/errors.ts
 msgid "only the first pattern overlay is stored in PSD"
@@ -11433,6 +11492,14 @@ msgstr "Photomerge에는 픽셀 레이어가 두 개 이상 필요합니다."
 msgid "Photomerge…"
 msgstr "Photomerge…"
 
+#: app/src/app/colorSettings.ts
+msgid "Photoshop 4 behavior: color management off and Gray Gamma 1.8. sRGB stands in for Photoshop 4's monitor RGB, and U.S. SWOP Coated Grade 5 for its built-in SWOP CMYK."
+msgstr "Photoshop 4 동작: 색상 관리 끔 및 Gray Gamma 1.8. sRGB가 Photoshop 4의 모니터 RGB를, U.S. SWOP Coated Grade 5가 내장 SWOP CMYK를 대신합니다."
+
+#: app/src/app/colorSettings.ts
+msgid "Photoshop 5 Default Spaces"
+msgstr "Photoshop 5 기본 공간"
+
 #: app/src/filters/labels.ts
 msgid "Photoshop Filter"
 msgstr "Photoshop 필터"
@@ -11749,6 +11816,18 @@ msgstr "환경 설정"
 #: app/src/App.tsx
 msgid "Preparing to print…"
 msgstr "인쇄 준비 중…"
+
+#: app/src/app/colorSettings.ts
+msgid "Prepress in Europe: Adobe RGB and Dot Gain 15%, mismatches and missing profiles are asked about. Euroscale Coated is not available; U.S. SWOP Coated Grade 3 is the closest CMYK profile here."
+msgstr "유럽 프리프레스: Adobe RGB 및 Dot Gain 15%, 불일치 및 누락된 프로필은 확인을 요청합니다. Euroscale Coated는 사용할 수 없으며, 여기서는 U.S. SWOP Coated Grade 3이 가장 가까운 CMYK 프로필입니다."
+
+#: app/src/app/colorSettings.ts
+msgid "Prepress in Japan: Adobe RGB, Dot Gain 15% and the Perceptual intent, mismatches and missing profiles are asked about. Japan Standard CMYK is not available; U.S. SWOP Coated Grade 3 is the closest CMYK profile here."
+msgstr "일본 프리프레스: Adobe RGB, Dot Gain 15% 및 가시 범위 방식, 불일치 및 누락된 프로필은 확인을 요청합니다. Japan Standard CMYK는 사용할 수 없으며, 여기서는 U.S. SWOP Coated Grade 3이 가장 가까운 CMYK 프로필입니다."
+
+#: app/src/app/colorSettings.ts
+msgid "Prepress in the United States: Adobe RGB, U.S. SWOP Coated Grade 5 and Dot Gain 20%. Embedded profiles are kept, and mismatches and missing profiles are asked about."
+msgstr "미국 프리프레스: Adobe RGB, U.S. SWOP Coated Grade 5 및 Dot Gain 20%. 포함된 프로필은 유지되며, 불일치 및 누락된 프로필은 확인을 요청합니다."
 
 #: app/src/filters/labels.ts
 msgid "Preserve"
@@ -14505,6 +14584,14 @@ msgstr "회전"
 msgid "Spin Blur"
 msgstr "회전 흐림 효과"
 
+#: app/src/TimelinePanel.tsx
+msgid "Split at Playhead"
+msgstr "재생 헤드 위치에서 분할"
+
+#: app/src/i18n/history.ts
+msgid "Split Clip"
+msgstr "클립 분할"
+
 #: app/src/shell/TransformBar.tsx
 msgid "Split crosswise"
 msgstr "교차 분할"
@@ -15311,6 +15398,10 @@ msgid "The artboard is outside the canvas."
 msgstr "대지가 캔버스 밖에 있습니다."
 
 #: app/src/i18n/errors.ts
+msgid "The audio track is malformed."
+msgstr "오디오 트랙이 올바르지 않습니다."
+
+#: app/src/i18n/errors.ts
 msgid "The BMP file would be larger than 4 GB."
 msgstr "BMP 파일이 4 GB를 초과하게 됩니다."
 
@@ -15349,6 +15440,10 @@ msgstr "붙여넣는 데이터에 대상 문서와 일치하지 않는 포함된
 #: app/src/i18n/errors.ts
 msgid "The destination document is no longer open."
 msgstr "대상 문서가 더 이상 열려 있지 않습니다."
+
+#: app/src/app/dictStore.ts
+msgid "The dictionary download failed (HTTP {status})."
+msgstr "사전 다운로드에 실패했습니다(HTTP {status})."
 
 #: app/src/ColorDialog.tsx
 msgid "The document “{askFile}” has an embedded color profile that does not match the current {askSpace} working space."
@@ -15542,6 +15637,14 @@ msgstr "레이어에 픽셀이 없습니다."
 msgid "The layer has no track in the timeline."
 msgstr "레이어에 타임라인 트랙이 없습니다."
 
+#: app/src/filters/lensProfiles.ts
+msgid "The lens profile download failed (HTTP {status})."
+msgstr "렌즈 프로필 다운로드에 실패했습니다(HTTP {status})."
+
+#: app/src/filters/lensProfiles.ts
+msgid "The lens profile download returned no files."
+msgstr "렌즈 프로필 다운로드에서 파일이 반환되지 않았습니다."
+
 #: app/src/app/presetManager.ts
 msgid "The library is limited to {max} presets."
 msgstr "라이브러리에는 사전 설정을 최대 {max}개까지 저장할 수 있습니다."
@@ -15660,6 +15763,10 @@ msgstr "크기가 조정된 대체 이미지가 너무 큽니다."
 msgid "The script asks for a file."
 msgstr "스크립트에서 파일을 요청합니다."
 
+#: app/src/ScriptDialogs.tsx
+msgid "The script asks for a folder."
+msgstr "스크립트가 폴더를 요청합니다."
+
 #: app/src/app/presetManager.ts
 msgid "The section holds too many presets ({max} at most)."
 msgstr "섹션에 사전 설정이 너무 많습니다(최대 {max}개)."
@@ -15737,12 +15844,24 @@ msgid "The video layer is no longer in the document."
 msgstr "비디오 레이어가 더 이상 문서에 없습니다."
 
 #: app/src/i18n/errors.ts
+msgid "the video timeline could not be read and was not opened"
+msgstr "비디오 타임라인을 읽을 수 없어 열지 않았습니다"
+
+#: app/src/i18n/errors.ts
+msgid "the video timeline was changed in another app: transitions and photobaer settings were not kept"
+msgstr "비디오 타임라인이 다른 앱에서 변경되었습니다: 전환 효과와 photobaer 설정이 유지되지 않았습니다"
+
+#: app/src/i18n/errors.ts
 msgid "The warped image exceeds the rendering limit."
 msgstr "뒤틀린 이미지가 렌더링 한도를 초과합니다."
 
 #: app/src/i18n/errors.ts
 msgid "The work area must lie inside the duration and end after it starts."
 msgstr "작업 영역은 길이 안에 있어야 하며 끝이 시작보다 뒤여야 합니다."
+
+#: app/src/app/colorSettings.ts
+msgid "The working spaces of Photoshop 5: sRGB and Gray Gamma 2.2; mismatches are asked about when opening. U.S. SWOP Coated Grade 5 stands in for Photoshop 5's default CMYK."
+msgstr "Photoshop 5의 작업 공간: sRGB 및 Gray Gamma 2.2, 열 때 불일치가 있으면 확인을 요청합니다. U.S. SWOP Coated Grade 5가 Photoshop 5의 기본 CMYK를 대신합니다."
 
 #: app/src/FileDialogs.tsx
 msgid "The XMP is not well-formed. Correct it before you leave Raw Data."
@@ -15779,6 +15898,10 @@ msgstr "변환할 패스가 없습니다."
 #: app/src/i18n/errors.ts
 msgid "There is no previous Indexed Color palette."
 msgstr "이전 인덱스 색상 팔레트가 없습니다."
+
+#: app/src/i18n/errors.ts
+msgid "There is no such clip."
+msgstr "해당 클립이 없습니다."
 
 #: app/src/i18n/errors.ts
 msgid "There is no such keyframe."
@@ -16436,6 +16559,10 @@ msgctxt "preferences"
 msgid "Type…"
 msgstr "텍스트…"
 
+#: app/src/app/colorSettings.ts
+msgid "U.S. Prepress Defaults"
+msgstr "미국 프리프레스 기본값"
+
 #: app/src/filters/GalleryStack.tsx
 msgid "Unaltered Image"
 msgstr "변경되지 않은 이미지"
@@ -16620,6 +16747,7 @@ msgstr "태그 없음({assumed}(으)로 처리)"
 msgid "Untagged {mode}"
 msgstr "태그가 없는 {mode}"
 
+#: app/src/App.tsx
 #: app/src/DuplicateLayerDialog.tsx
 #: app/src/NewDocumentDialog.tsx
 msgid "Untitled"
@@ -17083,6 +17211,10 @@ msgstr "최소 파장"
 #: app/src/ModeDialog.tsx
 msgid "Web"
 msgstr "웹"
+
+#: app/src/app/colorSettings.ts
+msgid "Web Graphics Defaults"
+msgstr "웹 그래픽 기본값"
 
 #: app/src/app/newDocument.ts
 msgid "Web Large"

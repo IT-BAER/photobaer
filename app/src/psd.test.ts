@@ -702,6 +702,33 @@ test('a bottom layer with transparency is a normal layer and an unflagged opaque
   e.free();
 });
 
+test('an opaque bottom layer with blending options stays a normal layer', () => {
+  const full = (extra: Partial<Layer>): Psd => ({ width: 8, height: 8, colorMode: 3, bitsPerChannel: 8, children: [
+    { name: 'bg', top: 0, left: 0, imageData: solid(8, 8, [10, 20, 30, 255]), ...extra },
+    { name: 'Top', top: 0, left: 0, imageData: solid(4, 4, [200, 0, 0, 128]) },
+  ] });
+  const variants: [string, Partial<Layer>][] = [
+    ['opacity', { opacity: 0.5 }],
+    ['fill', { fillOpacity: 0.5 }],
+    ['blend mode', { blendMode: 'multiply' }],
+    ['effects', { effects: { dropShadow: [{ enabled: true, size: { value: 4, units: 'Pixels' } }] } }],
+    ['knockout', { knockout: true }],
+    ['blend if', { blendingRanges: { compositeGrayBlendSource: [10, 20, 200, 255], compositeGraphBlendDestinationRange: [0, 0, 255, 255], ranges: [] } }],
+    ['channels', { channelBlendingRestrictions: [0, 1] }],
+    ['blend interior', { blendInteriorElements: true }],
+  ];
+  for (const [what, extra] of variants) {
+    const bytes = bytesOf(full(extra), true);
+    assert.equal(psdBottomIsBackground(bytes), true, `${what}: the file has no transparency channel`);
+    const { engine } = importPsd(bytes);
+    assert.equal(bottomOf(engine).background, undefined, what);
+    engine.free();
+  }
+  const plain = importPsd(bytesOf(full({}), true)).engine;
+  assert.equal(bottomOf(plain).background, true, 'default blending still opens as the Background');
+  plain.free();
+});
+
 test('a flat opaque PSD opens as the Background', () => {
   const psd: Psd = { width: 6, height: 6, colorMode: 3, bitsPerChannel: 8, imageData: solid(6, 6, [12, 34, 56, 255]) };
   const { engine } = importPsd(bytesOf(psd));

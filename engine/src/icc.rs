@@ -5,6 +5,7 @@ use serde::{Deserialize, Serialize};
 use std::sync::Arc;
 
 mod press;
+mod swop;
 pub use press::{COATED as COATED_CMYK, UNCOATED as UNCOATED_CMYK};
 
 pub const SRGB: &str = "sRGB IEC61966-2.1";
@@ -437,7 +438,7 @@ pub struct Profile {
     pub icc_bytes: Option<Vec<u8>>,
 }
 
-const BUILTIN: [&str; 16] = [
+const BUILTIN: [&str; 18] = [
     SRGB,
     "Adobe RGB (1998)",
     "Apple RGB",
@@ -453,6 +454,8 @@ const BUILTIN: [&str; 16] = [
     "Dot Gain 30%",
     COATED_CMYK,
     UNCOATED_CMYK,
+    swop::GRADE3,
+    swop::GRADE5,
     LAB,
 ];
 
@@ -515,7 +518,7 @@ impl Profile {
             "Dot Gain 30%" => Profile::gray(name, Curve::DotGain(0.3)),
             LAB => Profile { class: *b"spac", pcs_lab: true, ..Profile::empty(LAB, Space::Lab) },
             LEGACY_MAC => Profile::rgb(name, SRGB_P, D65, Curve::Gamma(1.8)),
-            _ => return press::profile(name),
+            _ => return press::profile(name).or_else(|| swop::profile(name)),
         })
     }
 

@@ -1,10 +1,11 @@
-// Window > Timeline audio track: clips decoded by the browser, kept per document on the main thread for the
-// session (not saved with the document), mixed with OfflineAudioContext for File > Export > Render Video.
+// Window > Timeline audio track: clips decoded by the browser, kept per document on the main thread (the worker
+// keeps a stored copy for autosave and PSD, app/timelinePersist.ts), mixed with OfflineAudioContext for Render Video.
 
-/** Times in seconds: `start` on the timeline, `in`/`out` the used part of the source, fades inside it. */
+/** Times in seconds: `start` on the timeline, `in`/`out` the used part of the source, fades inside it. `source`:
+ * the file's bytes, which the document stores instead of the decoded audio. */
 export interface AudioClip {
   id: number; name: string; buffer: AudioBuffer; start: number; in: number; out: number;
-  volume: number; mute: boolean; fadeIn: number; fadeOut: number;
+  volume: number; mute: boolean; fadeIn: number; fadeOut: number; source?: { bytes: Uint8Array; type: string };
 }
 export interface AudioTrack { clips: AudioClip[]; volume: number; mute: boolean }
 export type OfflineCtor = new (channels: number, length: number, sampleRate: number) => OfflineAudioContext;
@@ -65,6 +66,8 @@ export function subscribeAudio(l: () => void) { listeners.add(l); return () => {
 /** Decodes an audio file (resampled to 48 kHz) and adds it to the document's track at `start` seconds. */
 export async function addAudioFile(doc: string, file: File, start: number) {
   const Offline = (globalThis as unknown as { OfflineAudioContext: OfflineCtor }).OfflineAudioContext;
-  const buffer = await new Offline(2, 1, 48000).decodeAudioData(await file.arrayBuffer());
-  setAudioTrack(doc, t => ({ ...t, clips: [...t.clips, newClip(file.name, buffer, start)] }));
+  const bytes = new Uint8Array(await file.arrayBuffer());
+  // decodeAudioData detaches the buffer it gets, so it decodes a copy.
+  const buffer = await new Offline(2, 1, 48000).decodeAudioData(bytes.slice().buffer);
+  setAudioTrack(doc, t => ({ ...t, clips: [...t.clips, { ...newClip(file.name, buffer, start), source: { bytes, type: file.type } }] }));
 }

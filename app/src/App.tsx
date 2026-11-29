@@ -19,6 +19,7 @@ import { HistoryPanel } from './HistoryPanel.tsx';
 import { LayerCompsPanel } from './LayerCompsPanel.tsx';
 import { TimelinePanel } from './TimelinePanel.tsx';
 import { keepVideo, loadVideo, videoRgba } from './app/videoSession.ts';
+import { audioSync, type AudioClient } from './app/timelinePersist.ts';
 import { ChannelsPanel } from './ChannelsPanel.tsx';
 import { ActionsPanel } from './ActionsPanel.tsx';
 import { StepDialog, type MenuCapture, type StepDialogHandle } from './ActionDialogs.tsx';
@@ -36,7 +37,7 @@ import { ApplyDataSetDialog, ImportDataSetsDialog, VariablesDialog, type ApplySe
 import { dataSetFileName, exportCsv, type Variables } from './app/variables.ts';
 import { defaultPrint, printLayout, printPage, printPages, type PrintSettings } from './app/print.ts';
 import type { StackStat } from './statistics.ts';
-import { ImageProcessorDialog, LoadStackDialog, SCRIPT_ACCEPT, ScriptFileDialog, type ImageProcessorOptions, type ScriptDialogHandle, type ScriptFileHandle } from './ScriptDialogs.tsx';
+import { ImageProcessorDialog, LoadStackDialog, SCRIPT_ACCEPT, ScriptFileDialog, ScriptUiWindows, type ImageProcessorOptions, type ScriptDialogHandle, type ScriptFileHandle, type ScriptUiHandle } from './ScriptDialogs.tsx';
 import { WorkspaceDialog, type WorkspaceDialogAction, type WorkspaceDialogHandle } from './WorkspaceDialog.tsx';
 import { PresetManagerDialog, PresetTransferDialog, type PresetDialogHandle } from './PresetManagerDialog.tsx';
 import type { PresetSourceProvider } from './app/presetManager.ts';
@@ -49,7 +50,8 @@ import { nextScreenMode, type ScreenMode } from './app/screenMode.ts';
 import { loadViewShow, saveViewShow, type ShowKey } from './app/viewShow.ts';
 import { addCustomAspect, deleteCustomAspect, loadCustomAspects, saveCustomAspects, type CustomAspect } from './app/pixelAspect.ts';
 import { DuplicateDialog, TrapDialog, type DuplicateHandle, type TrapHandle } from './DocumentDialogs.tsx';
-import { DuplicateLayerDialog, type DuplicateLayerChoice, type DuplicateLayerHandle } from './DuplicateLayerDialog.tsx';
+import { docNameOr } from './app/untitled.ts';
+import { DuplicateLayerDialog,type DuplicateLayerChoice, type DuplicateLayerHandle } from './DuplicateLayerDialog.tsx';
 import { dropOffset, endLayerDrag, foreignDrag, importTarget, LAYER_DRAG_TYPE, type LayerDrag } from './app/layerDrag.ts';
 import { askLayerProfile } from './app/clipboard.ts';
 import type { Where } from './layers.ts';
@@ -348,6 +350,9 @@ export function App() {
   const [menu, setMenu] = useState<string | null>(null);
   const [fg, setFg] = useState<Rgb>(hexToRgb('#e8a23a')!);
   const [bg, setBg] = useState<Rgb>([255, 255, 255]);
+  // The colors as set, for scripts that read them while they run.
+  const colorsRef = useRef({ fg, bg });
+  colorsRef.current = { fg, bg };
   const convertColor: Convert = useMemo(() => (v, from, to) => client.call('convertColor', v, from, to), []);
   const [tool, setTool] = useState('move');
   const [lastUsed, setLastUsed] = useState(initialLastUsed());
@@ -629,6 +634,7 @@ export function App() {
   const loadStackDialog = useRef<ScriptDialogHandle>(null);
   const statisticsDialog = useRef<ScriptDialogHandle>(null);
   const scriptFileDialog = useRef<ScriptFileHandle>(null);
+  const scriptUi = useRef<ScriptUiHandle>(null);
   const exportAsDialog = useRef<ExportDialogHandle>(null);
   const saveForWebDialog = useRef<ExportDialogHandle>(null);
   const exportPrefsDialog = useRef<ExportDialogHandle>(null);
@@ -1303,7 +1309,7 @@ export function App() {
       holds: c => !!docRef.current && conditionHolds(c, docRef.current, activeRef.current?.id ?? null),
       ui(u) {
         if (u.fg) setFg(u.fg);
-        if (u.bg) setBg(u.bg);
+        if (u.bg) { bgRef.current = u.bg; setBg(u.bg); }
         if (u.tool && TOOLS[u.tool.id]) { setTool(u.tool.id); setOptionsByTool(o => ({ ...o, [u.tool!.id]: { ...(o[u.tool!.id] ?? loadToolOptions(TOOLS[u.tool!.id])), ...u.tool!.options } as ToolOptions })); }
       },
       action: name => set?.actions.find(a => a.name === name)?.steps.filter(x => x.enabled),
@@ -1319,7 +1325,7 @@ export function App() {
         ...actionHooks(actions.sets.find(x => x.id === setId)),
         play: async (seg, resume) => {
           let ok = false;
-          await run(t`Playing action…`, async () => { const d = await client.call('playAction', seg, activeRef.current?.id ?? null, resume); ok = true; return d; });
+          await run(t`Playing action…`, async () => { const d = await client.call('playAction', seg, activeRef.current?.id ?? null, resume, bgRef.current); ok = true; return d; });
           return ok;
         },
       }, [name]);
@@ -1351,7 +1357,7 @@ export function App() {
       if (over?.saveAs && path === 'File>Save As…') { await over.saveAs(); return true; }
       return hooks.menu!(s);
     };
-    return playSteps(a?.steps.filter(s => s.enabled) ?? [], { ...hooks, menu, play: async (seg, resume) => { d = await client.call('playAction', seg, top, resume) ?? d; show(d); return true; } }, a ? [a.name] : []);
+    return playSteps(a?.steps.filter(s => s.enabled) ?? [], { ...hooks, menu, play: async (seg, resume) => { d = await client.call('playAction', seg, top, resume, bgRef.current) ?? d; show(d); return true; } }, a ? [a.name] : []);
   }
   async function saveOut(dest: 'folder' | 'download', dir: FileSystemDirectoryHandle | null, file: string, blob: Blob) {
     if (dest === 'folder') await writeFile(await dir!.getFileHandle(file, { create: true }), blob);
@@ -1486,6 +1492,7 @@ export function App() {
 
   // File > Scripts > Browse: runs a picked script (.js, .jsx with its includes, .psjs); a second click while it runs stops it.
   function browseScript() {
+    const fsPickers = window as unknown as { showSaveFilePicker?(o: object): Promise<FileSystemFileHandle>; showDirectoryPicker?(o: object): Promise<FileSystemDirectoryHandle> };
     setMenu(null);
     if (script) { script.abort(); return; }
     const input = Object.assign(document.createElement('input'), { type: 'file', accept: SCRIPT_ACCEPT, multiple: true });
@@ -1515,14 +1522,29 @@ export function App() {
           confirm: m => confirm(m),
           prompt: (m, v) => prompt(m, v),
           activate: async key => { show(await client.call('switchDoc', key)); return docRef.current; },
-          newDoc: async (w, h, resolution, name, mode, bg) => { const d = await client.call('newDoc', w, h, 8, bg, { name, resolution, mode }); show(d); return d; },
+          newDoc: async (w, h, resolution, name, mode, bg) => { const d = await client.call('newDoc', w, h, 8, bg, { name: docNameOr(name, t`Untitled`), resolution, mode }); show(d); return d; },
           pickFiles: o => scriptFileDialog.current?.pick(o) ?? Promise.resolve(null),
           askName: o => scriptFileDialog.current?.name(o) ?? Promise.resolve(null),
+          ui: (r, file) => scriptUi.current ? scriptUi.current.request(r, file) : Promise.reject(new Error('ScriptUI windows need the photobaer page.')),
+          activeLayer: () => activeRef.current?.id ?? null,
+          setActiveLayer: id => { const a: Active = { id, target: 'pixels' }; activeRef.current = a; setPicked([]); setActive(a); },
+          colors: () => colorsRef.current,
+          setColors: (f, b) => { colorsRef.current = { fg: f ?? colorsRef.current.fg, bg: b ?? colorsRef.current.bg }; if (f) setFg(f); if (b) setBg(b); },
+          actionSets: () => actions.sets,
+          playAction: (set, a) => playSteps(a.steps.filter(s => s.enabled), {
+            ...actionHooks(set),
+            play: async (seg, resume) => { show(await client.call('playAction', seg, activeRef.current?.id ?? null, resume)); return true; },
+          }, [a.name]),
+          saveHandle: fsPickers.showSaveFilePicker ? o => (scriptFileDialog.current?.handle({ title: o.title, save: true, run: () => fsPickers.showSaveFilePicker!({ suggestedName: o.name || undefined }) }) ?? Promise.resolve(null)) as Promise<FileSystemFileHandle | null> : null,
+          folderHandle: fsPickers.showDirectoryPicker ? o => (scriptFileDialog.current?.handle({ title: o.title, save: false, run: () => fsPickers.showDirectoryPicker!({ mode: 'readwrite' }) }) ?? Promise.resolve(null)) as Promise<FileSystemDirectoryHandle | null> : null,
+          downloadFile: (name, data) => downloadBlob(data, name),
+          saveTo: async h => { if (!await writeDoc(h, 'as')) throw new Error(`"${h.name}" was not saved.`); },
         }, stop.signal);
       } catch (e) {
         setError(errorText(e));
       } finally {
         setScript(null);
+        scriptUi.current?.reset();
       }
     };
     input.click();
@@ -2456,7 +2478,7 @@ export function App() {
     const ctx: WebMcpCtx = {
       ready: () => started.promise, doc: () => docRef.current, menus: () => menusRef.current, active: () => activeRef.current?.id ?? null,
       selectLayer: id => { setPicked([]); setActive({ id, target: 'pixels' }); },
-      newDocument: (w, h) => runRef.current('Creating…', () => client.call('newDoc', w, h, 8, [255, 255, 255, 255])),
+      newDocument: (w, h) => runRef.current('Creating…', () => client.call('newDoc', w, h, 8, [255, 255, 255, 255], { name: docNameOr(undefined, t`Untitled`) })),
       filters: schema, runFilter: (id, params) => agentRef.current.runFilter(id, params),
       async preview(max) {
         const bmp = await createImageBitmap(await client.call('exportImage', 'image/png'));
@@ -2633,6 +2655,10 @@ export function App() {
   const inkView = doc?.mode?.kind === 'cmyk' || doc?.mode?.kind === 'lab' ? channelState.ink : null;
   const channelFilter = channelMatrix ? 'url(#channel-view)' : undefined;
   useEffect(() => setChannelView(COMPOSITE), [doc?.key]);
+  // The Timeline audio track: edits go to the worker's stored copy; a saved track comes back once per document.
+  const audioSyncRef = useRef<ReturnType<typeof audioSync> | null>(null);
+  useEffect(() => { const s = audioSyncRef.current = audioSync(client as unknown as AudioClient); return () => { s.unsubscribe(); audioSyncRef.current = null; }; }, []);
+  useEffect(() => { if (doc?.key) void audioSyncRef.current?.load(doc.key); }, [doc?.key]);
   const chTarget = editChannels({ ...channelView, alphaTargets }, quickMask);
   paintTarget.current = chTarget;
   useEffect(() => {
@@ -3532,6 +3558,7 @@ export function App() {
       <ImageProcessorDialog ref={imageProcessorDialog} start={o => void runImageProcessor(o)} />
       <LoadStackDialog ref={loadStackDialog} start={(f, a, sm) => void loadStack(f, a, sm)} openFiles={openDocFiles} />
       <ScriptFileDialog ref={scriptFileDialog} />
+      <ScriptUiWindows ref={scriptUi} />
       <LoadStackDialog ref={statisticsDialog} statistics start={(f, _a, _s, m) => void statisticsStack(f, m)} openFiles={openDocFiles} />
       <WorkspaceDialog ref={workspaceDialog} act={workspaceAction} />
       <PresetManagerDialog ref={presetManagerDialog} sources={presetSources} />

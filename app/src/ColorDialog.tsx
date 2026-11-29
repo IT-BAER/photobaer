@@ -218,7 +218,10 @@ export function ColorDialog({ ref, doc, show, setError }: {
               if (p) setDraft(p.settings);
             }}>
               {preset === 'Custom' && <option value="Custom">{t`Custom`}</option>}
-              {COLOR_PRESETS.map(p => <option key={p.name} value={p.name}>{i18n._(p.label)}</option>)}
+              {COLOR_PRESETS.filter(p => !p.legacy).map(p => <option key={p.name} value={p.name}>{i18n._(p.label)}</option>)}
+              <optgroup label={t`More Presets`}>
+                {COLOR_PRESETS.filter(p => p.legacy).map(p => <option key={p.name} value={p.name}>{i18n._(p.label)}</option>)}
+              </optgroup>
             </select></label>
             <fieldset><legend><Trans>Working Spaces</Trans></legend>
               <label><Trans>RGB</Trans> {select(t`RGB working space`, draft.rgb, v => setDraft({ ...draft, rgb: v }), [...RGB_SPACES, ...loadedOf('rgb')])}</label>

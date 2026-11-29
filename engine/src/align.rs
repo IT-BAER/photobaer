@@ -705,7 +705,8 @@ impl Document {
     fn align_fits(&self, layers: &[u32], proj: Projection, distortion: bool, max_features: usize) -> Result<Option<(Lens, Vec<(u32, [f64; 9], Lens)>)>, String> {
         for &id in layers {
             self.check_pixel_edit(id)?;
-            if self.node(id)?.locks.position {
+            // The Background is the bottom reference, which only a lens correction moves (align_layers).
+            if self.node(id)?.locks.position && self.background_id() != Some(id) {
                 return Err("layer position is locked".into());
             }
         }
@@ -835,6 +836,10 @@ impl Document {
         }
         if vignette {
             devignette(&mut ws);
+        }
+        // Resampling the reference leaves transparent edges, which the Background cannot hold.
+        if self.background_id() == Some(layers[0]) {
+            self.layer_from_background(layers[0], "Layer 0")?;
         }
         for wp in &ws {
             let (r, w) = (wp.r, wp.r[2] as usize);
@@ -1013,6 +1018,35 @@ mod tests {
             assert_eq!(off, 0, "reposition {reposition}: the aligned layer matches the bottom one");
             assert_eq!(d.layer_bounds(top).unwrap().map(|b| [b[0], b[1]]), Some([13, 25]));
         }
+    }
+
+    // The Background is the reference: it stays put and stays the Background, unless a lens
+    // correction resamples it; then it becomes a normal layer, as its edges turn transparent.
+    #[test]
+    fn auto_align_takes_the_background_as_the_reference() {
+        let build = || {
+            let mut d = Document::new(256, 256, 8).unwrap();
+            paint(&mut d, 1, [0, 0, 256, 256], |x, y| [texture(x, y); 3]);
+            d.background_from_layer(1, [255, 255, 255]).unwrap();
+            let top = d.add_layer("shifted", 1).unwrap();
+            paint(&mut d, top, [20, 20, 230, 230], |x, y| [texture(x - 7, y + 5); 3]);
+            (d, top)
+        };
+        let (mut d, top) = build();
+        let before = px(&d, 1, 100, 100);
+        assert_eq!(d.auto_align(&[1, top], Projection::Reposition, false, false).unwrap(), 1);
+        assert_eq!(d.background_id(), Some(1));
+        assert_eq!(px(&d, 1, 100, 100), before);
+        assert!((px(&d, top, 100, 140)[0] - px(&d, 1, 100, 140)[0]).abs() < 3.0 / 255.0, "the layer moved onto the Background");
+        let (mut d, top) = build();
+        assert_eq!(d.auto_align(&[1, top], Projection::Reposition, true, false).unwrap(), 1);
+        assert_eq!(d.background_id(), None);
+        let n = d.node(1).unwrap();
+        assert!(n.name == "Layer 0" && !n.locks.transparency && !n.locks.position);
+        // A layer that has to move still refuses a position lock.
+        let (mut d, top) = build();
+        d.set_props(top, r#"{"locks":{"position":true}}"#).unwrap();
+        assert_eq!(d.auto_align(&[1, top], Projection::Reposition, false, false).unwrap_err(), "layer position is locked");
     }
 
     #[test]

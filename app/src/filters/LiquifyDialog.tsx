@@ -6,6 +6,7 @@ import { msg, t } from '@lingui/core/macro';
 import { Trans } from '@lingui/react/macro';
 import { Link2, Link2Off } from 'lucide-react';
 import { client } from '../client.ts';
+import { backgroundRgb } from './schema.ts';
 import { i18n } from '../i18n/index.ts';
 import { errorText } from '../i18n/errors.ts';
 import type { DocInfo, Guide, LiquifyOp } from '../worker/types.ts';
@@ -425,7 +426,7 @@ export function LiquifyDialog({ ref, show, setError, modelReady }: {
     const ops = s.queue.splice(0);
     const flush = ops.length ? client.call('liquifyEdit', r.id, ops, false) : Promise.resolve();
     const v = s.view, face = v && s.faces ? faceState(s.faces, s.faceSet, v) : null;
-    flush.then(() => (commit ? client.call('liquifyCommit', r.id, r.filterId, face).then(d => show(d as DocInfo)) : client.call('liquifyEnd')))
+    flush.then(() => (commit ? client.call('liquifyCommit', r.id, r.filterId, face, backgroundRgb()).then(d => show(d as DocInfo)) : client.call('liquifyEnd')))
       .catch(e => { setError((e as Error).message); return client.call('liquifyEnd'); })
       .finally(() => { s.img?.close(); s.img = null; s.view = null; setReq(null); });
   }

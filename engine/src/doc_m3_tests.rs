@@ -828,13 +828,15 @@ fn knockout_punches_to_transparent() {
     d.set_style(l, &overlay_style(true)).unwrap();
     assert_eq!(px(&d, 1, 1)[3], 0, "shallow over an opaque backdrop");
     d.set_blending(l, &blending_with(|b| b["knockout"] = "deep".into())).unwrap();
-    assert_eq!(px(&d, 1, 1)[3], 0, "deep punches like shallow");
+    assert_eq!(px(&d, 1, 1)[3], 0, "deep with no Background punches like shallow at the top");
     d.set_props(l, r#"{"opacity":0.6}"#).unwrap();
     assert_eq!(px(&d, 1, 1), [200, 200, 200, 102], "alpha times 1 - shape * opacity, color kept");
     d.set_props(l, r#"{"opacity":1}"#).unwrap();
     let g = d.group_nodes(&[l]).unwrap();
     d.set_props(g, r#"{"blend":"normal"}"#).unwrap();
-    assert_eq!(px(&d, 1, 1), [200, 200, 200, 255], "an isolated group bounds the knockout");
+    assert_eq!(px(&d, 1, 1)[3], 0, "deep passes an isolated group to transparency");
+    d.set_blending(l, &blending_with(|b| b["knockout"] = "shallow".into())).unwrap();
+    assert_eq!(px(&d, 1, 1), [200, 200, 200, 255], "an isolated group bounds a shallow knockout");
     d.set_props(g, r#"{"blend":"pass through"}"#).unwrap();
     assert_eq!(px(&d, 1, 1)[3], 0, "a pass-through group passes it on");
     // A styled group knocks out by its composite alpha.
@@ -844,6 +846,68 @@ fn knockout_punches_to_transparent() {
     d.set_blending(g, &blending_with(|b| b["knockout"] = "shallow".into())).unwrap();
     d.set_style(g, &overlay_style(true)).unwrap();
     assert_eq!(px(&d, 1, 1)[3], 0, "a group knocks out");
+}
+
+/// A 200 gray layer (the Background when `background`), a blue layer, then a group holding a red
+/// layer and a knockout layer (fill 0, color overlay) on top.
+fn knockout_doc(background: bool) -> (Document, u32, u32) {
+    let mut d = gray_doc(8, 8, 200);
+    if background {
+        d.background_from_layer(1, [0, 0, 0]).unwrap();
+    }
+    let blue = d.add_layer("under", 1).unwrap();
+    d.fill(blue, Target::Pixels, 0, 0, 255, 255).unwrap();
+    let red = d.add_layer("in", blue).unwrap();
+    d.fill(red, Target::Pixels, 255, 0, 0, 255).unwrap();
+    let k = d.add_layer("k", red).unwrap();
+    d.fill(k, Target::Pixels, 0, 255, 0, 255).unwrap();
+    d.set_props(k, r#"{"fill":0}"#).unwrap();
+    d.set_style(k, &overlay_style(true)).unwrap();
+    let g = d.group_nodes(&[red, k]).unwrap();
+    d.set_props(g, r#"{"blend":"normal"}"#).unwrap();
+    (d, g, k)
+}
+
+#[test]
+fn knockout_shallow_stops_at_the_group_and_deep_reaches_the_background() {
+    let knock = |d: &mut Document, k: u32, how: &str| d.set_blending(k, &blending_with(|b| b["knockout"] = how.into())).unwrap();
+    let (mut d, g, k) = knockout_doc(true);
+    knock(&mut d, k, "shallow");
+    assert_eq!(px(&d, 1, 1), [0, 0, 255, 255], "shallow shows the layer under the group");
+    knock(&mut d, k, "deep");
+    assert_eq!(px(&d, 1, 1), [200, 200, 200, 255], "deep shows the Background");
+    d.set_props(k, r#"{"opacity":0.6}"#).unwrap();
+    // 0.6 of the Background over 0.4 of the red group content on blue.
+    assert_eq!(px(&d, 1, 1), [222, 120, 120, 255], "deep at opacity 0.6");
+    d.set_props(k, r#"{"opacity":1}"#).unwrap();
+    // Nested in a second isolated group, at level 1 and through a pass-through group.
+    let outer = d.group_nodes(&[g]).unwrap();
+    d.set_props(outer, r#"{"blend":"normal"}"#).unwrap();
+    assert_eq!(px(&d, 1, 1), [200, 200, 200, 255], "deep passes every enclosing group");
+    knock(&mut d, k, "shallow");
+    assert_eq!(px(&d, 1, 1), [0, 0, 255, 255], "shallow stops at the innermost group");
+    knock(&mut d, k, "deep");
+    d.set_props(outer, r#"{"blend":"pass through"}"#).unwrap();
+    assert_eq!(px(&d, 1, 1), [200, 200, 200, 255], "deep through a pass-through group");
+    d.set_props(g, r#"{"blend":"pass through"}"#).unwrap();
+    knock(&mut d, k, "shallow");
+    assert_eq!(px(&d, 1, 1), [200, 200, 200, 255], "a pass-through group passes shallow on to the Background");
+    // Without a Background, deep knocks out to transparency.
+    let (mut d, _, k) = knockout_doc(false);
+    knock(&mut d, k, "deep");
+    assert_eq!(px(&d, 1, 1)[3], 0, "deep with no Background");
+    knock(&mut d, k, "shallow");
+    assert_eq!(px(&d, 1, 1), [0, 0, 255, 255], "shallow with no Background");
+}
+
+#[test]
+fn deep_knockout_programs_match_the_display_tile() {
+    let (mut d, _, k) = knockout_doc(true);
+    d.set_blending(k, &blending_with(|b| b["knockout"] = "deep".into())).unwrap();
+    d.set_props(k, r#"{"opacity":0.6}"#).unwrap();
+    let p = Program::decode(&d.display_program(0, 0, 0, &[]).unwrap());
+    let shown = quantize_premul(&Document::run_program(&p)).unwrap();
+    assert_eq!(Some(shown), d.display_tile(0, 0, 0).unwrap());
 }
 
 #[test]

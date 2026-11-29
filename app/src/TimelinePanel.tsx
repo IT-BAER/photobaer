@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { t } from '@lingui/core/macro';
 import { Trans } from '@lingui/react/macro';
-import { ChevronDown, ChevronLeft, ChevronRight, Copy, Diamond, Menu, Play, SkipBack, Square, Timer, Trash2 } from 'lucide-react';
+import { ChevronDown, ChevronLeft, ChevronRight, Copy, Diamond, Menu, Play, Scissors, SkipBack, Square, Timer, Trash2 } from 'lucide-react';
 import { client } from './client.ts';
 import type { DocInfo } from './engine.worker.ts';
 import type { LayerNode } from './worker/types.ts';
@@ -9,6 +9,7 @@ import { flatNodes } from './layers.ts';
 import { DELAYS, LOOPS, timecode } from './app/timeline.ts';
 import * as vtl from './app/videoTimeline.ts';
 import { clipRgba } from './app/videoSession.ts';
+import { onRenderStart } from './app/videoRender.ts';
 import { AudioTrackRow } from './AudioTrackRow.tsx';
 
 type Pending = Promise<DocInfo | null>;
@@ -43,7 +44,8 @@ export function TimelinePanel({ doc, run }: { doc: DocInfo; run: Run }) {
     const id = setTimeout(() => void client.call('frameThumbs', 48).then(r => { if (live) setThumbs(r); }, () => {}), 150);
     return () => { live = false; clearTimeout(id); };
   }, [doc.docId, doc.version, frames?.length, playing]);
-  useEffect(() => () => { playRef.current = false; }, []);
+  // Render Video steps the timeline itself: playback stops when a render starts.
+  useEffect(() => { const off = onRenderStart(() => { playRef.current = false; }); return () => { off(); playRef.current = false; }; }, []);
 
   async function play() {
     if (playRef.current) { playRef.current = false; return; }
@@ -131,6 +133,7 @@ export function TimelinePanel({ doc, run }: { doc: DocInfo; run: Run }) {
 // ---------- video mode ----------
 
 type KeySel = { id: number; prop: vtl.KeyProp; index: number };
+type ClipSel = { id: number; index: number };
 type AnyKeys = vtl.Keyframe<unknown>[] | null;
 const PROPS: vtl.KeyProp[] = ['position', 'opacity', 'style'];
 const SMALL = { size: 13, strokeWidth: 1.75 };
@@ -178,7 +181,7 @@ function VideoTimelineView({ doc, vt, run }: { doc: DocInfo; vt: vtl.VideoTimeli
   const [time, setTime] = useState(vt.time);
   const [ghost, setGhost] = useState<vtl.VideoTimeline | null>(null);
   const [open, setOpen] = useState<Set<number>>(() => new Set());
-  const [clip, setClip] = useState<number | null>(null);
+  const [clip, setClip] = useState<ClipSel | null>(null);
   const [key, setKey] = useState<KeySel | null>(null);
   const [menu, setMenu] = useState(false);
   const [dialog, setDialog] = useState<'fps' | 'settings' | null>(null);
@@ -188,18 +191,17 @@ function VideoTimelineView({ doc, vt, run }: { doc: DocInfo; vt: vtl.VideoTimeli
 
   useEffect(() => { if (!playRef.current && !loop.current) setTime(vt.time); }, [vt.time]);
   useEffect(() => setKey(null), [vt]);
-  useEffect(() => () => { playRef.current = false; }, []);
+  useEffect(() => { const off = onRenderStart(() => { playRef.current = false; }); return () => { off(); playRef.current = false; }; }, []);
 
-  // Video frames for `at`: each video layer at its clip's source time (the clip of its top-level layer).
+  // Video frames for `at`: each video layer at its clip's source time (the clip of its top-level layer); a cross
+  // fade's outgoing frame goes under the negative layer id.
   async function framesAt(at: number) {
     const owner = new Map<number, number>();
     for (const n of doc.layers) for (const m of flatNodes([n])) owner.set(m.id, n.id);
     const out: Record<number, Uint8Array> = {};
-    for (const x of doc.timeline.videos) {
-      const tr = vt.tracks.find(k => k.id === owner.get(x.id));
-      if (!tr || !vtl.inClip(tr, at)) continue;
-      const px = await clipRgba(doc.key, x.id, at - vtl.origin(tr), doc.width, doc.height);
-      if (px) out[x.id] = px;
+    for (const x of vtl.videoTimesAt(vt, id => owner.get(id), doc.timeline.videos.map(y => y.id), at)) {
+      const px = await clipRgba(doc.key, x.id, x.time, doc.width, doc.height);
+      if (px) out[x.outgoing ? -x.id : x.id] = px;
     }
     return out;
   }
@@ -234,31 +236,37 @@ function VideoTimelineView({ doc, vt, run }: { doc: DocInfo; vt: vtl.VideoTimeli
     if (playRef.current) { playRef.current = false; return; }
     playRef.current = true;
     setPlaying(true);
-    let at = time < vt.workStart || time >= vt.workEnd ? vt.workStart : time;
+    // The playhead stays on the last frame shown.
+    let shown = time;
     try {
-      for (; playRef.current && at < vt.workEnd; at += 1 / vt.fps) {
+      for (const at of vtl.playTimes(vt, time)) {
+        if (!playRef.current) break;
         const t0 = performance.now();
         await preview(at);
+        shown = at;
         await wait(1000 / vt.fps - (performance.now() - t0));
       }
     } finally {
       playRef.current = false;
       setPlaying(false);
-      await commit(Math.min(at, vt.workEnd));
+      await commit(shown);
     }
   }
 
   const playhead = <div aria-hidden style={{ position: 'absolute', left: pct(time, D), top: -2, bottom: -2, width: 1, background: '#e04040', pointerEvents: 'none' }} />;
   const tracks = [...doc.layers].reverse().flatMap(n => { const tr = v.tracks.find(k => k.id === n.id); return tr ? [{ n, tr }] : []; });
-  const selTrack = clip === null ? null : vt.tracks.find(k => k.id === clip) ?? null;
+  const selTrack = clip === null ? null : vt.tracks.find(k => k.id === clip.id) ?? null;
+  const selClip = selTrack && clip ? vtl.clipsOf(selTrack)[clip.index] ?? null : null;
   const selKeys = key && (vt.tracks.find(k => k.id === key.id)?.keys[key.prop] as AnyKeys | undefined);
   const selKey = key && selKeys?.[key.index];
   const toggle = (id: number) => setOpen(s => { const n = new Set(s); if (!n.delete(id)) n.add(id); return n; });
 
   function keyRow(n: LayerNode, tr: vtl.Track, p: vtl.KeyProp) {
-    const keys = tr.keys[p] as AnyKeys, o = vtl.origin(tr), local = time - o;
+    const keys = tr.keys[p] as AnyKeys, local = vtl.sourceTime(tr, time);
+    // A key shows on every clip that plays its source time (else on the first clip).
+    const spots = (kt: number) => { const cs = vtl.clipsOf(tr), on = cs.filter(c => kt >= c.in - 1e-9 && kt <= c.out + 1e-9); return (on.length ? on : cs.slice(0, 1)).map(c => kt + c.start - c.in); };
     const here = keys ? keys.findIndex(k => 0.5 / vt.fps > Math.abs(k.t - local)) : -1;
-    const usable = p === 'position' ? n.kind === 'pixel' && !n.background && !n.locks.position : p === 'style' ? !!n.style : true;
+    const usable = p === 'position' ? (n.kind === 'pixel' || n.kind === 'group') && !n.background && !n.locks.position : p === 'style' ? !!n.style : true;
     const name = propLabel(p);
     return (
       <div key={p} style={ROW}>
@@ -276,11 +284,11 @@ function VideoTimelineView({ doc, vt, run }: { doc: DocInfo; vt: vtl.VideoTimeli
           )}
         </span>
         <div data-lane style={{ ...LANE, height: 14, background: 'none' }}>
-          {keys?.map((k, i) => {
-            const sel = key?.id === tr.id && key.prop === p && key.index === i, at = timecode(k.t + o, fps);
+          {keys?.flatMap((k, i) => spots(k.t).map((x, j) => {
+            const sel = key?.id === tr.id && key.prop === p && key.index === i, at = timecode(x, fps);
             return (
-              <div key={i} role="button" tabIndex={0} aria-pressed={sel} aria-label={t`Keyframe at ${at}`} title={k.interp === 'hold' ? t`Hold` : t`Linear`}
-                style={{ position: 'absolute', left: `calc(${pct(k.t + o, D)} - 4px)`, top: 3, width: 8, height: 8, transform: k.interp === 'hold' ? undefined : 'rotate(45deg)',
+              <div key={`${i}:${j}`} role="button" tabIndex={0} aria-pressed={sel} aria-label={t`Keyframe at ${at}`} title={k.interp === 'hold' ? t`Hold` : t`Linear`}
+                style={{ position: 'absolute', left: `calc(${pct(x, D)} - 4px)`, top: 3, width: 8, height: 8, transform: k.interp === 'hold' ? undefined : 'rotate(45deg)',
                   background: sel ? 'var(--accent, #e8a33c)' : 'currentColor', cursor: 'ew-resize' }}
                 onKeyDown={e => { if (e.key === 'Enter' || e.key === ' ') setKey({ id: tr.id, prop: p, index: i }); }}
                 onPointerDown={e => drag(e, D, a => setGhost(tryOp(() => vtl.moveKeyframe(vt, tr.id, p, i, a))), (a, _t0, moved) => {
@@ -289,7 +297,7 @@ function VideoTimelineView({ doc, vt, run }: { doc: DocInfo; vt: vtl.VideoTimeli
                   void run(null, () => client.call('moveKeyframe', tr.id, p, i, a));
                 })} />
             );
-          })}
+          }))}
           {playhead}
         </div>
       </div>
@@ -353,16 +361,16 @@ function VideoTimelineView({ doc, vt, run }: { doc: DocInfo; vt: vtl.VideoTimeli
         </div>
       </div>
       {tracks.map(({ n, tr }) => {
-        const expanded = open.has(tr.id), len = tr.out - tr.in, name = n.name;
-        const edge = (side: 'in' | 'out') => (
+        const expanded = open.has(tr.id), name = n.name;
+        const edge = (side: 'in' | 'out', index: number) => (
           <div aria-hidden style={{ position: 'absolute', [side === 'in' ? 'left' : 'right']: 0, top: 0, bottom: 0, width: 6, cursor: 'ew-resize', background: 'rgba(255,255,255,.25)' }}
-            onPointerDown={e => drag(e, D, a => setGhost(side === 'in' ? vtl.trimIn(vt, tr.id, a) : vtl.trimOut(vt, tr.id, a)), (a, _t0, moved) => {
+            onPointerDown={e => drag(e, D, a => setGhost(tryOp(() => (side === 'in' ? vtl.trimIn(vt, tr.id, a, index) : vtl.trimOut(vt, tr.id, a, index)))), (a, _t0, moved) => {
               setGhost(null);
-              setClip(tr.id);
-              if (moved) void run(null, () => client.call('trimClip', tr.id, side, a));
+              setClip({ id: tr.id, index });
+              if (moved) void run(null, () => client.call('trimClip', tr.id, side, a, index));
             })} />
         );
-        const fade = (x: vtl.Transition | null, side: 'in' | 'out') => x && (
+        const fade = (x: vtl.Transition | null, side: 'in' | 'out', len: number) => x && (
           <div title={transitionLabel(x.kind)} style={{ position: 'absolute', [side === 'in' ? 'left' : 'right']: 0, width: pct(x.duration, len), top: 0, bottom: 0, pointerEvents: 'none',
             background: `linear-gradient(${side === 'in' ? 90 : 270}deg, ${x.kind === 'fadeWhite' ? 'rgba(255,255,255,.7)' : 'rgba(0,0,0,.6)'}, transparent)` }} />
         );
@@ -376,20 +384,25 @@ function VideoTimelineView({ doc, vt, run }: { doc: DocInfo; vt: vtl.VideoTimeli
                 <span style={{ overflow: 'hidden', textOverflow: 'ellipsis' }}>{name}</span>
               </span>
               <div data-lane style={LANE}>
-                <div role="button" tabIndex={0} aria-label={t`Clip ${name}`} aria-pressed={clip === tr.id}
-                  style={{ position: 'absolute', left: pct(tr.start, D), width: pct(len, D), top: 1, bottom: 1, borderRadius: 3, overflow: 'hidden', cursor: 'grab',
-                    background: n.kind === 'group' ? '#5f74a8' : '#5d9470', outline: clip === tr.id ? '2px solid var(--accent, #e8a33c)' : undefined }}
-                  onKeyDown={e => { if (e.key === 'Enter' || e.key === ' ') setClip(tr.id); }}
-                  onPointerDown={e => drag(e, D, (a, t0) => setGhost(vtl.moveClip(vt, tr.id, tr.start + a - t0)), (a, t0, moved) => {
-                    setGhost(null);
-                    setClip(tr.id);
-                    if (moved) void run(null, () => client.call('moveClip', tr.id, tr.start + a - t0));
-                  })}>
-                  {fade(tr.fadeIn, 'in')}
-                  {fade(tr.fadeOut, 'out')}
-                  {edge('in')}
-                  {edge('out')}
-                </div>
+                {vtl.clipsOf(tr).map((c, index) => {
+                  const len = c.out - c.in, sel = clip?.id === tr.id && clip.index === index;
+                  return (
+                    <div key={index} role="button" tabIndex={0} aria-label={t`Clip ${name}`} aria-pressed={sel}
+                      style={{ position: 'absolute', left: pct(c.start, D), width: pct(len, D), top: 1, bottom: 1, borderRadius: 3, overflow: 'hidden', cursor: 'grab',
+                        background: n.kind === 'group' ? '#5f74a8' : '#5d9470', outline: sel ? '2px solid var(--accent, #e8a33c)' : undefined }}
+                      onKeyDown={e => { if (e.key === 'Enter' || e.key === ' ') setClip({ id: tr.id, index }); }}
+                      onPointerDown={e => drag(e, D, (a, t0) => setGhost(tryOp(() => vtl.moveClip(vt, tr.id, c.start + a - t0, index))), (a, t0, moved) => {
+                        setGhost(null);
+                        setClip({ id: tr.id, index });
+                        if (moved) void run(null, () => client.call('moveClip', tr.id, c.start + a - t0, index));
+                      })}>
+                      {fade(c.fadeIn, 'in', len)}
+                      {fade(c.fadeOut, 'out', len)}
+                      {edge('in', index)}
+                      {edge('out', index)}
+                    </div>
+                  );
+                })}
                 {playhead}
               </div>
             </div>
@@ -408,11 +421,13 @@ function VideoTimelineView({ doc, vt, run }: { doc: DocInfo; vt: vtl.VideoTimeli
           <button aria-label={t`Delete keyframe`} title={t`Delete keyframe`} onClick={() => void run(null, () => client.call('removeKeyframe', key.id, key.prop, key.index))}><Trash2 {...SMALL} /></button>
         </div>
       )}
-      {selTrack && (
+      {selTrack && selClip && clip && (
         <div style={{ ...ROW, flexWrap: 'wrap' }}>
+          <button aria-label={t`Split at Playhead`} title={t`Split at Playhead`} disabled={playing || !vtl.inClip(selTrack, time)}
+            onClick={() => void run(null, () => client.call('splitClip', selTrack.id, time))}><Scissors {...SMALL} /></button>
           {(['in', 'out'] as const).map(side => {
-            const x = side === 'in' ? selTrack.fadeIn : selTrack.fadeOut;
-            const set = (y: vtl.Transition | null) => void run(null, () => client.call('setTransition', selTrack.id, side, y));
+            const x = side === 'in' ? selClip.fadeIn : selClip.fadeOut;
+            const set = (y: vtl.Transition | null) => void run(null, () => client.call('setTransition', selTrack.id, side, y, clip.index));
             return (
               <label key={side} style={{ display: 'flex', alignItems: 'center', gap: 4, fontSize: 11 }}>
                 {side === 'in' ? t`Transition at start` : t`Transition at end`}

@@ -1052,6 +1052,28 @@ impl Document {
                 *v = scale(*v);
             }
         }
+        // Smart object sources; a source shared by several instances stays shared.
+        let mut ids = Vec::new();
+        collect_ids(&d.nodes, &mut ids);
+        let mut done: HashMap<u64, Tile> = HashMap::new();
+        for id in ids {
+            let Kind::Smart(s) = &d.node(id).expect("a listed node").kind else { continue };
+            let src = s.source_tiles.clone();
+            let mut fresh = Tiles::default();
+            for (tx, ty) in src.coords() {
+                let old = src.get(tx, ty).expect("a listed tile");
+                let tile = match done.get(&old.id) {
+                    Some(t) => t.clone(),
+                    None => {
+                        let t = Tile { id: d.alloc_tile_id(), px: Arc::new(convert_px(&old.px, depth)) };
+                        done.insert(old.id, t.clone());
+                        t
+                    }
+                };
+                fresh.put(tx, ty, Some(tile));
+            }
+            d.node_mut(id).expect("a listed node").smart_mut().source_tiles = fresh;
+        }
         d.depth = depth;
         let (w, h) = (d.width, d.height);
         d.replace_planes(out, w, h);
@@ -1151,6 +1173,28 @@ mod tests {
         assert!(m.contains("\"gray\":true"));
         d.convert_mode(false).unwrap();
         assert!(!d.vector.gray && !d.manifest().contains("\"gray\":true"));
+    }
+
+    #[test]
+    fn convert_depth_converts_smart_object_sources_for_every_depth_pair_and_reloads() {
+        let j = serde_json::json!({ "name": "Placed", "link": { "type": "embedded", "id": "s" }, "source_blob": null, "source_size": [6, 6], "transform": [1.0, 0.0, 10.0, 0.0, 1.0, 10.0, 0.0, 0.0, 1.0] });
+        let mut d = Document::new(64, 64, 8).unwrap();
+        let id = d.place_smart(0, &j.to_string(), &[200u8, 50, 10, 255].repeat(36)).unwrap();
+        for depth in [16, 32, 8, 32, 16, 8] {
+            assert!(d.convert_depth(depth).unwrap());
+            let mut e = Document::from_manifest(&d.manifest()).unwrap();
+            let ids: Vec<u64> = e.loading.as_ref().unwrap().pending_ids.iter().copied().collect();
+            for t in ids {
+                e.put_tile(t, &d.tile_bytes(t).unwrap()).unwrap_or_else(|err| panic!("{depth}-bit tile {t}: {err}"));
+            }
+            e.finish_load().unwrap();
+            let src = e.smart(id).unwrap().source_tiles.get(0, 0).expect("a source tile").px.clone();
+            let fits = matches!((src.as_ref(), depth), (Pixels::U8(_), 8) | (Pixels::U16(_), 16) | (Pixels::F32(_), 32));
+            assert!(fits, "{depth}-bit source tile");
+            e.render_smart(id).unwrap();
+            let px = e.node(id).unwrap().pixel_tiles().unwrap().get(0, 0).unwrap().px.rgba_f32(12 * TILE + 12);
+            assert_eq!(px.map(|c| (c * 255.0).round() as u8), [200, 50, 10, 255], "{depth}-bit render");
+        }
     }
 
     const T: i32 = TILE as i32;

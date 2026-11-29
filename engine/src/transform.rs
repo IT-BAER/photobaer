@@ -341,6 +341,7 @@ impl Document {
     // Identifies a lift's inputs by tile ids, so a cached lift is reused only for the same content.
     pub(super) fn lift_key(&self, id: u32, bg: Option<[u8; 3]>, copy: bool) -> Result<Vec<u64>, String> {
         let sel = self.selection.as_ref().ok_or("nothing is selected")?;
+        let bg = self.hole_for(id, bg, copy)?;
         let bg = bg.map_or(1 << 24, |c| u32::from_be_bytes([0, c[0], c[1], c[2]]));
         let mut key = vec![id as u64, copy as u64, bg as u64, sel.default as u64, self.width as u64, self.height as u64, self.depth as u64];
         for t in [self.node(id)?.pixel_tiles()?, &sel.tiles] {
@@ -358,7 +359,7 @@ impl Document {
         let Some(b) = self.selection_bounds() else { return Ok(None) };
         check_area(b)?;
         let old = self.node(id)?.pixel_tiles()?.clone();
-        let bg = bg.map(|c| [c[0] as f32 / 255.0, c[1] as f32 / 255.0, c[2] as f32 / 255.0, 1.0]);
+        let bg = self.hole_for(id, bg, copy)?.map(|c| [c[0] as f32 / 255.0, c[1] as f32 / 255.0, c[2] as f32 / 255.0, 1.0]);
         let (mut lifted, mut cover, mut hole) = (Tiles::default(), Tiles::default(), old.clone());
         let (mut cov, mut up, mut buf) = (vec![0f32; TILE_PIXELS], vec![0f32; TILE_PIXELS * 4], vec![0f32; TILE_PIXELS * 4]);
         for (tx, ty) in tile_span(b) {
@@ -990,6 +991,7 @@ pub(super) mod tests {
     #[test]
     fn lifted_selection_fills_the_hole_of_a_background_layer_with_the_background_colour() {
         let mut d = lift_doc();
+        d.nodes[0].background = true;
         d.transform_selected_pixels(1, &tr(4.0, 0.0), Interp::Nearest, Some([255, 255, 255]), false).unwrap();
         assert_eq!(
             grid(&d, 1, [0, 0, 6, 1]),

@@ -1,6 +1,8 @@
 // ExtendScript (.jsx) runtime: source preparation, the globals Photoshop scripts expect ($, alert, File, Folder,
 // executeAction and the descriptor classes) and a synchronous run over the script DOM (scriptDom.ts).
 import { createDom, Enumerator, NotSupported, playDescriptor, UnitValue, type Desc, type Dom, type DomFile, type ScriptHost } from './scriptDom.ts';
+import { createScriptUi, type UiImage } from './scriptUi.ts';
+import { encodeText, writeBytes } from './scriptFiles.ts';
 
 /* eslint-disable @typescript-eslint/no-explicit-any */
 type V = any;
@@ -30,7 +32,7 @@ const IDS: Record<string, string> = {
   canvasSize: 'CnvS', fill: 'Fl  ', move: 'move', get: 'getd', flattenImage: 'FltI', mergeVisible: 'MrgV', invert: 'Invr', placeEvent: 'Plc ',
   open: 'Opn ', save: 'save', close: 'Cls ', null: 'null', layer: 'Lyr ', document: 'Dcmn', channel: 'Chnl', selection: 'fsel', application: 'capp',
   property: 'Prpr', ordinal: 'Ordn', targetEnum: 'Trgt', allEnum: 'Al  ', none: 'None', to: 'T   ', using: 'Usng', new: 'Nw  ', name: 'Nm  ',
-  opacity: 'Opct', mode: 'Md  ', blendMode: 'BlnM', visible: 'Vsbl', percentUnit: '#Prc', pixelsUnit: '#Pxl', densityUnit: '#Rsl',
+  opacity: 'Opct', mode: 'Md  ', play: 'Ply ', action: 'Actn', actionSet: 'ASet', blendMode: 'BlnM', visible: 'Vsbl', percentUnit: '#Prc', pixelsUnit: '#Pxl', densityUnit: '#Rsl',
   distanceUnit: '#Rlt', angleUnit: '#Ang', radius: 'Rds ', width: 'Wdth', height: 'Hght', resolution: 'Rslt', horizontal: 'Hrzn', vertical: 'Vrtc',
   left: 'Left', center: 'Cntr', right: 'Rght', top: 'Top ', bottom: 'Btom', horizontalLocation: 'HrzL', verticalLocation: 'VrtL', offset: 'Ofst',
   layerID: 'LyrI', makeVisible: 'MkVs', fillContents: 'FlCn', foregroundColor: 'FrgC', backgroundColor: 'BckC', white: 'Wht ', black: 'Blck',
@@ -251,7 +253,8 @@ export function jsonToDesc(o: Desc): ActionDescriptor {
 // ---------- File and Folder ----------
 
 export interface PickedFile { token: string; name: string }
-interface Env { dom: Dom; host: ScriptHost; picked: PickedFile[] }
+// `folders`: folder path -> token of the folders picked with Folder.selectDialog (and listed in them).
+interface Env { dom: Dom; host: ScriptHost; picked: PickedFile[]; folders: Map<string, string> }
 
 // A callable class: ExtendScript allows `UnitValue(1, 'px')` and `File(path)` without `new`.
 const callable = <T extends abstract new (...a: V[]) => object>(c: T): T => new Proxy(c, { apply: (t, _, a) => new (t as V)(...a) });
@@ -262,6 +265,8 @@ function fileClasses(env: Env) {
   const dirOf = (path: string) => path.replace(/[\\/]+$/, '').replace(/[\\/][^\\/]*$/, '') || '/';
   class FileEntry {
     _path: string; _token: string | undefined; _text: string | null = null; _pos = 0; encoding = 'UTF-8'; lineFeed = 'Unix'; error = '';
+    // Open mode ('r', 'w', 'a', 'e' or '' when closed) and unwritten changes.
+    _mode = ''; _dirty = false;
     constructor(path?: unknown, token?: string) {
       this._path = path == null ? `untitled-${Date.now()}` : String(path instanceof FileEntry ? path._path : path);
       this._token = token ?? tokenOf(nameOf(this._path));
@@ -278,7 +283,7 @@ function fileClasses(env: Env) {
     get length() { return this._load().length; }
     get eof() { return this._pos >= this._load().length; }
     get hidden() { return false; }
-    get readonly() { return true; }
+    get readonly() { return false; }
     _load() {
       if (this._text === null) {
         if (!this._token) throw new Error(`Cannot read "${this.name}": photobaer reads only files you picked (File > Scripts > Browse… or File.openDialog).`);
@@ -286,9 +291,18 @@ function fileClasses(env: Env) {
       }
       return this._text;
     }
+    // 'w' starts empty, 'a' writes at the end, 'e' edits from the start; close() writes through the page.
     open(mode?: unknown) {
-      if (String(mode ?? 'r').toLowerCase().startsWith('r')) { this._pos = 0; return !!this._token; }
-      throw new NotSupported(`File.open("${String(mode)}"): writing files`);
+      const m = String(mode ?? 'r').toLowerCase()[0];
+      if (m === 'r') { this._pos = 0; this._mode = 'r'; return !!this._token; }
+      if (m !== 'w' && m !== 'a' && m !== 'e') throw new Error(`File.open: unknown mode "${String(mode)}".`);
+      let old = '';
+      if (m !== 'w' && this._token) { try { old = this._load(); } catch { old = ''; } }
+      this._text = old;
+      this._pos = m === 'a' ? old.length : 0;
+      this._mode = m;
+      this._dirty = m === 'w';
+      return true;
     }
     read(chars?: unknown) {
       const t = this._load(), n = chars == null ? t.length - this._pos : Number(chars);
@@ -305,9 +319,25 @@ function fileClasses(env: Env) {
     readch() { return this.read(1); }
     seek(pos: unknown) { this._pos = Number(pos); return true; }
     tell() { return this._pos; }
-    close() { return true; }
-    write() { throw new NotSupported('File.write'); }
-    writeln() { throw new NotSupported('File.writeln'); }
+    close() {
+      const dirty = this._dirty;
+      this._mode = ''; this._dirty = false;
+      if (!dirty) return true;
+      const w = writeBytes(env.host, { token: this._token, dir: env.folders.get(dirOf(this._path)), name: this.name }, encodeText(this._text ?? '', this.encoding));
+      if (!w) { this.error = 'The file was not saved.'; return false; }
+      this._token = w.token ?? this._token;
+      return true;
+    }
+    write(...a: unknown[]) {
+      if (!'wae'.includes(this._mode || 'x')) { this.error = 'The file is not open for writing.'; return false; }
+      const lf = ({ windows: '\r\n', macintosh: '\r' } as Record<string, string>)[this.lineFeed.toLowerCase()] ?? '\n';
+      const t = this._text ?? '', str = a.map(String).join('').replace(/\r?\n/g, lf);
+      this._text = t.slice(0, this._pos) + str + t.slice(this._pos + str.length);
+      this._pos += str.length;
+      this._dirty = true;
+      return true;
+    }
+    writeln(...a: unknown[]) { return this.write(...a, '\n'); }
     remove() { throw new NotSupported('File.remove'); }
     rename() { throw new NotSupported('File.rename'); }
     copy() { throw new NotSupported('File.copy'); }
@@ -328,13 +358,17 @@ function fileClasses(env: Env) {
     }
     static saveDialog(prompt?: unknown) { return FileEntry._save(prompt, ''); }
     static _save(prompt: unknown, name: string) {
-      const chosen = env.host.request('saveDialog', null, [String(prompt ?? ''), name]) as string | null;
-      return chosen ? new FileEntry(chosen) : null;
+      const chosen = env.host.request('saveDialog', null, [String(prompt ?? ''), name]) as { token?: string; name: string } | null;
+      return chosen ? new FileEntry(chosen.name, chosen.token) : null;
     }
   }
   class FolderEntry {
-    _path: string;
-    constructor(path?: unknown) { this._path = path == null ? '~' : String(path instanceof FolderEntry ? path._path : path); }
+    _path: string; _token: string | undefined;
+    constructor(path?: unknown, token?: string) {
+      this._path = path == null ? '~' : String(path instanceof FolderEntry ? path._path : path);
+      this._token = token ?? env.folders.get(this._path);
+      if (token) env.folders.set(this._path, token);
+    }
     get typename() { return 'Folder'; }
     get name() { return nameOf(this._path); }
     get fsName() { return this._path; }
@@ -344,15 +378,19 @@ function fileClasses(env: Env) {
     get parent() { return new FolderEntry(dirOf(this._path)); }
     get exists() { return true; }
     create() { return true; }
-    // The files the user picked, filtered by a mask like "*.jpg" or a function.
+    // A picked folder's files and folders, else the files the user picked; filtered by a mask like "*.jpg" or a function.
     getFiles(mask?: unknown) {
-      const test = typeof mask === 'function' ? (f: FileEntry) => !!mask(f)
-        : mask == null ? () => true : (f: FileEntry) => new RegExp(`^${String(mask).split(';').map(m => m.trim().replace(/[.+^${}()|[\]\\]/g, '\\$&').replace(/\*/g, '.*').replace(/\?/g, '.')).join('|')}$`, 'i').test(f.name);
+      const test = typeof mask === 'function' ? (f: FileEntry | FolderEntry) => !!mask(f)
+        : mask == null ? () => true : (f: FileEntry | FolderEntry) => new RegExp(`^${String(mask).split(';').map(m => m.trim().replace(/[.+^${}()|[\]\\]/g, '\\$&').replace(/\*/g, '.*').replace(/\?/g, '.')).join('|')}$`, 'i').test(f.name);
+      if (this._token) {
+        const list = env.host.request('listFolder', null, [this._token]) as { token: string; name: string; folder: boolean }[];
+        return list.map(e => e.folder ? new FolderEntry(`${this._path}/${e.name}`, e.token) : new FileEntry(`${this._path}/${e.name}`, e.token)).filter(test);
+      }
       return env.picked.map(p => new FileEntry(`${this._path}/${p.name}`, p.token)).filter(test);
     }
     remove() { throw new NotSupported('Folder.remove'); }
     rename() { throw new NotSupported('Folder.rename'); }
-    selectDlg() { throw new NotSupported('Folder.selectDialog'); }
+    selectDlg(prompt?: unknown) { return FolderEntry.selectDialog(prompt); }
     toString() { return this._path; }
     static get desktop() { return new FolderEntry('~/Desktop'); }
     static get myDocuments() { return new FolderEntry('~/Documents'); }
@@ -364,7 +402,10 @@ function fileClasses(env: Env) {
     static get startup() { return new FolderEntry('~'); }
     static get trash() { return new FolderEntry('~/Trash'); }
     static get fs() { return 'Windows'; }
-    static selectDialog() { throw new NotSupported('Folder.selectDialog'); }
+    static selectDialog(prompt?: unknown) {
+      const r = env.host.request('folderDialog', null, [String(prompt ?? '')]) as { token: string; name: string } | null;
+      return r ? new FolderEntry(r.name, r.token) : null;
+    }
     static decode(s: string) { return decodeURI(s); }
     static encode(s: string) { return encodeURI(s); }
   }
@@ -390,15 +431,77 @@ function sleep(ms: number) {
   else { const end = Date.now() + ms; while (Date.now() < end) { /* busy wait */ } }
 }
 
+// ---------- BridgeTalk ----------
+
+const SELF = /^(?:photoshop|photobaer)(?:-[\w.]+)*$/i;
+const SPECIFIER = 'photoshop-26.0';
+
+// BridgeTalk with photobaer as the only application: a message to photoshop or photobaer runs its body with `run`
+// before send() returns (onReceived, then onResult or onError); any other target gets onError.
+export function bridgeTalk(run: (body: string) => unknown) {
+  const self = (spec: unknown) => SELF.test(String(spec ?? '').trim());
+  class BridgeTalk {
+    target = ''; body = ''; type = 'ExtendScript'; headers: Record<string, string> = {}; sender = SPECIFIER; timeout = 0;
+    onResult: V = null; onError: V = null; onReceived: V = null; onTimeout: V = null;
+    static get appName() { return 'photoshop'; }
+    static get appVersion() { return '26.0'; }
+    static get appSpecifier() { return SPECIFIER; }
+    static get appLocale() { return 'en_US'; }
+    static get appInstance() { return ''; }
+    static get appStatus() { return 'IDLE'; }
+    static onReceive: V = null;
+    static getSpecifier(name: unknown) { return self(name) ? SPECIFIER : null; }
+    static getTargets() { return [SPECIFIER]; }
+    static getDisplayName(spec: unknown) { return self(spec) ? 'photobaer' : null; }
+    static isRunning(spec: unknown) { return self(spec); }
+    static launch(spec: unknown) { return self(spec); }
+    static getStatus(spec: unknown) { return self(spec) ? 'IDLE' : 'ISNOTINSTALLED'; }
+    static bringToFront(spec: unknown) { return self(spec); }
+    static pump() { return 0; }
+    _reply(body: string, headers: Record<string, string> = {}) {
+      const m = new BridgeTalk();
+      Object.assign(m, { sender: String(this.target), target: SPECIFIER, body, headers });
+      return m;
+    }
+    send() {
+      if (!self(this.target)) {
+        if (typeof this.onError === 'function') this.onError.call(this, this._reply(`"${String(this.target)}": application is not available in photobaer`));
+        return false;
+      }
+      if (typeof this.onReceived === 'function') this.onReceived.call(this, this);
+      let result: unknown;
+      try {
+        result = run(String(this.body));
+      } catch (e) {
+        if (typeof this.onError === 'function') this.onError.call(this, this._reply(e instanceof Error ? e.message : String(e)));
+        return true;
+      }
+      if (typeof this.onResult === 'function') this.onResult.call(this, this._reply(String(result)));
+      return true;
+    }
+    sendResult() { return true; }
+  }
+  return BridgeTalk;
+}
+
 // Application properties a Photoshop script may read as globals (`activeDocument`, `documents`, ...).
 const APP_GLOBALS = ['activeDocument', 'documents', 'preferences', 'foregroundColor', 'backgroundColor', 'displayDialogs'];
 
 // Runs a prepared or raw ExtendScript text to the end; throws the script's error.
-export function runExtendScript(text: string, host: ScriptHost, opts: EsOptions = {}): void {
+export function runExtendScript(text: string, rawHost: ScriptHost, opts: EsOptions = {}): void {
   const includes = opts.includes ?? new Map<string, string>();
   const src = prepareExtendScript(text, includes);
+  const picked = [...(opts.files ?? [])];
+  // ScriptUI images: a picked File or a path whose name was picked.
+  const imageOf = (s: V): UiImage | null => {
+    if (s && typeof s === 'object' && typeof s._token === 'string') return { token: s._token, name: String(s.name) };
+    const name = typeof s === 'string' ? s.replace(/^.*[\\/]/, '').toLowerCase() : '';
+    const p = name ? picked.find(f => f.name.toLowerCase() === name) : undefined;
+    return p ? { token: p.token, name: p.name } : null;
+  };
+  const ui = createScriptUi(rawHost, imageOf), host = ui.host;
   const { dom, app, globals } = createDom(host, 'es');
-  const env: Env = { dom, host, picked: [...(opts.files ?? [])] };
+  const env: Env = { dom, host, picked, folders: new Map() };
   const log = opts.log ?? ((s: string) => console.log(s));
   const toText = (a: unknown[]) => a.map(String).join('');
   const $ = {
@@ -430,8 +533,13 @@ export function runExtendScript(text: string, host: ScriptHost, opts: EsOptions 
     executeActionGet: (ref: ActionReference) => jsonToDesc(playDescriptor(dom, { _obj: 'get', _target: refToJson(ref) })),
     ActionDescriptor, ActionList, ActionReference, DescValueType, ReferenceFormType,
     charIDToTypeID, stringIDToTypeID, typeIDToStringID, typeIDToCharID,
-    Window: missingGlobal('ScriptUI (Window)'), ScriptUI: missingGlobal('ScriptUI'), BridgeTalk: missingGlobal('BridgeTalk'), Socket: missingGlobal('Socket'), XML: missingGlobal('XML (E4X)'),
+    Window: ui.Window, ScriptUI: ui.ScriptUI, Socket: missingGlobal('Socket'), XML: missingGlobal('XML (E4X)'),
   };
+  // A BridgeTalk body runs like a script of its own over the same globals; its last expression is the result.
+  scope.BridgeTalk = bridgeTalk(body => {
+    const run = new Function(...names, '__pbCode', 'return eval(__pbCode);') as (...a: unknown[]) => unknown;
+    return run(...names.map(n => scope[n]), prepareExtendScript(body, includes));
+  });
   const names = Object.keys(scope);
   let fn: (...a: unknown[]) => unknown;
   try {
@@ -445,9 +553,14 @@ export function runExtendScript(text: string, host: ScriptHost, opts: EsOptions 
     Object.defineProperty(globalThis, k, { configurable: true, get: () => app[k], set: v => { app[k] = v; } });
     defined.push(k);
   }
+  let ok = false;
   try {
     fn(...names.map(n => scope[n]), (f: (c: string) => unknown) => { dom.evaluate = f; });
+    ok = true;
   } finally {
     for (const k of defined) delete (globalThis as Record<string, unknown>)[k];
+    // The script's end closes its ScriptUI windows; after a script error that error is the one reported.
+    if (ok) ui.end();
+    else try { ui.end(); } catch { /* the script's error wins */ }
   }
 }

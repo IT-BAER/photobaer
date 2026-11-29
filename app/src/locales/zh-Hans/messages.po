@@ -1516,6 +1516,10 @@ msgstr "尝试自动对齐源图像"
 msgid "Audio"
 msgstr "音频"
 
+#: app/src/i18n/errors.ts
+msgid "audio clips of the video timeline could not be read and were dropped"
+msgstr "视频时间轴的音频剪辑无法读取，已被丢弃"
+
 #: app/src/AudioTrackRow.tsx
 msgid "Audio Track"
 msgstr "音频轨道"
@@ -1679,6 +1683,7 @@ msgid "B44 EXR channels with pLinear set are not supported."
 msgstr "不支持设置了 pLinear 的 B44 EXR 通道。"
 
 #: app/src/app/Dialogs.tsx
+#: app/src/app/layerName.ts
 #: app/src/filters/GalleryStack.tsx
 #: app/src/filters/labels.ts
 #: app/src/i18n/choices.ts
@@ -3034,6 +3039,7 @@ msgstr "仿制图章"
 #: app/src/app/menus.ts
 #: app/src/HelpDialogs.tsx
 #: app/src/NewDocumentDialog.tsx
+#: app/src/ScriptDialogs.tsx
 msgid "Close"
 msgstr "关闭"
 
@@ -3231,6 +3237,14 @@ msgstr "颜色查找"
 #: app/src/FileDialogs.tsx
 msgid "Color Management"
 msgstr "颜色管理"
+
+#: app/src/app/colorSettings.ts
+msgid "Color Management Off"
+msgstr "颜色管理关闭"
+
+#: app/src/app/colorSettings.ts
+msgid "Color management off: document numbers are kept and go to the display unchanged. sRGB stands in for monitor RGB; CMYK is U.S. SWOP Coated Grade 5."
+msgstr "颜色管理关闭：文档数值保持不变并原样送往显示器。sRGB 代替显示器 RGB；CMYK 为 U.S. SWOP Coated Grade 5。"
 
 #: app/src/app/colorSettings.ts
 msgid "Color management off: document numbers go to the display unchanged. For screen work without an ICC workflow."
@@ -3468,6 +3482,10 @@ msgstr "约束"
 #: app/src/filters/labels.ts
 msgid "Conté Crayon"
 msgstr "炭精笔"
+
+#: app/src/app/colorSettings.ts
+msgid "Content for the web: sRGB and Gray Gamma 2.2, embedded profiles are kept. CMYK is U.S. SWOP Coated Grade 5."
+msgstr "网页内容：sRGB 和 Gray Gamma 2.2，保留嵌入的配置文件。CMYK 为 U.S. SWOP Coated Grade 5。"
 
 #: app/src/app/helpers.ts
 #: app/src/i18n/choices.ts
@@ -5083,12 +5101,25 @@ msgid "Down"
 msgstr "向下"
 
 #: app/src/ai/ModelDialog.tsx
+#: app/src/CheckSpellingDialog.tsx
 msgid "Download"
 msgstr "下载"
+
+#: app/src/CheckSpellingDialog.tsx
+msgid "Download a dictionary:"
+msgstr "下载词典："
+
+#: app/src/filters/LensTools.tsx
+msgid "Download lensfun database"
+msgstr "下载 lensfun 数据库"
 
 #: app/src/ai/ModelDialog.tsx
 msgid "Download the model once ({size} MB from {host}, licence {licence})? It is kept in this browser and also works offline."
 msgstr "是否下载一次模型（{size} MB，来自 {host}，许可证 {licence}）？模型会保存在此浏览器中，离线时也能使用。"
+
+#: app/src/filters/LensTools.tsx
+msgid "Downloading… {done} of {total}"
+msgstr "正在下载… {done} / {total}"
 
 #: app/src/BatchDialog.tsx
 #: app/src/ExportDialogs.tsx
@@ -5448,6 +5479,10 @@ msgstr "浮雕效果"
 msgid "Empty layers cannot become frames."
 msgstr "空图层不能成为帧。"
 
+#: app/src/app/colorSettings.ts
+msgid "Emulate Photoshop 4"
+msgstr "模拟 Photoshop 4"
+
 #: app/src/LayerStyleDialog.tsx
 #: app/src/shell/BrushPanels.tsx
 msgid "Enable {label}"
@@ -5592,6 +5627,10 @@ msgstr "基本功能"
 #: app/src/ExportDialogs.tsx
 msgid "Estimate"
 msgstr "估算"
+
+#: app/src/app/colorSettings.ts
+msgid "Europe Prepress Defaults"
+msgstr "欧洲印前默认设置"
 
 #: app/src/filters/GalleryStack.tsx
 msgid "Even Fields"
@@ -8094,6 +8133,10 @@ msgstr "常春藤"
 msgid "Jag"
 msgstr "锯齿"
 
+#: app/src/app/colorSettings.ts
+msgid "Japan Prepress Defaults"
+msgstr "日本印前默认设置"
+
 #. placeholder {0}: bytes(env.performance.memory.jsHeapSizeLimit)
 #: app/src/app/systemInfo.ts
 msgid "JavaScript heap limit: {0}"
@@ -8594,6 +8637,10 @@ msgstr "镜头配置文件"
 msgid "Lens Type"
 msgstr "镜头类型"
 
+#: app/src/filters/LensTools.tsx
+msgid "lensfun database, <0>{license}</0>"
+msgstr "lensfun 数据库，<0>{license}</0>"
+
 #: app/src/app/newDocument.ts
 msgid "Letter"
 msgstr "Letter"
@@ -8628,6 +8675,10 @@ msgstr "色阶"
 #: app/src/App.tsx
 msgid "License"
 msgstr "许可证"
+
+#: app/src/CheckSpellingDialog.tsx
+msgid "License: <0>{license}</0>"
+msgstr "许可证：<0>{license}</0>"
 
 #: app/src/app/Dialogs.tsx
 msgid "Licenses"
@@ -9715,6 +9766,10 @@ msgstr "单色调"
 msgid "More Points"
 msgstr "较多点"
 
+#: app/src/ColorDialog.tsx
+msgid "More Presets"
+msgstr "更多预设"
+
 #: app/src/filters/labels.ts
 msgid "Mosaic"
 msgstr "马赛克"
@@ -9811,6 +9866,10 @@ msgstr "移动选区"
 #: app/src/i18n/history.ts
 msgid "Move Selection Copy"
 msgstr "移动选区拷贝"
+
+#: app/src/i18n/errors.ts
+msgid "Move the playhead inside a clip to split it."
+msgstr "将播放指示器移到剪辑内即可拆分。"
 
 #: app/src/shell/DeformSession.tsx
 msgid "Move the selected pins backward"
@@ -10685,16 +10744,16 @@ msgid "Onion Skin (O)"
 msgstr "洋葱皮 (O)"
 
 #: app/src/i18n/errors.ts
+msgid "Only pixel layers and groups without a position lock can be keyframed for position."
+msgstr "只有没有位置锁定的像素图层和组才能设置位置关键帧。"
+
+#: app/src/i18n/errors.ts
 msgid "Only pixel layers and smart objects can be warped."
 msgstr "只有像素图层和智能对象可以变形。"
 
 #: app/src/i18n/errors.ts
 msgid "Only pixel layers and smart objects can become frames."
 msgstr "只有像素图层和智能对象可以成为帧。"
-
-#: app/src/i18n/errors.ts
-msgid "Only pixel layers without a position lock can be keyframed for position."
-msgstr "只有未锁定位置的像素图层才能设置位置关键帧。"
 
 #: app/src/i18n/errors.ts
 msgid "only the first pattern overlay is stored in PSD"
@@ -11433,6 +11492,14 @@ msgstr "Photomerge 至少需要两个像素图层。"
 msgid "Photomerge…"
 msgstr "Photomerge…"
 
+#: app/src/app/colorSettings.ts
+msgid "Photoshop 4 behavior: color management off and Gray Gamma 1.8. sRGB stands in for Photoshop 4's monitor RGB, and U.S. SWOP Coated Grade 5 for its built-in SWOP CMYK."
+msgstr "Photoshop 4 行为：颜色管理关闭，Gray Gamma 1.8。sRGB 代替 Photoshop 4 的显示器 RGB，U.S. SWOP Coated Grade 5 代替其内置的 SWOP CMYK。"
+
+#: app/src/app/colorSettings.ts
+msgid "Photoshop 5 Default Spaces"
+msgstr "Photoshop 5 默认空间"
+
 #: app/src/filters/labels.ts
 msgid "Photoshop Filter"
 msgstr "Photoshop 滤镜"
@@ -11749,6 +11816,18 @@ msgstr "首选项"
 #: app/src/App.tsx
 msgid "Preparing to print…"
 msgstr "正在准备打印…"
+
+#: app/src/app/colorSettings.ts
+msgid "Prepress in Europe: Adobe RGB and Dot Gain 15%, mismatches and missing profiles are asked about. Euroscale Coated is not available; U.S. SWOP Coated Grade 3 is the closest CMYK profile here."
+msgstr "欧洲印前：Adobe RGB 和 Dot Gain 15%，出现不匹配和缺少配置文件时会询问。Euroscale Coated 不可用；此处最接近的 CMYK 配置文件是 U.S. SWOP Coated Grade 3。"
+
+#: app/src/app/colorSettings.ts
+msgid "Prepress in Japan: Adobe RGB, Dot Gain 15% and the Perceptual intent, mismatches and missing profiles are asked about. Japan Standard CMYK is not available; U.S. SWOP Coated Grade 3 is the closest CMYK profile here."
+msgstr "日本印前：Adobe RGB、Dot Gain 15% 和可感知方式，出现不匹配和缺少配置文件时会询问。Japan Standard CMYK 不可用；此处最接近的 CMYK 配置文件是 U.S. SWOP Coated Grade 3。"
+
+#: app/src/app/colorSettings.ts
+msgid "Prepress in the United States: Adobe RGB, U.S. SWOP Coated Grade 5 and Dot Gain 20%. Embedded profiles are kept, and mismatches and missing profiles are asked about."
+msgstr "美国印前：Adobe RGB、U.S. SWOP Coated Grade 5 和 Dot Gain 20%。保留嵌入的配置文件，出现不匹配和缺少配置文件时会询问。"
 
 #: app/src/filters/labels.ts
 msgid "Preserve"
@@ -14505,6 +14584,14 @@ msgstr "旋转"
 msgid "Spin Blur"
 msgstr "旋转模糊"
 
+#: app/src/TimelinePanel.tsx
+msgid "Split at Playhead"
+msgstr "在播放指示器处拆分"
+
+#: app/src/i18n/history.ts
+msgid "Split Clip"
+msgstr "拆分剪辑"
+
 #: app/src/shell/TransformBar.tsx
 msgid "Split crosswise"
 msgstr "交叉拆分"
@@ -15311,6 +15398,10 @@ msgid "The artboard is outside the canvas."
 msgstr "画板位于画布之外。"
 
 #: app/src/i18n/errors.ts
+msgid "The audio track is malformed."
+msgstr "音轨格式错误。"
+
+#: app/src/i18n/errors.ts
 msgid "The BMP file would be larger than 4 GB."
 msgstr "BMP 文件将超过 4 GB。"
 
@@ -15349,6 +15440,10 @@ msgstr "粘贴的数据带有嵌入的颜色配置文件，与目标文档不匹
 #: app/src/i18n/errors.ts
 msgid "The destination document is no longer open."
 msgstr "目标文档已不再打开。"
+
+#: app/src/app/dictStore.ts
+msgid "The dictionary download failed (HTTP {status})."
+msgstr "词典下载失败（HTTP {status}）。"
 
 #: app/src/ColorDialog.tsx
 msgid "The document “{askFile}” has an embedded color profile that does not match the current {askSpace} working space."
@@ -15542,6 +15637,14 @@ msgstr "该图层没有像素。"
 msgid "The layer has no track in the timeline."
 msgstr "该图层在时间轴中没有轨道。"
 
+#: app/src/filters/lensProfiles.ts
+msgid "The lens profile download failed (HTTP {status})."
+msgstr "镜头配置文件下载失败（HTTP {status}）。"
+
+#: app/src/filters/lensProfiles.ts
+msgid "The lens profile download returned no files."
+msgstr "镜头配置文件下载未返回任何文件。"
+
 #: app/src/app/presetManager.ts
 msgid "The library is limited to {max} presets."
 msgstr "库中最多可存放 {max} 个预设。"
@@ -15660,6 +15763,10 @@ msgstr "缩放后的替换图像太大。"
 msgid "The script asks for a file."
 msgstr "脚本请求一个文件。"
 
+#: app/src/ScriptDialogs.tsx
+msgid "The script asks for a folder."
+msgstr "脚本请求一个文件夹。"
+
 #: app/src/app/presetManager.ts
 msgid "The section holds too many presets ({max} at most)."
 msgstr "该部分的预设过多（最多 {max} 个）。"
@@ -15737,12 +15844,24 @@ msgid "The video layer is no longer in the document."
 msgstr "视频图层已不在文档中。"
 
 #: app/src/i18n/errors.ts
+msgid "the video timeline could not be read and was not opened"
+msgstr "视频时间轴无法读取，未打开"
+
+#: app/src/i18n/errors.ts
+msgid "the video timeline was changed in another app: transitions and photobaer settings were not kept"
+msgstr "视频时间轴已在其他应用中被更改：转场和 photobaer 设置未保留"
+
+#: app/src/i18n/errors.ts
 msgid "The warped image exceeds the rendering limit."
 msgstr "变形后的图像超出了渲染限制。"
 
 #: app/src/i18n/errors.ts
 msgid "The work area must lie inside the duration and end after it starts."
 msgstr "工作区域必须位于时长范围内，且结束时间晚于开始时间。"
+
+#: app/src/app/colorSettings.ts
+msgid "The working spaces of Photoshop 5: sRGB and Gray Gamma 2.2; mismatches are asked about when opening. U.S. SWOP Coated Grade 5 stands in for Photoshop 5's default CMYK."
+msgstr "Photoshop 5 的工作空间：sRGB 和 Gray Gamma 2.2；打开时出现不匹配会询问。U.S. SWOP Coated Grade 5 代替 Photoshop 5 的默认 CMYK。"
 
 #: app/src/FileDialogs.tsx
 msgid "The XMP is not well-formed. Correct it before you leave Raw Data."
@@ -15779,6 +15898,10 @@ msgstr "没有可转换的路径。"
 #: app/src/i18n/errors.ts
 msgid "There is no previous Indexed Color palette."
 msgstr "没有先前的索引颜色调板。"
+
+#: app/src/i18n/errors.ts
+msgid "There is no such clip."
+msgstr "没有这样的剪辑。"
 
 #: app/src/i18n/errors.ts
 msgid "There is no such keyframe."
@@ -16436,6 +16559,10 @@ msgctxt "preferences"
 msgid "Type…"
 msgstr "文字…"
 
+#: app/src/app/colorSettings.ts
+msgid "U.S. Prepress Defaults"
+msgstr "美国印前默认设置"
+
 #: app/src/filters/GalleryStack.tsx
 msgid "Unaltered Image"
 msgstr "未改变的图像"
@@ -16620,6 +16747,7 @@ msgstr "未标记（视为 {assumed}）"
 msgid "Untagged {mode}"
 msgstr "未标记的 {mode}"
 
+#: app/src/App.tsx
 #: app/src/DuplicateLayerDialog.tsx
 #: app/src/NewDocumentDialog.tsx
 msgid "Untitled"
@@ -17083,6 +17211,10 @@ msgstr "最小波长"
 #: app/src/ModeDialog.tsx
 msgid "Web"
 msgstr "Web"
+
+#: app/src/app/colorSettings.ts
+msgid "Web Graphics Defaults"
+msgstr "网页图形默认设置"
 
 #: app/src/app/newDocument.ts
 msgid "Web Large"

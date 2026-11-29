@@ -1,5 +1,7 @@
-// Lens Correction profiles the user imports as lensfun XML (no database ships with the app), kept in
-// IndexedDB, matched on the document's camera data and interpolated at its focal length.
+// Lens Correction profiles the user imports as lensfun XML or downloads on demand (no database ships with the
+// app), kept in IndexedDB, matched on the document's camera data and interpolated at its focal length.
+import { t } from '@lingui/core/macro';
+import '../i18n/index.ts'; // activates English before `t` runs outside the app (node tests)
 
 export interface Distortion { focal: number; model: 'ptlens' | 'poly3' | 'poly5'; k: [number, number, number] }
 export interface Tca { focal: number; v: [number, number, number, number, number, number] }
@@ -156,4 +158,55 @@ export function openLensStore(): Promise<LensStore | null> {
       res({ all: () => run('readonly', s => s.getAll() as IDBRequest<{ name: string; lib: LensLibrary }[]>), put: async (name, lib) => { await run('readwrite', s => s.put({ name, lib })); } });
     };
   });
+}
+
+// The lensfun database (CC-BY-SA 3.0) downloaded on demand from jsDelivr at a pinned tag: data/db/*.xml.
+export const LENSFUN = {
+  tag: 'v0.3.4',
+  license: 'CC-BY-SA 3.0',
+  licenseUrl: 'https://creativecommons.org/licenses/by-sa/3.0/',
+  files: [
+    '6x6.xml', 'actioncams.xml', 'compact-canon.xml', 'compact-casio.xml', 'compact-fujifilm.xml',
+    'compact-kodak.xml', 'compact-konica-minolta.xml', 'compact-leica.xml', 'compact-nikon.xml',
+    'compact-olympus.xml', 'compact-panasonic.xml', 'compact-pentax.xml', 'compact-ricoh.xml', 'compact-samsung.xml',
+    'compact-sigma.xml', 'compact-sony.xml', 'contax.xml', 'generic.xml', 'mil-canon.xml', 'mil-fujifilm.xml',
+    'mil-leica.xml', 'mil-nikon.xml', 'mil-olympus.xml', 'mil-panasonic.xml', 'mil-pentax.xml', 'mil-samsung.xml',
+    'mil-samyang.xml', 'mil-sigma.xml', 'mil-sony.xml', 'mil-tamron.xml', 'mil-tokina.xml', 'mil-zeiss.xml',
+    'misc.xml', 'om-system.xml', 'rf-leica.xml', 'slr-canon.xml', 'slr-hasselblad.xml', 'slr-konica-minolta.xml',
+    'slr-leica.xml', 'slr-nikon.xml', 'slr-olympus.xml', 'slr-panasonic.xml', 'slr-pentax.xml', 'slr-ricoh.xml',
+    'slr-samsung.xml', 'slr-samyang.xml', 'slr-schneider.xml', 'slr-sigma.xml', 'slr-soligor.xml', 'slr-sony.xml',
+    'slr-tamron.xml', 'slr-tokina.xml', 'slr-ussr.xml', 'slr-vivitar.xml', 'slr-zeiss.xml',
+  ],
+} as const;
+
+export const lensfunUrl = (file: string) => `https://cdn.jsdelivr.net/gh/lensfun/lensfun@${LENSFUN.tag}/data/db/${file}`;
+
+const lensfunName = (file: string) => `lensfun-${LENSFUN.tag}/${file}`;
+
+// Fetches the database files not yet in `store`, parses and stores each (the store is the cache), and returns every
+// file's library. A file missing at the tag (404) is skipped; any other failure aborts. Without a store the result
+// lasts for the session.
+export async function downloadLensfun(store: LensStore | null, fetcher: typeof fetch = fetch, progress?: (done: number, total: number) => void): Promise<{ name: string; lib: LensLibrary }[]> {
+  const total = LENSFUN.files.length;
+  const have = new Map((store ? await store.all() : []).map(x => [x.name, x.lib]));
+  const out: { name: string; lib: LensLibrary }[] = [];
+  let done = 0;
+  const one = async (file: string) => {
+    const name = lensfunName(file);
+    let lib = have.get(name);
+    if (!lib) {
+      const r = await fetcher(lensfunUrl(file), { credentials: 'omit' });
+      const status = r.status;
+      if (status === 404) { progress?.(++done, total); return; }
+      if (!r.ok) throw new Error(t`The lens profile download failed (HTTP ${status}).`);
+      lib = parseLensfun(await r.text());
+      if (store) await store.put(name, lib);
+    }
+    out.push({ name, lib });
+    progress?.(++done, total);
+  };
+  const queue = [...LENSFUN.files];
+  await Promise.all(Array.from({ length: 4 }, async () => { for (let f; (f = queue.shift());) await one(f); }));
+  if (!out.length) throw new Error(t`The lens profile download returned no files.`);
+  return out.sort((a, b) => a.name.localeCompare(b.name));
 }

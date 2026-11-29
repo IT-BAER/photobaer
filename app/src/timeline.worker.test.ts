@@ -5,6 +5,9 @@ import { readFileSync } from 'node:fs';
 import { initSync } from './engine-pkg/photobaer_engine.js';
 import { FakeDir } from './fake-opfs.ts';
 import type { DocInfo } from './worker/types.ts';
+import { Autosave } from './autosave.ts';
+import { tileIds } from './project.ts';
+import { loadEngine } from './worker/helpers.ts';
 
 initSync({ module: readFileSync(new URL('./engine-pkg/photobaer_engine_bg.wasm', import.meta.url)) });
 const root = new FakeDir();
@@ -235,13 +238,47 @@ test('Fade With Black and Fade With White cover the clip with the color while sh
   assert.deepEqual(await call('timelineVideoTimes', 4.5), []);
   await call('exportAsset', { format: 'bmp', quality: 1, scale: 1, colors: 256, dither: 'none', icc: false });
   assert.deepEqual(await call('sample', 1, 1, 1, null), dark);
+  // Render Video shows and reads a time in one call: opaque RGBA, at the document size or resampled.
+  await call('timelineShowAt', 0);
+  const f = await call<{ data: ArrayBuffer; width: number; height: number }>('timelineRenderFrame', 3.5);
+  const px = new Uint8Array(f.data);
+  assert.deepEqual([f.width, f.height, px.length], [W, H, W * H * 4]);
+  assert.deepEqual([...px.subarray((1 * W + 1) * 4, (1 * W + 1) * 4 + 4)], dark);
+  const half = await call<{ data: ArrayBuffer; width: number; height: number }>('timelineRenderFrame', 3.5, undefined, [16, 16]);
+  assert.deepEqual([half.width, half.height, half.data.byteLength], [16, 16, 16 * 16 * 4]);
   await call('setTransition', id, 'in', { kind: 'fadeWhite', duration: 2 });
   await call('timelineShowAt', 0.5);
   const light = await call<number[]>('sample', 1, 1, 1, null);
   assert.ok(light[0] === 255 && light[1] > 128, String(light));
-  const d = await call('setProps', id, { name: 'Clip 2' });
+  // An edit keeps the playhead's look (time 0: fully white), the transition never lands in the layer's style.
+  let d = await call('setProps', id, { name: 'Clip 2' });
+  assert.deepEqual(await call('sample', 1, 1, 1, null), [255, 255, 255, 255]);
+  d = await call('setTransition', id, 'in', null);
   assert.equal(top(d).style, null);
   assert.deepEqual(await call('sample', 1, 1, 1, null), [255, 0, 0, 255]);
+});
+
+test('the canvas keeps the playhead look after edits, but never inside an open move session', async () => {
+  const d0 = await fresh();
+  const { created: id } = await call<DocInfo & { created: number }>('newVideoLayer', d0.layers[0].id, 'Clip', 2, square(0, 0, [255, 0, 0]));
+  // Past the clip end the layer hides at once, without a timelineShowAt.
+  let d = await call('setTimelineTime', 3);
+  assert.equal(top(d).visible, false);
+  d = await call('setProps', id, { name: 'Renamed' });
+  assert.deepEqual([top(d).name, top(d).visible], ['Renamed', false]);
+  assert.deepEqual(await call('sample', 1, 1, 1, null), [255, 255, 255, 255]);
+  // A move session works on the committed document, and the look comes back when it closes.
+  d = await call('moveLayerBegin', id, false, 'Move');
+  assert.equal(top(d).visible, true);
+  await call('moveLayerStep', 4, 0);
+  d = await call('moveLayerCommit');
+  assert.equal(top(d).visible, false);
+  d = await call('undo');
+  assert.equal(top(d).visible, false);
+  // Back inside the clip the layer shows with the moved pixels undone.
+  d = await call('setTimelineTime', 1);
+  assert.equal(top(d).visible, true);
+  assert.ok(red(await call('sample', 1, 1, 1, null)));
 });
 
 test('frame mode: timelineInfo from the delays, timelineShowAt shows the frame at a time outside the history', async () => {
@@ -267,4 +304,104 @@ test('frame mode: timelineInfo from the delays, timelineShowAt shows the frame a
   assert.deepEqual([d.timeline.frames, d.timeline.video?.tracks.length], [null, 2]);
   d = await call('undo');
   assert.deepEqual([d.timeline.frames, d.timeline.video], [[0.5, 0.2], null]);
+});
+
+test('an autosave while the timeline shows a time stores the committed document, not the shown look', async () => {
+  const d0 = await fresh();
+  const { created: id } = await call<DocInfo & { created: number }>('newVideoLayer', d0.layers[0].id, 'Clip', 2, square(0, 0, [255, 0, 0]));
+  await call('setTimelineTime', 3);
+  const d = await call('timelineShowAt', 3);
+  assert.equal(top(d).visible, false);
+  await new Promise(r => setTimeout(r, 1300));
+  const s = (await (await Autosave.fromRoot(root as unknown as FileSystemDirectoryHandle)).load())!;
+  const m = s.docs.find(x => x.key === s.active)!.manifest;
+  const tiles = new Map<number, Uint8Array>();
+  for (const t of tileIds(m)) tiles.set(t, await s.docs.find(x => x.key === s.active)!.tile(t));
+  const e = loadEngine(m, t => tiles.get(t)!);
+  assert.equal((JSON.parse(e.layers_json()) as { id: number; visible: boolean }[]).find(n => n.id === id)!.visible, true);
+  e.free();
+});
+
+test('transitions on the Background and on adjustment layers show without the refused properties', async () => {
+  const d0 = await fresh();
+  const bg = d0.layers[0].id;
+  await call('createVideoTimeline');
+  const level = (p: number[], v: number) => assert.ok(p.slice(0, 3).every(c => Math.abs(c - v) <= 3), String(p));
+  // A fade of the Background shows transparency below it; Fade With Black covers it with black.
+  await call('setTransition', bg, 'in', { kind: 'fade', duration: 2 });
+  let d = await call('timelineShowAt', 1);
+  const faded = await call<number[]>('sample', 1, 1, 1, null);
+  assert.ok(Math.abs(faded[3] - 128) <= 2, String(faded));
+  await call('setTransition', bg, 'in', { kind: 'fadeBlack', duration: 2 });
+  await call('timelineShowAt', 1);
+  level(await call<number[]>('sample', 1, 1, 1, null), 128);
+  await call('setTransition', bg, 'in', null);
+  // An Invert adjustment over white: a fade halves it, Fade With White covers the composite below with white.
+  const { created: adj } = await call<DocInfo & { created: number }>('newAdjustmentLayer', bg, { kind: 'invert', params: {} }, 'Invert');
+  await call('setTransition', adj, 'in', { kind: 'fade', duration: 2 });
+  await call('timelineShowAt', 1);
+  level(await call<number[]>('sample', 1, 1, 1, null), 128);
+  await call('setTransition', adj, 'out', { kind: 'fadeWhite', duration: 2 });
+  d = await call('timelineShowAt', 4);
+  level(await call<number[]>('sample', 1, 1, 1, null), 128);
+  assert.deepEqual(d.layers.map(n => n.id), [bg, adj]);
+  // An edit puts the committed document back: the Background stays the Background, no layer is left over.
+  d = await call('setProps', adj, { name: 'Inv' });
+  assert.deepEqual(d.layers.map(n => [n.id, n.background ?? false]), [[bg, true], [adj, false]]);
+});
+
+test('a video layer inside a group stores the source time of its group clip', async () => {
+  const d0 = await fresh();
+  const { created: id } = await call<DocInfo & { created: number }>('newVideoLayer', d0.layers[0].id, 'Clip', 4, square(0, 0, [255, 0, 0]));
+  const { created: g } = await call<DocInfo & { created: number }>('groupNodes', [id]);
+  await call('moveClip', g, 1);
+  const d = await call('setTimelineTime', 2.5, { [id]: square(4, 4, [0, 255, 0]) });
+  assert.deepEqual(d.timeline.videos.map(v => [v.id, v.time]), [[id, 1.5]]);
+  assert.deepEqual(await call('timelineVideoTimes', 2.5), [{ id, time: 1.5 }]);
+});
+
+test('split clips on one track: a cross fade blends the outgoing clip below the incoming one', async () => {
+  const d0 = await fresh();
+  const { created: id } = await call<DocInfo & { created: number }>('newVideoLayer', d0.layers[0].id, 'Clip', 5, square(0, 0, [255, 0, 0]));
+  // Position keys: x 0 at 0 s, x 16 at 4 s.
+  await call('setKeyframing', id, 'position', true);
+  await call('setTimelineTime', 4);
+  await call('moveLayerBegin', id, false, 'Move');
+  await call('moveLayerStep', 16, 0);
+  await call('moveLayerCommit');
+  await call('setTimelineTime', 0);
+  await assert.rejects(call('splitClip', id, 0), /inside a clip/);
+  let d = await call('splitClip', id, 2);
+  assert.deepEqual([trackOf(d, id).out, trackOf(d, id).rest!.map(c => [c.start, c.in, c.out])], [2, [[2, 2, 5]]]);
+  // The second clip starts later in its source (3 s) and sits right after the first: x 14 at 2.5 s, the first clip x 10.
+  await call('trimClip', id, 'in', 3, 1);
+  await call('moveClip', id, 2, 1);
+  d = await call('setTransition', id, 'in', { kind: 'crossFade', duration: 1 }, 1);
+  assert.deepEqual(trackOf(d, id).rest![0].fadeIn, { kind: 'crossFade', duration: 1 });
+  d = await call('timelineShowAt', 2.5);
+  assert.deepEqual(d.layers.map(n => n.id), [d0.layers[0].id, id], 'the outgoing copy is not listed');
+  assert.deepEqual(await call('sample', 11, 1, 1, null), [255, 0, 0, 255]);
+  const half = await call<number[]>('sample', 16, 1, 1, null);
+  assert.ok(half[0] === 255 && Math.abs(half[1] - 128) <= 2, String(half));
+  // After the cross fade only the incoming clip shows.
+  await call('timelineShowAt', 3.5);
+  assert.deepEqual(await call('sample', 11, 1, 1, null), [255, 255, 255, 255]);
+  // Undo removes the transition and the split comes back with redo.
+  d = await call('undo');
+  assert.equal(trackOf(d, id).rest![0].fadeIn, null);
+});
+
+test('position keys on a group move its children', async () => {
+  const d0 = await fresh();
+  const { created: id } = await call<DocInfo & { created: number }>('newVideoLayer', d0.layers[0].id, 'Clip', 5, square(0, 0, [255, 0, 0]));
+  const { created: g } = await call<DocInfo & { created: number }>('groupNodes', [id]);
+  await call('setKeyframing', g, 'position', true);
+  await call('setTimelineTime', 2);
+  await call('moveLayerBegin', g, false, 'Move');
+  await call('moveLayerStep', 8, 0);
+  let d = await call('moveLayerCommit');
+  assert.deepEqual(trackOf(d, g).keys.position!.map(k => [k.t, k.v]), [[0, [0, 0]], [2, [8, 0]]]);
+  d = await call('setTimelineTime', 1);
+  assert.ok(red(await call('sample', 5, 1, 1, null)));
+  assert.deepEqual(await call('sample', 1, 1, 1, null), [255, 255, 255, 255]);
 });

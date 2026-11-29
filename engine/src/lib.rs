@@ -18,6 +18,7 @@ mod path;
 mod pattern;
 mod raw;
 mod raw_codecs;
+mod raw_color;
 mod raw_cr3;
 mod region;
 mod resample;
@@ -1819,7 +1820,7 @@ impl HdrMerge {
     }
 }
 
-/// File > Open of a camera raw (DNG, CR2, NEF, ARW, PEF, ORF): decoded once, previewed and developed
+/// File > Open of a camera raw (DNG, CR2, CR3, NEF, NRW, ARW, PEF, ORF, RW2, RAF): decoded once, previewed and developed
 /// with the Camera Raw Filter params.
 #[wasm_bindgen]
 pub struct RawImage(raw::Raw);

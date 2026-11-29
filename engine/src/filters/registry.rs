@@ -585,6 +585,8 @@ pub static ALL: &[Spec] = &[
                 amount("maxOffset", "Maximum Offset", 1.0, 99.0, 1.0, 10.0),
                 select("fillEmptyAreaWith", "Fill Empty Area With", &["background", "foreground", "inverseImage", "unalteredImage"], "background"),
                 SEED,
+                FG,
+                BG,
             ],
             stylize::tiles,
         )

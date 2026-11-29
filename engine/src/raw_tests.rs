@@ -256,3 +256,190 @@ fn preview_and_develop() {
     assert_eq!((d.width(), d.height(), d.depth()), (6, 4, 16));
     assert!(develop(&r, "nope").is_err());
 }
+
+// An IFD whose first byte sits at `at` (the position its offsets count from): (tag, type, count, value bytes).
+fn ifd_at(at: usize, le: bool, entries: &[(u16, u16, u32, Vec<u8>)]) -> Vec<u8> {
+    let (u16b, u32b) = (|v: u16| if le { v.to_le_bytes() } else { v.to_be_bytes() }, |v: u32| if le { v.to_le_bytes() } else { v.to_be_bytes() });
+    let tail_at = at + 2 + entries.len() * 12 + 4;
+    let (mut out, mut tail) = (u16b(entries.len() as u16).to_vec(), Vec::<u8>::new());
+    for (tag, typ, count, v) in entries {
+        out.extend(u16b(*tag));
+        out.extend(u16b(*typ));
+        out.extend(u32b(*count));
+        if v.len() <= 4 {
+            out.extend(v.iter().copied().chain(std::iter::repeat(0)).take(4));
+        } else {
+            out.extend(u32b((tail_at + tail.len()) as u32));
+            tail.extend(v);
+        }
+    }
+    out.extend([0; 4]);
+    out.extend(tail);
+    out
+}
+
+fn shorts(v: &[u16], le: bool) -> Vec<u8> {
+    v.iter().flat_map(|x| if le { x.to_le_bytes() } else { x.to_be_bytes() }).collect()
+}
+
+// A TIFF with Make and Model in IFD0 and an EXIF IFD (the first blob, at offset 8) holding MakerNote `mn` at offset 26.
+fn with_makernote(make: &str, model: &str, mn: Vec<u8>) -> Vec<u8> {
+    let exif = ifd_at(8, true, &[(37500, 7, mn.len() as u32, mn)]);
+    let e = vec![(271, V::B(format!("{make}\0").into_bytes())), (272, V::B(format!("{model}\0").into_bytes()))];
+    tiff(&[exif], e, (34665, 0xFFF0))
+}
+
+fn camera_of(f: &[u8]) -> Camera {
+    let t = Tiff { b: f, le: true };
+    camera(&t, &ifds(&t, t.u32(4).unwrap() as usize).unwrap())
+}
+
+fn assert_wb(c: &Camera, want: [f64; 3]) {
+    let wb = c.wb.expect("as-shot white balance");
+    assert!(wb.iter().zip(want).all(|(a, b)| (a - b).abs() < 1e-3), "{wb:?} vs {want:?}");
+}
+
+#[test]
+fn color_matrix_lookup_by_make_and_model() {
+    let d750 = crate::raw_color::adobe_coeff("NIKON CORPORATION", "NIKON D750").unwrap();
+    assert_eq!(d750, [0.9020, -0.2890, -0.0715, -0.4535, 1.2436, 0.2348, -0.0934, 0.1919, 0.7086]);
+    // EXIF pads with spaces; the model may repeat the make.
+    assert_eq!(crate::raw_color::adobe_coeff("PENTAX Corporation ", "PENTAX K10D        ").unwrap()[0], 0.9566);
+    assert_eq!(crate::raw_color::adobe_coeff("OLYMPUS IMAGING CORP.  ", "E-M5            ").unwrap()[0], 0.8380);
+    assert_eq!(crate::raw_color::adobe_coeff("Fujifilm", "X-T1").unwrap()[0], 0.8458);
+    // Exact model match: the EOS R entry must not answer for the R5.
+    assert_ne!(crate::raw_color::adobe_coeff("Canon", "Canon EOS R5"), crate::raw_color::adobe_coeff("Canon", "Canon EOS R"));
+    assert!(crate::raw_color::adobe_coeff("NIKON CORPORATION", "NIKON D9999").is_none());
+    assert!(crate::raw_color::adobe_coeff("Acme", "D750").is_none());
+}
+
+#[test]
+fn color_applies_table_matrix_and_as_shot_white_balance() {
+    let id = [[1.0, 0.0, 0.0], [0.0, 1.0, 0.0], [0.0, 0.0, 1.0]];
+    let mut d = Develop { wb: [1.5, 1.0, 1.2], m: id, gain: 1.0 };
+    color(&mut d, &Camera { make: "Acme".into(), model: "X".into(), wb: None });
+    assert_eq!((d.wb, d.m), ([1.5, 1.0, 1.2], id), "an unknown camera keeps the gray-world develop");
+    color(&mut d, &Camera { make: "NIKON CORPORATION".into(), model: "NIKON D750".into(), wb: Some([2.0, 1.0, 1.25]) });
+    assert_eq!(d.wb, [2.0, 1.0, 1.25]);
+    // Rows sum to 1 (white stays white) and the matrix is the inverse of the normalized camera-from-sRGB matrix.
+    let cm = m3(&crate::raw_color::adobe_coeff("Nikon", "D750").unwrap()).unwrap();
+    let cam = mul(&cm, &XYZ_FROM_SRGB).map(|r| r.map(|v| v / r.iter().sum::<f64>()));
+    let back = mul(&cam, &d.m);
+    for i in 0..3 {
+        assert!((d.m[i].iter().sum::<f64>() - 1.0).abs() < 1e-9);
+        for j in 0..3 {
+            assert!((back[i][j] - id[i][j]).abs() < 1e-9);
+        }
+    }
+    // White balance multipliers come out with the smallest at 1; non-positive ones are ignored.
+    color(&mut d, &Camera { wb: Some([1.0, 0.5, 0.8]), ..Camera::default() });
+    assert_eq!(d.wb, [2.0, 1.0, 1.6]);
+    color(&mut d, &Camera { wb: Some([0.0, 1.0, 1.0]), ..Camera::default() });
+    assert_eq!(d.wb, [2.0, 1.0, 1.6]);
+}
+
+#[test]
+fn as_shot_white_balance_from_maker_notes() {
+    // Nikon: WB_RBLevels (0x0C), rationals in a big-endian maker note with its own TIFF header.
+    let rat = |v: &[(u32, u32)]| v.iter().flat_map(|(a, b)| [a.to_be_bytes(), b.to_be_bytes()].concat()).collect::<Vec<u8>>();
+    let mut mn = b"Nikon\0\x02\x10\0\0MM\0\x2a\0\0\0\x08".to_vec();
+    mn.extend(ifd_at(8, false, &[(0x0C, 5, 4, rat(&[(278, 128), (149, 128), (1, 1), (1, 1)]))]));
+    let c = camera_of(&with_makernote("NIKON CORPORATION", "NIKON D3200", mn));
+    assert_eq!((c.make.as_str(), c.model.as_str()), ("NIKON CORPORATION", "NIKON D3200"));
+    assert_wb(&c, [2.171875, 1.0, 1.1640625]);
+    // Nikon ColorBalance0100 (0x97): R, B, G, G at byte 72.
+    let mut cb = b"0100".to_vec();
+    cb.resize(72, 0);
+    cb.extend(shorts(&[744, 368, 256, 256], false));
+    let mut mn = b"Nikon\0\x02\0\0\0MM\0\x2a\0\0\0\x08".to_vec();
+    mn.extend(ifd_at(8, false, &[(0x97, 7, cb.len() as u32, cb)]));
+    assert_wb(&camera_of(&with_makernote("NIKON CORPORATION", "NIKON D100 ", mn)), [2.90625, 1.0, 1.4375]);
+    // Pentax "AOC" note (file offsets): WB_RGGBLevels (0x201).
+    let mut mn = b"AOC\0MM".to_vec();
+    mn.extend(ifd_at(26 + 6, false, &[(0x201, 3, 4, shorts(&[13760, 8192, 8192, 9440], false))]));
+    assert_wb(&camera_of(&with_makernote("PENTAX Corporation ", "PENTAX K10D", mn)), [1.6796875, 1.0, 1.15234375]);
+    // Olympus: ImageProcessing sub-IFD (0x2040), WB_RBLevels (0x100) over 256; offsets from the note start.
+    let mut mn = b"OLYMPUS\0II\x03\0".to_vec();
+    let sub_at = 12 + 2 + 12 + 4;
+    mn.extend(ifd_at(12, true, &[(0x2040, 13, 1, (sub_at as u32).to_le_bytes().to_vec())]));
+    mn.extend(ifd_at(sub_at, true, &[(0x100, 3, 4, shorts(&[516, 480, 256, 256], true))]));
+    assert_wb(&camera_of(&with_makernote("OLYMPUS IMAGING CORP.", "E-M5", mn)), [2.015625, 1.0, 1.875]);
+    // Older Olympus note ("OLYMP", file offsets) with the sub-IFD as undefined bytes.
+    let mut mn = b"OLYMP\0\x02\0".to_vec();
+    let sub = ifd_at(26 + 8 + 2 + 12 + 4, true, &[(0x100, 3, 2, shorts(&[432, 286], true))]);
+    mn.extend(ifd_at(26 + 8, true, &[(0x2040, 7, sub.len() as u32, sub)]));
+    assert_wb(&camera_of(&with_makernote("OLYMPUS CORPORATION", "E-1", mn)), [1.6875, 1.0, 1.1171875]);
+    // Canon CR2: a bare maker note IFD (file offsets); ColorData (0x4001) of 582 values has WB_RGGBLevelsAsShot at 25.
+    let mut cd = vec![0u16; 582];
+    cd[25..29].copy_from_slice(&[2048, 1024, 1024, 1536]);
+    let mn = ifd_at(26, true, &[(0x4001, 3, 582, shorts(&cd, true))]);
+    assert_wb(&camera_of(&with_makernote("Canon", "Canon EOS 20D", mn)), [2.0, 1.0, 1.5]);
+    // No maker note: no as-shot white balance.
+    assert!(camera_of(&with_makernote("Acme", "One", b"ACME\0\0".to_vec())).wb.is_none());
+}
+
+#[test]
+fn as_shot_white_balance_from_ifd0_and_sony_sr2() {
+    // Panasonic RW2: WBRedLevel, WBGreenLevel, WBBlueLevel in IFD0.
+    let e = vec![(271, V::B(b"Panasonic\0".to_vec())), (272, V::B(b"DMC-GH4\0".to_vec())), (0x24, V::S(vec![643])), (0x25, V::S(vec![256])), (0x26, V::S(vec![470]))];
+    let c = camera_of(&tiff(&[vec![0; 4]], e, (273, 279)));
+    assert_eq!(c.model, "DMC-GH4");
+    assert_wb(&c, [643.0 / 256.0, 1.0, 470.0 / 256.0]);
+    // Sony: the SR2 sub-IFD is encrypted with the key from SR2Private; a known block of a real ILCE-7 file.
+    let mut block: Vec<u8> = [0x85c2d4a5u32, 0x4ac47cbc, 0x34ae914e, 0x25d81477].iter().flat_map(|v| v.to_be_bytes()).collect();
+    sony_decrypt(&mut block, 0x44332211);
+    assert_eq!(block, [0xd1, 0x00, 0x10, 0x73, 0x03, 0x00, 0x04, 0x00, 0x00, 0x00, 0xbe, 0xc0, 0x00, 0x00, 0x11, 0x73]);
+    // SR2Private IFD at 8 points at an encrypted IFD holding WB_RGGBLevels (0x7313) at file offsets.
+    let enc_at = 8 + 2 + 3 * 12 + 4;
+    let mut enc = ifd_at(enc_at, true, &[(0x7313, 3, 4, shorts(&[2576, 1024, 1024, 1340], true))]);
+    enc.resize(enc.len().next_multiple_of(4), 0);
+    let len = enc.len() as u32;
+    sony_decrypt(&mut enc, 0x1234_5678);
+    let mut blob = ifd_at(8, true, &[(0x7200, 4, 1, (enc_at as u32).to_le_bytes().to_vec()), (0x7201, 4, 1, len.to_le_bytes().to_vec()), (0x7221, 7, 4, 0x1234_5678u32.to_le_bytes().to_vec())]);
+    blob.extend(enc);
+    let e = vec![(271, V::B(b"SONY\0".to_vec())), (272, V::B(b"ILCE-7\0".to_vec()))];
+    assert_wb(&camera_of(&tiff(&[blob], e, (0xC634, 0xFFF0))), [2576.0 / 1024.0, 1.0, 1340.0 / 1024.0]);
+}
+
+#[test]
+fn tiff_raw_develops_with_the_camera_matrix() {
+    // A 16-bit RGGB raw, red-tinted on the left half and blue-tinted on the right, with a black first
+    // column and one white sample for the levels.
+    let (w, h) = (12, 6);
+    let px: Vec<u16> = (0..w * h)
+        .map(|i| {
+            let (x, y) = (i % w, i / w);
+            let c = [[0, 1], [1, 2]][y % 2][x % 2];
+            match (x, y) {
+                (0, _) => 100,
+                (1, 0) => 4100,
+                _ => [[2200, 1800, 1500], [1500, 1800, 2200]][usize::from(x >= w / 2)][c],
+            }
+        })
+        .collect();
+    let raw = |model: &str| {
+        let e = vec![
+            (256, V::L(vec![w as u32])),
+            (257, V::L(vec![h as u32])),
+            (258, V::S(vec![16])),
+            (259, V::S(vec![1])),
+            (262, V::S(vec![32803])),
+            (271, V::B(b"NIKON CORPORATION\0".to_vec())),
+            (272, V::B(format!("{model}\0").into_bytes())),
+            (277, V::S(vec![1])),
+            (278, V::L(vec![h as u32])),
+            (33421, V::S(vec![2, 2])),
+            (33422, V::B(vec![0, 1, 1, 2])),
+        ];
+        decode(&tiff(&[px.iter().flat_map(|v| v.to_le_bytes()).collect()], e, (273, 279))).unwrap().rgb
+    };
+    let (known, unknown) = (raw("NIKON D750"), raw("NIKON D9999"));
+    assert_ne!(known, unknown, "the D750 matrix changes the colors");
+    // The Adobe matrices saturate camera RGB: the red half gets redder than with camera RGB as sRGB.
+    let red = |rgb: &[u16]| {
+        let p = &rgb[(3 * w + 3) * 3..][..3];
+        assert!(p.iter().all(|v| *v > 0 && *v < 65535), "{p:?} is clipped");
+        i32::from(p[0]) - i32::from(p[2])
+    };
+    assert!(red(&known) > red(&unknown), "{} vs {}", red(&known), red(&unknown));
+}

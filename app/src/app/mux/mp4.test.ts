@@ -4,7 +4,7 @@ import { muxMp4 } from './mp4.ts';
 import type { MuxChunk } from './webm.ts';
 
 type Box = { type: string; start: number; end: number; body: number };
-const CONTAINERS = new Set(['moov', 'trak', 'mdia', 'minf', 'stbl', 'dinf']);
+const CONTAINERS = new Set(['moov', 'trak', 'mdia', 'minf', 'stbl', 'dinf', 'edts']);
 function boxes(b: Uint8Array, from: number, to: number): Box[] {
   const dv = new DataView(b.buffer, b.byteOffset), out: Box[] = [];
   for (let p = from; p < to;) {
@@ -105,4 +105,19 @@ test('mp4: an AAC track with esds carrying the AudioSpecificConfig', () => {
   assert.equal(u32(b, find(b, stbl, ['stsz']).body + 8), 4);
   const co64 = find(b, stbl, ['co64']), off = u64(b, co64.body + 8 + 3 * 8);
   assert.deepEqual([...b.subarray(off, off + 2)], [7, 3]);
+});
+
+test('mp4: the AAC priming samples are cut by an edit list, so audio starts with the video', () => {
+  const audio: MuxChunk[] = Array.from({ length: 4 }, (_, i) => ({ timestamp: Math.round(i * 1024 / 48000 * 1e6), data: new Uint8Array([7, i]), key: true }));
+  const b = muxMp4({
+    video: { width: 2, height: 2, avcC: AVCC, frameDuration: 40_000 }, videoChunks: frames.slice(0, 3),
+    audio: { sampleRate: 48000, channels: 2, asc: new Uint8Array([0x11, 0x90]), frameDuration: Math.round(1024 / 48000 * 1e6), priming: 1024 }, audioChunks: audio,
+  });
+  const moov = boxes(b, 0, b.length)[1];
+  const [video, sound] = boxes(b, moov.body, moov.end).filter(x => x.type === 'trak');
+  assert.ok(!boxes(b, video.body, video.end).some(x => x.type === 'edts'), 'the video needs no edit');
+  const elst = find(b, sound, ['edts', 'elst']);
+  // entry count, segment duration (movie ms), media time (samples), rate 1.0
+  assert.deepEqual([u32(b, elst.body + 4), u32(b, elst.body + 8), u32(b, elst.body + 12), u32(b, elst.body + 16)], [1, 64, 1024, 0x10000]);
+  assert.equal(u32(b, find(b, sound, ['tkhd']).body + 20), 64, 'the track duration is the edited length');
 });

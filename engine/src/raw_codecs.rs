@@ -1,5 +1,5 @@
-//! Compressed sensor data of camera raws: Nikon NEF, Pentax PEF, Olympus ORF, Sony ARW2 and Panasonic RW2.
-//! Each decoder turns the stored bytes into `w * h` samples in row order, bit-exact with dcraw's decoders.
+//! Sensor data of camera raws: Nikon NEF, Pentax PEF, Olympus ORF, Sony ARW and Panasonic RW2 codecs and the
+//! packed layouts dcraw reads. Each decoder turns the stored bytes into `w * h` samples in row order.
 
 const TRUNC: &str = "the raw file is truncated";
 
@@ -10,6 +10,19 @@ fn size(w: usize, h: usize, data: &[u8]) -> Result<usize, String> {
         return Err(TRUNC.into());
     }
     Ok(n)
+}
+
+#[cfg(test)]
+thread_local! {
+    // The largest output plane a decoder requested on this thread.
+    pub(crate) static PEAK: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+}
+
+// The zeroed output plane; every decoder allocates through here after `size` bounded `n`.
+fn plane(n: usize) -> Vec<u16> {
+    #[cfg(test)]
+    PEAK.with(|p| p.set(p.get().max(n)));
+    vec![0; n]
 }
 
 fn get2(b: &[u8], o: usize, le: bool) -> Result<u16, String> {
@@ -133,7 +146,7 @@ pub(crate) fn nikon(data: &[u8], w: usize, h: usize, bps: u32, meta: &[u8], le: 
         }
     }
     let mut huff = Huff::tree(&NIKON_TREE[tree]);
-    let (mut br, mut out, mut hpred) = (Msb::new(data), vec![0u16; n], [0u16; 2]);
+    let (mut br, mut out, mut hpred) = (Msb::new(data), plane(n), [0u16; 2]);
     for row in 0..h {
         if split > 0 && row == split {
             tree += 1;
@@ -191,7 +204,7 @@ pub(crate) fn pentax(data: &[u8], w: usize, h: usize, table: Option<&[u8]>, le: 
         Some(t) => pentax_huff(t, le)?,
         None => Huff::tree(&PENTAX_TREE),
     };
-    let (mut br, mut out, mut vpred, mut hpred) = (Msb::new(data), vec![0u16; n], [[0u16; 2]; 2], [0u16; 2]);
+    let (mut br, mut out, mut vpred, mut hpred) = (Msb::new(data), plane(n), [[0u16; 2]; 2], [0u16; 2]);
     for row in 0..h {
         for col in 0..w {
             let len = u32::from(huff.get(&mut br)?);
@@ -223,7 +236,7 @@ pub(crate) fn pentax(data: &[u8], w: usize, h: usize, table: Option<&[u8]>, le: 
 pub(crate) fn olympus(data: &[u8], w: usize, h: usize) -> Result<Vec<u16>, String> {
     let n = size(w, h, data)?;
     let mut br = Msb::new(data.get(7..).ok_or(TRUNC)?);
-    let mut out = vec![0u16; n];
+    let mut out = plane(n);
     for row in 0..h {
         let mut acarry = [[0i32; 3]; 2];
         for col in 0..w {
@@ -289,7 +302,7 @@ pub(crate) fn sony_arw2(data: &[u8], w: usize, h: usize, curve: Option<[u16; 4]>
             }
         }
     }
-    let mut out = vec![0u16; n];
+    let mut out = plane(n);
     for row in 0..h {
         let d = &data[row * w..(row + 1) * w];
         let (mut col, mut dp) = (0usize, 0usize);
@@ -320,6 +333,51 @@ pub(crate) fn sony_arw2(data: &[u8], w: usize, h: usize, curve: Option<[u16; 4]>
             col -= if col & 1 == 1 { 1 } else { 31 };
             dp += 16;
         }
+    }
+    Ok(out)
+}
+
+// ARW1 prefix codes as (length << 8 | difference category), each spanning 2^(15 - length) 15-bit slots in order.
+pub(crate) const SONY_ARW1: [u16; 18] = [0xF11, 0xF10, 0xE0F, 0xD0E, 0xC0D, 0xB0C, 0xA0B, 0x90A, 0x809, 0x708, 0x607, 0x506, 0x405, 0x304, 0x303, 0x300, 0x202, 0x201];
+
+/// Sony ARW1: one running sum coded column by column from the right, each column's even rows before its odd rows.
+/// The stream holds `extra` rows below the image (8 for compression 32767, 16 for the DSLR-A100).
+pub(crate) fn sony_arw1(data: &[u8], w: usize, h: usize, extra: usize) -> Result<Vec<u16>, String> {
+    let n = size(w, h, data)?;
+    let mut lut = vec![(0u8, 0u8); 1 << 15];
+    let mut k = 0;
+    for t in SONY_ARW1 {
+        let span = 0x8000 >> (t >> 8);
+        lut[k..k + span].fill(((t >> 8) as u8, t as u8));
+        k += span;
+    }
+    let huff = Huff { max: 15, lut };
+    let (rows, mut br, mut out, mut sum) = (h + extra, Msb::new(data), plane(n), 0i32);
+    for col in (0..w).rev() {
+        let mut row = 0;
+        while row < rows + 1 {
+            if row == rows {
+                row = 1;
+            }
+            let len = u32::from(huff.get(&mut br)?);
+            let diff = match len {
+                0 => 0,
+                16 => -32768,
+                _ => {
+                    let v = br.bits(len) as i32;
+                    if v & (1 << (len - 1)) == 0 { v - (1 << len) + 1 } else { v }
+                }
+            };
+            sum += diff;
+            if sum >> 12 != 0 {
+                return Err("the Sony ARW1 raw data is corrupt".into());
+            }
+            if row < h {
+                out[row * w + col] = sum as u16;
+            }
+            row += 2;
+        }
+        br.check()?;
     }
     Ok(out)
 }
@@ -362,7 +420,7 @@ impl Pana<'_> {
 pub(crate) fn panasonic(data: &[u8], w: usize, h: usize) -> Result<Vec<u16>, String> {
     let n = size(w, h, data)?;
     let mut pb = Pana { data, buf: vec![0; 0x4001], vbits: 0, start: 0, next: 0, short: false };
-    let (mut out, mut pred, mut nonz, mut sh) = (vec![0u16; n], [0i32; 2], [0i32; 2], 0u32);
+    let (mut out, mut pred, mut nonz, mut sh) = (plane(n), [0i32; 2], [0i32; 2], 0u32);
     for row in 0..h {
         for col in 0..w {
             let i = col % 14;
@@ -397,6 +455,170 @@ pub(crate) fn panasonic(data: &[u8], w: usize, h: usize) -> Result<Vec<u16>, Str
     Ok(out)
 }
 
+// Samples per 16-byte packet of the packed Panasonic formats 5 and 7 at `bps` bits.
+fn pana_per_packet(bps: u32) -> Result<usize, String> {
+    match bps {
+        12 => Ok(10),
+        14 => Ok(9),
+        _ => Err(format!("Panasonic raw data at {bps} bits is not supported")),
+    }
+}
+
+/// Panasonic raw format 5: 16-byte packets of `bps`-bit samples, LSB first, in the 0x4000-byte chunk order of
+/// format 4; packets run on across rows.
+pub(crate) fn panasonic_v5(data: &[u8], w: usize, h: usize, bps: u32) -> Result<Vec<u16>, String> {
+    let per = pana_per_packet(bps)?;
+    let n = size(w, h, data)?;
+    let (mut out, mut k) = (plane(n), 0usize);
+    let at = |s: usize| {
+        let (c, r) = (s / 0x4000 * 0x4000, s % 0x4000);
+        data.get(c + if r < PANA_SPLIT { 0x4000 - PANA_SPLIT + r } else { r - PANA_SPLIT }).copied()
+    };
+    for row in 0..h {
+        for col in (0..w).step_by(per) {
+            let mut b = [0u8; 16];
+            for (i, v) in b.iter_mut().enumerate() {
+                *v = at(k + i).ok_or(TRUNC)?;
+            }
+            k += 16;
+            let p = u128::from_le_bytes(b);
+            for i in 0..per.min(w - col) {
+                out[row * w + col + i] = (p >> (i as u32 * bps) & ((1 << bps) - 1)) as u16;
+            }
+        }
+    }
+    Ok(out)
+}
+
+/// Panasonic raw format 7: rows of whole 16-byte packets of `bps`-bit samples, LSB first; the samples after the
+/// last whole packet of a row stay 0.
+pub(crate) fn panasonic_v7(data: &[u8], w: usize, h: usize, bps: u32) -> Result<Vec<u16>, String> {
+    let per = pana_per_packet(bps)?;
+    let n = size(w, h, data)?;
+    let blocks = w / per;
+    let mut out = plane(n);
+    for row in 0..h {
+        for blk in 0..blocks {
+            let o = (row * blocks + blk) * 16;
+            let p = u128::from_le_bytes(data.get(o..o + 16).ok_or(TRUNC)?.try_into().unwrap());
+            for i in 0..per {
+                out[row * w + blk * per + i] = (p >> (i as u32 * bps) & ((1 << bps) - 1)) as u16;
+            }
+        }
+    }
+    Ok(out)
+}
+
+/// Panasonic raw format 6: rows of whole 16-byte packets, fields read from the top bit of the little-endian
+/// packet: two absolute samples, then per three samples a 2-bit base and three deltas from the same-color sample.
+pub(crate) fn panasonic_v6(data: &[u8], w: usize, h: usize, bps: u32) -> Result<Vec<u16>, String> {
+    // Samples per packet, delta bits, base unit, the base from which deltas are absolute, output limit.
+    let (per, dbits, base0, abs, cmp) = match bps {
+        12 => (14usize, 8u32, 0x80u32, 0x800u32, 0x3FFFu32),
+        14 => (11, 10, 0x200, 0x2000, 0xFFFF),
+        _ => return Err(format!("Panasonic raw data at {bps} bits is not supported")),
+    };
+    let n = size(w, h, data)?;
+    let blocks = w / per;
+    let mut out = plane(n);
+    for row in 0..h {
+        for blk in 0..blocks {
+            let o = (row * blocks + blk) * 16;
+            let p = u128::from_le_bytes(data.get(o..o + 16).ok_or(TRUNC)?.try_into().unwrap());
+            let mut top = 128u32;
+            let mut field = |bits: u32| {
+                top -= bits;
+                (p >> top) as u32 & ((1 << bits) - 1)
+            };
+            let (mut first, mut last, mut mul, mut base) = ([0u32; 2], [0u32; 2], 0u32, 0u32);
+            for pix in 0..per {
+                if pix % 3 == 2 {
+                    let b = match field(2) {
+                        3 => 4,
+                        b => b,
+                    };
+                    (base, mul) = (base0 << b, 1 << b);
+                }
+                let c = pix % 2;
+                let mut e = field(if pix < 2 { bps } else { dbits });
+                if first[c] != 0 {
+                    e *= mul;
+                    if base < abs && last[c] > base {
+                        e += last[c] - base;
+                    }
+                    last[c] = e;
+                } else {
+                    first[c] = e;
+                    if e != 0 {
+                        last[c] = e;
+                    } else {
+                        e = last[c];
+                    }
+                }
+                out[row * w + blk * per + pix] = if e < 15 { 0 } else { (e - 15).min(cmp) as u16 };
+            }
+        }
+    }
+    Ok(out)
+}
+
+#[path = "raw_codecs_pana8.rs"]
+pub(crate) mod pana8;
+
+// ---- Packed and unpacked layouts ----
+
+/// dcraw's packed layout: `bps`-bit samples MSB first from words of 1 + (flags >> 3 & 3) little-endian bytes;
+/// flags bit 0 skips a byte after every 10 samples, bit 6 swaps sample pairs, bit 7 pads rows to even bytes.
+pub(crate) fn packed(data: &[u8], w: usize, h: usize, bps: u32, flags: u32) -> Result<Vec<u16>, String> {
+    if !(1..=16).contains(&bps) {
+        return Err(format!("packed raw data at {bps} bits is not supported"));
+    }
+    let n = size(w, h, data)?;
+    let (bps_i, bite) = (i64::from(bps), 8 + (flags & 24));
+    let bwide = w * bps as usize / 8;
+    let bwide = bwide + (bwide & (flags as usize >> 7));
+    let rbits = (bwide * 8) as i64 - (w as i64) * bps_i;
+    let swap = (flags >> 6 & 1) as usize;
+    let (mut out, mut p, mut buf, mut vbits) = (plane(n), 0usize, 0u64, 0i64);
+    for row in 0..h {
+        for col in 0..w {
+            vbits -= bps_i;
+            while vbits < 0 {
+                buf <<= bite;
+                for i in (0..bite).step_by(8) {
+                    buf |= u64::from(data.get(p).copied().unwrap_or(0)) << i;
+                    p += 1;
+                }
+                vbits += i64::from(bite);
+            }
+            if (0..=64 - bps_i).contains(&vbits) {
+                if col ^ swap < w {
+                    out[row * w + (col ^ swap)] = (buf << (64 - bps_i - vbits) >> (64 - bps_i)) as u16;
+                }
+            }
+            if flags & 1 != 0 && col % 10 == 9 {
+                p += 1;
+            }
+        }
+        vbits -= rbits;
+    }
+    if p > data.len() {
+        return Err(TRUNC.into());
+    }
+    Ok(out)
+}
+
+/// 16-bit samples in either byte order, shifted right by `shift`.
+pub(crate) fn unpacked(data: &[u8], w: usize, h: usize, le: bool, shift: u32) -> Result<Vec<u16>, String> {
+    let n = size(w, h, data)?;
+    let data = data.get(..n * 2).ok_or(TRUNC)?;
+    let mut out = plane(n);
+    for (o, b) in out.iter_mut().zip(data.chunks_exact(2)) {
+        *o = if le { u16::from_le_bytes([b[0], b[1]]) } else { u16::from_be_bytes([b[0], b[1]]) } >> shift;
+    }
+    Ok(out)
+}
+
 /// The `[top, left, bottom, right]` area of a `w` x `h` plane as (width, height, samples).
 pub(crate) fn crop(v: &[u16], w: usize, h: usize, a: [usize; 4]) -> Result<(usize, usize, Vec<u16>), String> {
     let [t, l, b, r] = a;
@@ -408,8 +630,8 @@ pub(crate) fn crop(v: &[u16], w: usize, h: usize, a: [usize; 4]) -> Result<(usiz
 
 // ---- MakerNotes ----
 
-/// The data of MakerNote tag `tag`, to the end of the file. `mn` is the MakerNote's offset; Nikon notes carry their
-/// own TIFF header, Pentax "AOC" notes use file offsets, "PENTAX " notes offsets from the note.
+/// The data of MakerNote tag `tag`, to the end of the file. `mn` is the MakerNote's offset; Nikon type 2 and 3
+/// notes carry their own TIFF header, Pentax "AOC" notes use file offsets, "PENTAX " notes offsets from the note.
 pub(crate) fn makernote_tag(file: &[u8], mn: usize, le: bool, tag: u16) -> Option<&[u8]> {
     let m = file.get(mn..)?;
     let order = |o: usize| match file.get(o..o.checked_add(2)?)? {
@@ -417,7 +639,10 @@ pub(crate) fn makernote_tag(file: &[u8], mn: usize, le: bool, tag: u16) -> Optio
         b"MM" => Some(false),
         _ => None,
     };
-    let (ifd, base, le) = if m.starts_with(b"Nikon\0") {
+    let (ifd, base, le) = if m.starts_with(b"Nikon\0\x01") {
+        // Type 1 (early Coolpix): the IFD after 8 bytes, offsets from the file start.
+        (mn + 8, 0, le)
+    } else if m.starts_with(b"Nikon\0") {
         let base = mn + 10;
         let le = order(base)?;
         if get2(file, base + 2, le).ok()? != 42 {
@@ -452,3 +677,7 @@ pub(crate) fn makernote_tag(file: &[u8], mn: usize, le: bool, tag: u16) -> Optio
 #[cfg(test)]
 #[path = "raw_codecs_tests.rs"]
 mod tests;
+
+#[cfg(test)]
+#[path = "raw_codecs_layout_tests.rs"]
+mod layout_tests;

@@ -10,7 +10,7 @@ import { audioTrack } from './app/audioTrack.ts';
 import { fileStem } from './app/webExport.ts';
 import { clipRgba } from './app/videoSession.ts';
 import {
-  browserEnv, download, extOf, pickTarget, renderRange, renderVideo, supportedFormats, timelineInfo,
+  browserEnv, download, extOf, pickTarget, renderRange, renderVideo, restoreTimeline, supportedFormats, timelineInfo,
   type Picked, type RenderClient, type RenderRange, type TimelineInfo, type VideoFormat,
 } from './app/videoRender.ts';
 
@@ -26,25 +26,21 @@ export function currentTime(doc: DocInfo) {
   return tl.video?.time ?? tl.videos[0]?.time ?? 0;
 }
 
-// The video layers' frames at `t`: the worker names each layer's source time, the main thread decodes it.
+// The video layers' frames at `t`: the worker names each layer's source time, the main thread decodes it; a cross
+// fade's outgoing frame goes under the negative layer id.
 async function videoFrames(doc: DocInfo, t: number) {
   const out: Record<number, Uint8Array> = {};
   for (const v of await client.call('timelineVideoTimes', t)) {
     const px = await clipRgba(doc.key, v.id, v.time, doc.width, doc.height);
-    if (px) out[v.id] = px;
+    if (px) out[v.outgoing ? -v.id : v.id] = px;
   }
   return out;
-}
-// Back to the Timeline's own look: the video playhead with its frames, or the selected animation frame.
-async function restoreTimeline(doc: DocInfo) {
-  const at = doc.timeline.video?.time;
-  return at === undefined ? client.call('playStop') : client.call('setTimelineTime', at, await videoFrames(doc, at));
 }
 
 // File > Export > Render Video: renders the Timeline (frame animation or video) to WebM or MP4 in the browser.
 function RenderVideoDialog({ doc, onClose }: { doc: DocInfo; onClose: () => void }) {
   const ref = useRef<HTMLDialogElement>(null);
-  const env = useRef((() => { const e = browserEnv(rc); return e && { ...e, frames: (t: number) => videoFrames(doc, t), restore: () => restoreTimeline(doc) }; })()).current;
+  const env = useRef((() => { const e = browserEnv(rc); return e && { ...e, frames: (t: number) => videoFrames(doc, t), restore: () => restoreTimeline(rc, doc.timeline.video?.time, t => videoFrames(doc, t)) }; })()).current;
   const [info, setInfo] = useState<TimelineInfo | null>(null);
   const [formats, setFormats] = useState<VideoFormat[] | null>(null);
   const [name, setName] = useState(doc.name.replace(/\.[^.]+$/, ''));

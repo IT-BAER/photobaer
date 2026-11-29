@@ -183,3 +183,58 @@ test('a frame animation is saved with its document, restored, and kept for a doc
   const again = await (await open(root)).load();
   assert.deepEqual(again?.docs.map(d => [d.key, d.anim?.loop]), [['kb', 0], ['ka', 3]]);
 });
+
+test('a video timeline and an audio track are saved with their document and restored; audio bytes are files written once', async () => {
+  const root = new FakeDir();
+  const s = await open(root);
+  const video = {
+    duration: 6, fps: 30, workStart: 1, workEnd: 4.5, time: 2, tracks: [
+      { id: 2, start: 1, in: 0.5, out: 4, length: 7.25, pos: [3, -2], box: null, keys: { position: null, opacity: [{ t: 1, v: 0.25, interp: 'linear' }, { t: 3, v: 1, interp: 'linear' }], style: null }, fadeIn: { kind: 'crossFade', duration: 0.5 }, fadeOut: null },
+      { id: 3, start: 0, in: 0, out: 6, length: null, pos: [0, 0], box: null, keys: { position: [{ t: 0, v: [0, 0], interp: 'hold' }], opacity: null, style: null }, fadeIn: null, fadeOut: { kind: 'fadeWhite', duration: 1 } },
+    ],
+  };
+  const clip = (name: string, b: number[], start: number) => ({ name, type: 'audio/wav', bytes: new Uint8Array(b), start, in: 0.1, out: 1.4, volume: 0.5, mute: false, fadeIn: 0.2, fadeOut: 0.3 });
+  const audio = { volume: 0.8, mute: true, clips: [clip('a.wav', [1, 2, 3], 0.75), clip('b.mp3', [9, 9], 2)] };
+  const writes: string[] = [];
+  const counting = (d: FakeDir) => {
+    const get = d.getFileHandle.bind(d);
+    d.getFileHandle = async (n, o) => { if (o?.create) writes.push(n); return get(n, o); };
+  };
+  assert.equal(await s.save([{ ...doc('ka', 'A', manifest(1), bytes(1)), video: structuredClone(video) as never, audio }], 'ka', yes), true);
+  const dir = (await (await root.getDirectoryHandle('autosave')).getDirectoryHandle('docs')).entries.get('ka') as FakeDir;
+  const audioFiles = () => [...dir.entries.keys()].filter(n => n.startsWith('a'));
+  assert.equal(audioFiles().length, 2);
+  counting(dir);
+  // The same audio writes no audio file again; dropping a clip removes its file after the commit.
+  assert.equal(await s.save([{ ...doc('ka', 'A', manifest(1, 2), bytes(1)), video: structuredClone(video) as never, audio: { ...audio, clips: [audio.clips[0]] } }], 'ka', yes), true);
+  assert.deepEqual(writes, ['2']);
+  assert.equal(audioFiles().length, 1);
+  const r = await (await open(root)).load();
+  assert.deepEqual(r?.docs[0].video, video);
+  assert.deepEqual(await r!.docs[0].sound(), { audio: { ...audio, clips: [audio.clips[0]] }, lost: [] });
+  // The audio track alone changing commits a session that writes only the new clip's file.
+  writes.length = 0;
+  const t = await open(root);
+  await t.load();
+  assert.equal(await t.save([{ ...doc('ka', 'A', manifest(1, 2), bytes(1)), audio }], 'ka', yes), true);
+  assert.equal(writes.length, 1);
+  assert.ok(writes[0].startsWith('a'));
+  const again = await (await open(root)).load();
+  assert.equal(again?.docs[0].video, undefined);
+  assert.deepEqual((await again!.docs[0].sound()).audio, audio);
+});
+
+test('a missing audio file restores the document with the other clips and names the lost one', async () => {
+  const root = new FakeDir();
+  const s = await open(root);
+  const clip = (name: string, b: number) => ({ name, type: 'audio/wav', bytes: new Uint8Array([b]), start: 0, in: 0, out: 1, volume: 1, mute: false, fadeIn: 0, fadeOut: 0 });
+  await s.save([{ ...doc('ka', 'A', manifest(1), bytes(1)), audio: { volume: 1, mute: false, clips: [clip('x', 1), clip('y', 2)] } }], 'ka', yes);
+  const auto = await root.getDirectoryHandle('autosave');
+  const dir = (await auto.getDirectoryHandle('docs')).entries.get('ka') as FakeDir;
+  const session = JSON.parse(new TextDecoder().decode((await auto.getFileHandle('session-1.json')).data));
+  dir.entries.delete(session.docs[0].audio.clips[1].ref);
+  const r = await (await open(root)).load();
+  assert.deepEqual(r?.docs.map(d => d.name), ['A']);
+  const got = await r!.docs[0].sound();
+  assert.deepEqual([got.audio?.clips.map(c => c.name), got.lost], [['x'], ['y']]);
+});

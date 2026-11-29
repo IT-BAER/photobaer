@@ -2,7 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import {
   addKeyframe, clipEnd, createTimeline, keyedAt, moveClip, moveKeyframe, removeKeyframe, setInterpolation, setKeyframing,
-  setTimelineSettings, setTransition, setWorkArea, syncTimeline, transitionAt, trimIn, trimOut, valueAt,
+  clipsOf, inClip, playTimes, sourceTime, splitClip, videoTimesAt, setTimelineSettings, setTransition, setWorkArea, syncTimeline, transitionAt, trimIn, trimOut, valueAt,
   type Keyframe, type TrackLook, type VideoTimeline,
 } from './videoTimeline.ts';
 
@@ -130,4 +130,69 @@ test('settings: duration, frame rate and work area are validated', () => {
   assert.throws(() => setTimelineSettings(vt, { fps: 0 }), /frame rate/);
   assert.throws(() => setTimelineSettings(vt, { duration: 0 }), /duration/);
   assert.throws(() => setWorkArea(vt, 2, 1), /work area/);
+});
+
+test('playTimes: frames from the playhead (or the work start outside the work area) up to the last frame before the work end', () => {
+  const vt = { ...createTimeline([look(1)]), fps: 10, workStart: 1, workEnd: 2 };
+  const from = (t: number) => [...playTimes(vt, t)];
+  assert.equal(from(1.5).length, 5);
+  assert.ok(Math.abs(from(1.5)[0] - 1.5) < 1e-9);
+  assert.ok(Math.abs(from(1.5).at(-1)! - 1.9) < 1e-9, 'the last shown frame is inside every clip ending at the work end');
+  assert.equal(from(0).length, 10);
+  assert.equal(from(2)[0], 1);
+  assert.equal(from(4)[0], 1);
+});
+
+test('several clips per track: split at the playhead, gaps, moves and trims stay between the neighbours', () => {
+  let vt = createTimeline([look(1)]);
+  vt = setTransition(vt, 1, 'in', { kind: 'fade', duration: 1 });
+  vt = setTransition(vt, 1, 'out', { kind: 'fadeBlack', duration: 1 });
+  assert.equal('rest' in track(vt, 1), false, 'a one-clip track keeps the one-clip shape');
+  assert.throws(() => splitClip(vt, 1, 5), /inside a clip/);
+  vt = splitClip(vt, 1, 2);
+  let c = clipsOf(track(vt, 1));
+  assert.deepEqual(c.map(x => [x.start, x.in, x.out, x.fadeIn?.kind ?? null, x.fadeOut?.kind ?? null]), [[0, 0, 2, 'fade', null], [2, 2, 5, null, 'fadeBlack']]);
+  assert.deepEqual([track(vt, 1).start, track(vt, 1).out, track(vt, 1).rest!.length], [0, 2, 1], 'the first clip stays in the track fields');
+  // A gap: the second clip moves right; the first cannot move into it.
+  vt = moveClip(vt, 1, 3, 1);
+  vt = moveClip(vt, 1, 2.5, 0);
+  c = clipsOf(track(vt, 1));
+  assert.deepEqual(c.map(x => x.start), [1, 3]);
+  assert.deepEqual([inClip(track(vt, 1), 2.5), inClip(track(vt, 1), 3.5), clipEnd(track(vt, 1))], [true, true, 6]);
+  vt = moveClip(vt, 1, 0, 0);
+  assert.equal(inClip(track(vt, 1), 2.5), false, 'nothing plays in the gap');
+  // Trims stop at the neighbour: the first clip's end at 3, the second clip's start at 2.
+  vt = trimOut(vt, 1, 4, 0);
+  assert.equal(clipEnd(clipsOf(track(vt, 1))[0]), 3);
+  vt = trimOut(vt, 1, 2, 0);
+  vt = trimIn(vt, 1, 1, 1);
+  assert.equal(clipsOf(track(vt, 1))[1].start, 2);
+  assert.equal(clipsOf(track(vt, 1))[1].in, 1);
+  vt = setTransition(vt, 1, 'out', { kind: 'fadeWhite', duration: 1 }, 1);
+  assert.equal(clipsOf(track(vt, 1))[1].fadeOut!.kind, 'fadeWhite');
+});
+
+test('keys play at the source time of the clip under the playhead; cross fade blends adjacent clips of the track', () => {
+  let vt = createTimeline([look(1)]);
+  vt = setKeyframing(at(vt, 0), 1, 'opacity', 0);
+  vt = addKeyframe(at(vt, 4), 1, 'opacity', 1);
+  vt = splitClip(vt, 1, 2);
+  vt = moveClip(vt, 1, 3, 1);
+  // The second clip starts at source time 2 and moved by 1 s: at 3.5 it plays source 2.5.
+  assert.equal(keyedAt(vt, 3.5)[0].opacity, 0.625);
+  assert.equal(keyedAt(vt, 1)[0].opacity, 0.25);
+  vt = moveClip(vt, 1, 2, 1);
+  vt = setTransition(vt, 1, 'in', { kind: 'crossFade', duration: 1 }, 1);
+  const tr = track(vt, 1);
+  // Inside the cross fade the incoming clip takes the weight, the outgoing clip (0) shows below it.
+  assert.deepEqual(transitionAt(tr, 2.25), { alpha: 0.25, tint: null, other: 0 });
+  assert.deepEqual(transitionAt(tr, 3), { alpha: 1, tint: null, other: null });
+  assert.equal(sourceTime(tr, 2.25, 0), 2.25);
+  // Video layer 5 inside track 1: one source time per clip, plus the outgoing clip's time inside the cross fade.
+  const owner = (id: number) => (id === 5 ? 1 : undefined);
+  assert.deepEqual(videoTimesAt(vt, owner, [5, 6], 3), [{ id: 5, time: 3 }]);
+  assert.deepEqual(videoTimesAt(vt, owner, [5], 2.25), [{ id: 5, time: 2.25 }, { id: 5, time: 2.25, outgoing: true }]);
+  // Without a neighbour a cross fade ramps like a fade.
+  vt = moveClip(vt, 1, 2.5, 1);
+  assert.deepEqual(transitionAt(track(vt, 1), 2.75), { alpha: 0.25, tint: null, other: null });
 });

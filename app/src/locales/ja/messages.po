@@ -1519,6 +1519,10 @@ msgstr "ソース画像を自動的に整列"
 msgid "Audio"
 msgstr "オーディオ"
 
+#: app/src/i18n/errors.ts
+msgid "audio clips of the video timeline could not be read and were dropped"
+msgstr "ビデオタイムラインのオーディオクリップを読み込めなかったため、破棄されました"
+
 #: app/src/AudioTrackRow.tsx
 msgid "Audio Track"
 msgstr "オーディオトラック"
@@ -1682,6 +1686,7 @@ msgid "B44 EXR channels with pLinear set are not supported."
 msgstr "pLinear が設定された B44 EXR チャンネルはサポートされていません。"
 
 #: app/src/app/Dialogs.tsx
+#: app/src/app/layerName.ts
 #: app/src/filters/GalleryStack.tsx
 #: app/src/filters/labels.ts
 #: app/src/i18n/choices.ts
@@ -3037,6 +3042,7 @@ msgstr "コピースタンプ"
 #: app/src/app/menus.ts
 #: app/src/HelpDialogs.tsx
 #: app/src/NewDocumentDialog.tsx
+#: app/src/ScriptDialogs.tsx
 msgid "Close"
 msgstr "閉じる"
 
@@ -3234,6 +3240,14 @@ msgstr "カラールックアップ"
 #: app/src/FileDialogs.tsx
 msgid "Color Management"
 msgstr "カラーマネジメント"
+
+#: app/src/app/colorSettings.ts
+msgid "Color Management Off"
+msgstr "カラーマネジメントオフ"
+
+#: app/src/app/colorSettings.ts
+msgid "Color management off: document numbers are kept and go to the display unchanged. sRGB stands in for monitor RGB; CMYK is U.S. SWOP Coated Grade 5."
+msgstr "カラーマネジメントオフ: ドキュメントの数値は保持され、そのままディスプレイに送られます。sRGB がモニター RGB の代わりになり、CMYK は U.S. SWOP Coated Grade 5 です。"
 
 #: app/src/app/colorSettings.ts
 msgid "Color management off: document numbers go to the display unchanged. For screen work without an ICC workflow."
@@ -3471,6 +3485,10 @@ msgstr "制約"
 #: app/src/filters/labels.ts
 msgid "Conté Crayon"
 msgstr "コンテ画"
+
+#: app/src/app/colorSettings.ts
+msgid "Content for the web: sRGB and Gray Gamma 2.2, embedded profiles are kept. CMYK is U.S. SWOP Coated Grade 5."
+msgstr "Web 用コンテンツ: sRGB と Gray Gamma 2.2、埋め込みプロファイルは保持されます。CMYK は U.S. SWOP Coated Grade 5 です。"
 
 #: app/src/app/helpers.ts
 #: app/src/i18n/choices.ts
@@ -5086,12 +5104,25 @@ msgid "Down"
 msgstr "下へ"
 
 #: app/src/ai/ModelDialog.tsx
+#: app/src/CheckSpellingDialog.tsx
 msgid "Download"
 msgstr "ダウンロード"
+
+#: app/src/CheckSpellingDialog.tsx
+msgid "Download a dictionary:"
+msgstr "辞書をダウンロード:"
+
+#: app/src/filters/LensTools.tsx
+msgid "Download lensfun database"
+msgstr "lensfun データベースをダウンロード"
 
 #: app/src/ai/ModelDialog.tsx
 msgid "Download the model once ({size} MB from {host}, licence {licence})? It is kept in this browser and also works offline."
 msgstr "モデルを 1 回だけダウンロードしますか？（{size} MB、{host} から、ライセンス {licence}）このブラウザーに保存され、オフラインでも動作します。"
+
+#: app/src/filters/LensTools.tsx
+msgid "Downloading… {done} of {total}"
+msgstr "ダウンロード中… {done} / {total}"
 
 #: app/src/BatchDialog.tsx
 #: app/src/ExportDialogs.tsx
@@ -5451,6 +5482,10 @@ msgstr "エンボス"
 msgid "Empty layers cannot become frames."
 msgstr "空のレイヤーはフレームにできません。"
 
+#: app/src/app/colorSettings.ts
+msgid "Emulate Photoshop 4"
+msgstr "Photoshop 4 をエミュレート"
+
 #: app/src/LayerStyleDialog.tsx
 #: app/src/shell/BrushPanels.tsx
 msgid "Enable {label}"
@@ -5595,6 +5630,10 @@ msgstr "初期設定"
 #: app/src/ExportDialogs.tsx
 msgid "Estimate"
 msgstr "推定"
+
+#: app/src/app/colorSettings.ts
+msgid "Europe Prepress Defaults"
+msgstr "プリプレス用初期設定 - ヨーロッパ"
 
 #: app/src/filters/GalleryStack.tsx
 msgid "Even Fields"
@@ -8097,6 +8136,10 @@ msgstr "ツタ"
 msgid "Jag"
 msgstr "ぎざぎざ"
 
+#: app/src/app/colorSettings.ts
+msgid "Japan Prepress Defaults"
+msgstr "プリプレス用初期設定 - 日本"
+
 #. placeholder {0}: bytes(env.performance.memory.jsHeapSizeLimit)
 #: app/src/app/systemInfo.ts
 msgid "JavaScript heap limit: {0}"
@@ -8597,6 +8640,10 @@ msgstr "レンズプロファイル"
 msgid "Lens Type"
 msgstr "レンズの種類"
 
+#: app/src/filters/LensTools.tsx
+msgid "lensfun database, <0>{license}</0>"
+msgstr "lensfun データベース、<0>{license}</0>"
+
 #: app/src/app/newDocument.ts
 msgid "Letter"
 msgstr "レター"
@@ -8631,6 +8678,10 @@ msgstr "レベル補正"
 #: app/src/App.tsx
 msgid "License"
 msgstr "ライセンス"
+
+#: app/src/CheckSpellingDialog.tsx
+msgid "License: <0>{license}</0>"
+msgstr "ライセンス: <0>{license}</0>"
 
 #: app/src/app/Dialogs.tsx
 msgid "Licenses"
@@ -9718,6 +9769,10 @@ msgstr "モノトーン"
 msgid "More Points"
 msgstr "ポイント数多"
 
+#: app/src/ColorDialog.tsx
+msgid "More Presets"
+msgstr "その他のプリセット"
+
 #: app/src/filters/labels.ts
 msgid "Mosaic"
 msgstr "モザイク"
@@ -9814,6 +9869,10 @@ msgstr "選択範囲を移動"
 #: app/src/i18n/history.ts
 msgid "Move Selection Copy"
 msgstr "選択範囲のコピーを移動"
+
+#: app/src/i18n/errors.ts
+msgid "Move the playhead inside a clip to split it."
+msgstr "再生ヘッドをクリップ内に移動して分割します。"
 
 #: app/src/shell/DeformSession.tsx
 msgid "Move the selected pins backward"
@@ -10688,16 +10747,16 @@ msgid "Onion Skin (O)"
 msgstr "オニオンスキン (O)"
 
 #: app/src/i18n/errors.ts
+msgid "Only pixel layers and groups without a position lock can be keyframed for position."
+msgstr "位置のキーフレームを設定できるのは、位置ロックのないピクセルレイヤーとグループのみです。"
+
+#: app/src/i18n/errors.ts
 msgid "Only pixel layers and smart objects can be warped."
 msgstr "ワープできるのはピクセルレイヤーとスマートオブジェクトのみです。"
 
 #: app/src/i18n/errors.ts
 msgid "Only pixel layers and smart objects can become frames."
 msgstr "ピクセルレイヤーとスマートオブジェクトのみフレームにできます。"
-
-#: app/src/i18n/errors.ts
-msgid "Only pixel layers without a position lock can be keyframed for position."
-msgstr "位置のキーフレームを設定できるのは、位置がロックされていないピクセルレイヤーのみです。"
 
 #: app/src/i18n/errors.ts
 msgid "only the first pattern overlay is stored in PSD"
@@ -11436,6 +11495,14 @@ msgstr "Photomerge には 2 つ以上のピクセルレイヤーが必要です�
 msgid "Photomerge…"
 msgstr "Photomerge…"
 
+#: app/src/app/colorSettings.ts
+msgid "Photoshop 4 behavior: color management off and Gray Gamma 1.8. sRGB stands in for Photoshop 4's monitor RGB, and U.S. SWOP Coated Grade 5 for its built-in SWOP CMYK."
+msgstr "Photoshop 4 の動作: カラーマネジメントオフ、Gray Gamma 1.8。sRGB が Photoshop 4 のモニター RGB の代わりになり、U.S. SWOP Coated Grade 5 が内蔵の SWOP CMYK の代わりになります。"
+
+#: app/src/app/colorSettings.ts
+msgid "Photoshop 5 Default Spaces"
+msgstr "Photoshop 5 の初期設定スペース"
+
 #: app/src/filters/labels.ts
 msgid "Photoshop Filter"
 msgstr "Photoshop フィルター"
@@ -11752,6 +11819,18 @@ msgstr "環境設定"
 #: app/src/App.tsx
 msgid "Preparing to print…"
 msgstr "プリントの準備中…"
+
+#: app/src/app/colorSettings.ts
+msgid "Prepress in Europe: Adobe RGB and Dot Gain 15%, mismatches and missing profiles are asked about. Euroscale Coated is not available; U.S. SWOP Coated Grade 3 is the closest CMYK profile here."
+msgstr "ヨーロッパのプリプレス: Adobe RGB と Dot Gain 15%。不一致やプロファイルがない場合は確認します。Euroscale Coated は使用できません。ここで最も近い CMYK プロファイルは U.S. SWOP Coated Grade 3 です。"
+
+#: app/src/app/colorSettings.ts
+msgid "Prepress in Japan: Adobe RGB, Dot Gain 15% and the Perceptual intent, mismatches and missing profiles are asked about. Japan Standard CMYK is not available; U.S. SWOP Coated Grade 3 is the closest CMYK profile here."
+msgstr "日本のプリプレス: Adobe RGB、Dot Gain 15%、知覚的インテント。不一致やプロファイルがない場合は確認します。Japan Standard の CMYK は使用できません。ここで最も近い CMYK プロファイルは U.S. SWOP Coated Grade 3 です。"
+
+#: app/src/app/colorSettings.ts
+msgid "Prepress in the United States: Adobe RGB, U.S. SWOP Coated Grade 5 and Dot Gain 20%. Embedded profiles are kept, and mismatches and missing profiles are asked about."
+msgstr "米国のプリプレス: Adobe RGB、U.S. SWOP Coated Grade 5、Dot Gain 20%。埋め込みプロファイルは保持され、不一致やプロファイルがない場合は確認します。"
 
 #: app/src/filters/labels.ts
 msgid "Preserve"
@@ -14508,6 +14587,14 @@ msgstr "スピン"
 msgid "Spin Blur"
 msgstr "スピンぼかし"
 
+#: app/src/TimelinePanel.tsx
+msgid "Split at Playhead"
+msgstr "再生ヘッドの位置で分割"
+
+#: app/src/i18n/history.ts
+msgid "Split Clip"
+msgstr "クリップを分割"
+
 #: app/src/shell/TransformBar.tsx
 msgid "Split crosswise"
 msgstr "十字に分割"
@@ -15314,6 +15401,10 @@ msgid "The artboard is outside the canvas."
 msgstr "アートボードがカンバスの外側にあります。"
 
 #: app/src/i18n/errors.ts
+msgid "The audio track is malformed."
+msgstr "オーディオトラックが不正です。"
+
+#: app/src/i18n/errors.ts
 msgid "The BMP file would be larger than 4 GB."
 msgstr "BMP ファイルが 4 GB を超えてしまいます。"
 
@@ -15352,6 +15443,10 @@ msgstr "ペーストするデータには、ペースト先のドキュメント
 #: app/src/i18n/errors.ts
 msgid "The destination document is no longer open."
 msgstr "転送先ドキュメントはもう開いていません。"
+
+#: app/src/app/dictStore.ts
+msgid "The dictionary download failed (HTTP {status})."
+msgstr "辞書のダウンロードに失敗しました (HTTP {status})。"
 
 #: app/src/ColorDialog.tsx
 msgid "The document “{askFile}” has an embedded color profile that does not match the current {askSpace} working space."
@@ -15545,6 +15640,14 @@ msgstr "レイヤーにピクセルがありません。"
 msgid "The layer has no track in the timeline."
 msgstr "このレイヤーにはタイムライン上のトラックがありません。"
 
+#: app/src/filters/lensProfiles.ts
+msgid "The lens profile download failed (HTTP {status})."
+msgstr "レンズプロファイルのダウンロードに失敗しました (HTTP {status})。"
+
+#: app/src/filters/lensProfiles.ts
+msgid "The lens profile download returned no files."
+msgstr "レンズプロファイルのダウンロードでファイルが返されませんでした。"
+
 #: app/src/app/presetManager.ts
 msgid "The library is limited to {max} presets."
 msgstr "ライブラリには最大 {max} 個のプリセットを保存できます。"
@@ -15663,6 +15766,10 @@ msgstr "拡大縮小した置き換え画像が大きすぎます。"
 msgid "The script asks for a file."
 msgstr "スクリプトがファイルを要求しています。"
 
+#: app/src/ScriptDialogs.tsx
+msgid "The script asks for a folder."
+msgstr "スクリプトがフォルダーを要求しています。"
+
 #: app/src/app/presetManager.ts
 msgid "The section holds too many presets ({max} at most)."
 msgstr "このセクションのプリセットが多すぎます（最大 {max} 個）。"
@@ -15740,12 +15847,24 @@ msgid "The video layer is no longer in the document."
 msgstr "ビデオレイヤーはドキュメント内に存在しません。"
 
 #: app/src/i18n/errors.ts
+msgid "the video timeline could not be read and was not opened"
+msgstr "ビデオタイムラインを読み込めなかったため、開きませんでした"
+
+#: app/src/i18n/errors.ts
+msgid "the video timeline was changed in another app: transitions and photobaer settings were not kept"
+msgstr "ビデオタイムラインが別のアプリで変更されました: トランジションと photobaer の設定は保持されませんでした"
+
+#: app/src/i18n/errors.ts
 msgid "The warped image exceeds the rendering limit."
 msgstr "ワープした画像がレンダリングの上限を超えています。"
 
 #: app/src/i18n/errors.ts
 msgid "The work area must lie inside the duration and end after it starts."
 msgstr "作業領域は長さの範囲内に収め、終了を開始より後にする必要があります。"
+
+#: app/src/app/colorSettings.ts
+msgid "The working spaces of Photoshop 5: sRGB and Gray Gamma 2.2; mismatches are asked about when opening. U.S. SWOP Coated Grade 5 stands in for Photoshop 5's default CMYK."
+msgstr "Photoshop 5 の作業用スペース: sRGB と Gray Gamma 2.2。開くときに不一致があれば確認します。U.S. SWOP Coated Grade 5 が Photoshop 5 の初期設定 CMYK の代わりになります。"
 
 #: app/src/FileDialogs.tsx
 msgid "The XMP is not well-formed. Correct it before you leave Raw Data."
@@ -15782,6 +15901,10 @@ msgstr "変換するパスがありません。"
 #: app/src/i18n/errors.ts
 msgid "There is no previous Indexed Color palette."
 msgstr "以前のインデックスカラーのパレットがありません。"
+
+#: app/src/i18n/errors.ts
+msgid "There is no such clip."
+msgstr "そのようなクリップはありません。"
 
 #: app/src/i18n/errors.ts
 msgid "There is no such keyframe."
@@ -16439,6 +16562,10 @@ msgctxt "preferences"
 msgid "Type…"
 msgstr "テキスト…"
 
+#: app/src/app/colorSettings.ts
+msgid "U.S. Prepress Defaults"
+msgstr "プリプレス用初期設定 - 米国"
+
 #: app/src/filters/GalleryStack.tsx
 msgid "Unaltered Image"
 msgstr "未変更の画像"
@@ -16623,6 +16750,7 @@ msgstr "タグなし（{assumed} として扱う）"
 msgid "Untagged {mode}"
 msgstr "タグのない {mode}"
 
+#: app/src/App.tsx
 #: app/src/DuplicateLayerDialog.tsx
 #: app/src/NewDocumentDialog.tsx
 msgid "Untitled"
@@ -17086,6 +17214,10 @@ msgstr "最小波長"
 #: app/src/ModeDialog.tsx
 msgid "Web"
 msgstr "Web"
+
+#: app/src/app/colorSettings.ts
+msgid "Web Graphics Defaults"
+msgstr "Web グラフィック用初期設定"
 
 #: app/src/app/newDocument.ts
 msgid "Web Large"

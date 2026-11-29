@@ -33,7 +33,9 @@ function saved(key: string, name: string, w: number, dirty: boolean) {
 
 test('init restores every saved tab in order, the active one, names and dirty flags, and skips a broken one', async () => {
   const anim = { frames: [{ delay: 0.5, layers: { 1: { visible: true, opacity: 1, dx: 0, dy: 0 } } }, { delay: 1, layers: { 1: { visible: true, opacity: 0.5, dx: 0, dy: 0 } } }], current: 0, loop: 3, boxes: {} };
-  const a = saved('ka', 'A', 16, true), b = { ...saved('kb', 'B', 24, false), anim }, c = saved('kc', 'C', 32, false), d = saved('kd', 'D', 40, true), e = saved('ke', 'E', 48, false);
+  const video = { duration: 6, fps: 30, workStart: 1, workEnd: 4, time: 0, tracks: [{ id: 1, start: 0.5, in: 0, out: 3, length: null, pos: [0, 0], box: [0, 0, 40, 8], keys: { position: null, opacity: null, style: null }, fadeIn: { kind: 'fade', duration: 0.5 }, fadeOut: null }] };
+  const audio = { volume: 0.5, mute: false, clips: [{ name: 'a.wav', type: 'audio/wav', bytes: new Uint8Array([1, 2, 3]), start: 0, in: 0, out: 1, volume: 1, mute: false, fadeIn: 0, fadeOut: 0 }] };
+  const a = saved('ka', 'A', 16, true), b = { ...saved('kb', 'B', 24, false), anim }, c = saved('kc', 'C', 32, false), d = { ...saved('kd', 'D', 40, true), video: video as never, audio }, e = saved('ke', 'E', 48, false);
   const auto = await Autosave.fromRoot(root as unknown as FileSystemDirectoryHandle);
   // C is unreadable for the engine although its tile files are all present.
   const broken = { ...c, manifest: JSON.stringify({ ...JSON.parse(c.manifest), width: 'x' }) };
@@ -53,6 +55,8 @@ test('init restores every saved tab in order, the active one, names and dirty fl
   assert.deepEqual([ra.width, ra.dirty], [16, true]);
   const rd = (await call('switchDoc', 'kd')).result as Info;
   assert.deepEqual([rd.width, rd.name, rd.dirty], [40, 'D', true]);
+  assert.deepEqual((rd.timeline as unknown as { video: unknown }).video, video, 'the video timeline is restored');
+  assert.deepEqual((await call('timelineAudio', 'kd')).result, audio, 'the audio track is restored');
   // A clean restored tab turns dirty on an edit and clean again on undo.
   const rb = (await call('switchDoc', 'kb')).result as Info;
   assert.equal(rb.dirty, false);

@@ -31,7 +31,7 @@ await core.executeAsModal(async ctx => {
 
 test('UXP storage dialogs, saveAs and DOM methods; unsupported members reject with a clear message', async () => {
   const h = fakeHost();
-  h.answers.saveDialog = 'out.jpg';
+  h.answers.saveDialog = { name: 'out.jpg' };
   await runUxp(`
 const { app } = require('photoshop');
 const { storage } = require('uxp');
@@ -47,7 +47,64 @@ await doc.resizeImage(50);
   assert.deepEqual(h.calls.map(c => c[0]), ['addGroup', 'addLayer', 'moveNode', 'imageSize']);
   assert.deepEqual(h.calls[2], ['moveNode', 4, 3, 0]);
   assert.deepEqual(h.calls[3], ['imageSize', 50, 40, 'bicubic', true, null]);
-  await assert.rejects(runUxp(`await require('photoshop').app.activeDocument.channels`, h), { message: 'not supported in photobaer: Document.channels' });
-  await assert.rejects(runUxp(`await require('photoshop').action.batchPlay([{ _obj: 'placeEvent' }], {})`, h), { message: 'not supported in photobaer: action "placeEvent"' });
+  await assert.rejects(runUxp(`await require('photoshop').app.activeDocument.guides`, h), { message: 'not supported in photobaer: Document.guides' });
   await assert.rejects(runUxp(`require('fs')`, h), { message: 'not supported in photobaer: require("fs")' });
+});
+
+test('batchPlay returns Photoshop error descriptors; continueOnError, synchronousExecution and dialogOptions display', async () => {
+  const h = fakeHost();
+  await runUxp(`
+const { action, app } = require('photoshop');
+const r = await action.batchPlay([{ _obj: 'placeEvent' }, { _obj: 'make', _target: [{ _ref: 'layer' }] }], {});
+const r2 = await action.batchPlay([{ _obj: 'select', _target: [{ _ref: 'layer', _name: 'Nope' }] }, { _obj: 'make', _target: [{ _ref: 'layer' }] }], { continueOnError: true });
+const r3 = action.batchPlay([{ _obj: 'get', _target: [{ _ref: 'document', _enum: 'ordinal', _value: 'targetEnum' }] }], { synchronousExecution: true });
+let thrown = '';
+try { await action.batchPlay([{ _obj: 'placeEvent' }], { dialogOptions: 'display' }); } catch (e) { thrown = e.message; }
+await app.showAlert(JSON.stringify([r, r2, Array.isArray(r3) && r3[0].title, thrown]));
+`, h);
+  assert.deepEqual(JSON.parse(h.alerts[0]), [
+    [{ _obj: 'error', result: -25920, message: 'not supported in photobaer: action "placeEvent"' }],
+    [{ _obj: 'error', result: -1, message: 'There is no layer named "Nope".' }, { _obj: 'make', layerID: 3 }],
+    'a.psd',
+    'not supported in photobaer: action "placeEvent"',
+  ]);
+  assert.deepEqual(h.calls.map(c => c[0]), ['addLayer']);
+  await assert.rejects(runUxp(`await require('photoshop').action.batchPlay({ _obj: 'make' }, {})`, h), { message: 'batchPlay: expected an array of descriptors.' });
+});
+
+test('UXP plays recorded actions through a play descriptor and app.actionTree; the editor colors and selection are shared', async () => {
+  const h = fakeHost();
+  h.actionSets = [{ id: 's', name: 'Set 1', actions: [{ id: 'a', name: 'Hide', steps: [{ id: 'x', label: 'Hide', enabled: true, calls: [{ op: 'setVisibility', args: [[2], false] }] }] }] }];
+  h.colors.fg = [9, 8, 7];
+  h.selected = 1;
+  await runUxp(`
+const { action, app } = require('photoshop');
+await action.batchPlay([{ _obj: 'play', _target: [{ _ref: 'action', _name: 'Hide' }, { _ref: 'actionSet', _name: 'Set 1' }] }], {});
+const set = app.actionTree[0];
+await set.actions[0].play();
+const bad = await action.batchPlay([{ _obj: 'play', _target: [{ _ref: 'action', _name: 'X' }, { _ref: 'actionSet', _name: 'Set 1' }] }], {});
+await app.showAlert(set.name + ' ' + set.actions[0].name + ' ' + app.foregroundColor.rgb.red + ' ' + app.activeDocument.activeLayers[0].name + ' ' + bad[0]._obj);
+`, h);
+  assert.deepEqual(h.calls, [['setVisibility', [2], false], ['setVisibility', [2], false]]);
+  assert.deepEqual(h.alerts, ['Set 1 Hide 9 Background error']);
+});
+
+test('UXP entries write text to the save picker file and to files of a picked folder', async () => {
+  const h = fakeHost();
+  h.files['old.txt'] = 'x';
+  await runUxp(`
+const { localFileSystem: fs } = require('uxp').storage;
+const f = await fs.getFileForSaving('report.txt');
+await f.write('one');
+await f.write('+two', { append: true });
+const dir = await fs.getFolder();
+const made = await dir.createFile('made.txt', { overwrite: true });
+await made.write(new Uint8Array([104, 105]).buffer, { format: require('uxp').storage.formats.binary });
+const names = (await dir.getEntries()).map(e => e.name).join(',');
+const old = await dir.getEntry('old.txt');
+await require('photoshop').app.showAlert(names + ' ' + await old.read() + ' ' + await f.read());
+`, h);
+  assert.equal(h.files['report.txt'], 'one+two');
+  assert.equal(h.files['made.txt'], 'hi');
+  assert.deepEqual(h.alerts, ['old.txt,report.txt,made.txt x one+two']);
 });

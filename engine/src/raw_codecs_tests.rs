@@ -734,22 +734,158 @@ fn decode_minimal_nef_pef_orf_arw_and_rw2_files() {
     let file = f.finish(ifd);
     let r = decode(&file).unwrap();
     assert_eq!((r.w, r.h), (23, 3));
-    // RawFormat 7 (14-bit) is refused.
+    // An unknown RawFormat is refused.
     let mut f = Tf::new(true, 0x55);
     let off = f.blob(&data);
-    let ifd = f.ifd(vec![(2, s(28)), (3, s(6)), (0x2D, s(7)), (0x118, T::L(vec![off]))]);
+    let ifd = f.ifd(vec![(2, s(28)), (3, s(6)), (0x2D, s(9)), (0x118, T::L(vec![off]))]);
     assert!(decode(&f.finish(ifd)).is_err());
     for l in (0..file.len()).step_by(61) {
         assert!(decode(&file[..l]).is_err(), "RW2 cut at {l}");
     }
 }
 
+// ---- Layouts behind maker compression labels ----
+
+// Samples rising along each row: same at every color site, so any misread layout breaks the rise.
+fn ramp(w: usize, h: usize) -> Vec<u16> {
+    (0..w * h).map(|i| (300 + 60 * (i % w)) as u16).collect()
+}
+
+// Green of row 1 never falls from column 1 to w - 2.
+fn assert_rises(r: &crate::raw::Raw, what: &str) {
+    let g: Vec<u16> = (1..r.w - 1).map(|x| r.rgb[(r.w + x) * 3 + 1]).collect();
+    assert!(g.windows(2).all(|p| p[0] <= p[1]) && g[0] < g[g.len() - 1], "{what}: {g:?}");
+}
+
+// One raw IFD over `data` (extra entries replace the defaults), in a file of byte order `le` and `magic`.
+#[allow(clippy::too_many_arguments)]
+fn one_ifd(le: bool, magic: u16, data: &[u8], mut e: Vec<(u16, T)>, w: usize, h: usize, bps: u16, comp: u16) -> Vec<u8> {
+    let mut f = Tf::new(le, magic);
+    let off = f.blob(data);
+    let mut all = cfa_ifd(w, h, bps, comp, off, data.len() as u32);
+    all.retain(|x| !e.iter().any(|y| y.0 == x.0));
+    all.append(&mut e);
+    let ifd = f.ifd(all);
+    f.finish(ifd)
+}
+
+fn le12(img: &[u16]) -> Vec<u8> {
+    img.chunks(2).flat_map(|p| [p[0] as u8, (p[0] >> 8) as u8 | (p[1] << 4) as u8, (p[1] >> 4) as u8]).collect()
+}
+
 #[test]
-fn a_tiny_buffer_claiming_a_huge_sensor_is_refused_before_allocating() {
-    let (d, w, h) = ([0u8; 1024], 32766, 32766);
-    assert!(nikon(&d, w, h, 12, &[0x44, 0x10], true).is_err());
-    assert!(pentax(&d, w, h, None, true).is_err());
-    assert!(olympus(&d, w, h).is_err());
-    assert!(sony_arw2(&d, w, h, None).is_err());
-    assert!(panasonic(&d, w, h).is_err());
+fn nef_arw_and_orf_layouts_decode_by_their_size() {
+    use super::layout_tests::{arw1_encode, msb};
+    use crate::raw::decode;
+    // NEF 34713 holding D100 groups: 10 samples MSB first in 15 bytes plus a pad byte; width 13 in rows of 20.
+    let (w, h) = (13, 4);
+    let data: Vec<u8> = ramp(20, h).chunks(10).flat_map(|g| msb(g, 12).into_iter().chain([0])).collect();
+    let r = decode(&one_ifd(false, 42, &data, vec![], w, h, 12, 34713)).unwrap();
+    assert_eq!((r.w, r.h), (13, 4));
+    assert_rises(&r, "D100");
+    // NRW 34713: 12 bits left-aligned in big-endian words.
+    let (w, h) = (12, 4);
+    let data: Vec<u8> = ramp(w, h).iter().flat_map(|v| (v << 4).to_be_bytes()).collect();
+    assert_rises(&decode(&one_ifd(true, 42, &data, vec![], w, h, 12, 34713)).unwrap(), "NRW");
+    // NEF Huffman data without the MakerNote tag: zero predictors, linear curve, the lossy tree.
+    let data = nikon_encode(&ramp(w, h), w, h, 0, 0, [[0, 0], [0, 0]]);
+    assert_rises(&decode(&one_ifd(false, 42, &data, vec![], w, h, 12, 34713)).unwrap(), "NEF without 0x96");
+    // ARW2 whose BitsPerSample says 14: one byte per sample marks it.
+    let (w, h) = (64, 3);
+    let data = sony_encode(&sony_image(w, h), w, h);
+    assert_eq!(decode(&one_ifd(true, 42, &data, vec![], w, h, 14, 32767)).unwrap().w, 64);
+    let (w, h) = (8, 4);
+    // ARW 32767 at 12 bits in packed little-endian pairs; uncompressed 14 bits in 16-bit words.
+    assert_rises(&decode(&one_ifd(true, 42, &le12(&ramp(w, h)), vec![], w, h, 12, 32767)).unwrap(), "ARW 12-bit packed");
+    let words: Vec<u8> = ramp(w, h).iter().flat_map(|v| v.to_le_bytes()).collect();
+    assert_rises(&decode(&one_ifd(true, 42, &words, vec![], w, h, 14, 1)).unwrap(), "ARW uncompressed");
+    // ARW1: a stream size that matches no packing, 8 rows longer than the image.
+    let data = arw1_encode(&ramp(w, h), w, h, 8);
+    assert_rises(&decode(&one_ifd(true, 42, &data, vec![], w, h, 12, 32767)).unwrap(), "ARW1");
+    // ORF 12-bit in 16-bit words (BitsPerSample 12), in 32-bit word streams, and in 10-sample groups.
+    let (w, h) = (10, 4);
+    let words: Vec<u8> = ramp(w, h).iter().flat_map(|v| v.to_le_bytes()).collect();
+    assert_rises(&decode(&one_ifd(true, 0x4F52, &words, vec![], w, h, 12, 1)).unwrap(), "ORF 12 in 16");
+    let mut s = msb(&ramp(w, h), 12);
+    s.resize(s.len().div_ceil(4) * 4, 0);
+    let data: Vec<u8> = s.chunks(4).flat_map(|c| [c[3], c[2], c[1], c[0]]).collect();
+    assert_rises(&decode(&one_ifd(true, 0x4F52, &data, vec![], w, h, 12, 1)).unwrap(), "ORF 32-bit words");
+    let data: Vec<u8> = ramp(w, h).chunks(10).flat_map(|g| le12(g).into_iter().chain([0])).collect();
+    assert_rises(&decode(&one_ifd(true, 0x4F52, &data, vec![], w, h, 12, 1)).unwrap(), "ORF 10-sample groups");
+    // Olympus E-300: dcraw's 20 unused columns on the right.
+    let (w, h) = (30, 4);
+    let words: Vec<u8> = ramp(w, h).iter().flat_map(|v| v.to_le_bytes()).collect();
+    let e = vec![(271, T::U(b"OLYMPUS IMAGING CORP.\0".to_vec())), (272, T::U(b"E-300\0".to_vec()))];
+    assert_eq!(decode(&one_ifd(true, 0x4F52, &words, e, w, h, 16, 1)).unwrap().w, 10);
+}
+
+#[test]
+fn dslr_a100_reads_arw1_at_its_subifd_offset() {
+    use super::layout_tests::arw1_encode;
+    let (w, h) = (3872, 6);
+    let img: Vec<u16> = ramp(w, h).iter().map(|v| v % 4096).collect();
+    let data = arw1_encode(&img, w, h, 16);
+    let mut f = Tf::new(true, 42);
+    let off = f.blob(&data);
+    let ifd = f.ifd(vec![(256, T::L(vec![w as u32])), (257, T::L(vec![h as u32])), (272, T::U(b"DSLR-A100\0".to_vec())), (330, T::L(vec![off]))]);
+    let r = crate::raw::decode(&f.finish(ifd)).unwrap();
+    assert_eq!((r.w, r.h), (3868, 2));
+}
+
+#[test]
+fn pentax_raw_image_size_crops_the_sensor() {
+    let (w, h) = (8, 6);
+    let data = pentax_encode(&gradient(w, h, 600), w, h, |s| (s, 4));
+    let mut f = Tf::new(false, 42);
+    let off = f.blob(&data);
+    let table = f.blob(&pentax_table(false));
+    let mut note = b"AOC\0MM".to_vec();
+    note.extend(2u16.to_be_bytes());
+    note.extend([0x00, 0x39, 0, 3, 0, 0, 0, 2, 0, 6, 0, 4]);
+    note.extend([0x02, 0x20, 0, 7]);
+    note.extend(53u32.to_be_bytes());
+    note.extend(table.to_be_bytes());
+    note.extend([0; 4]);
+    let exif = f.ifd(vec![(37500, T::U(note))]);
+    let mut e = cfa_ifd(w, h, 12, 65535, off, data.len() as u32);
+    e.push((34665, T::L(vec![exif])));
+    e.push((271, T::U(b"PENTAX Corporation \0".to_vec())));
+    let ifd = f.ifd(e);
+    let r = crate::raw::decode(&f.finish(ifd)).unwrap();
+    assert_eq!((r.w, r.h), (6, 4));
+}
+
+#[test]
+fn rw2_formats_5_to_7_and_black_level_tags() {
+    use super::layout_tests::{lsb_packet, pana_chunks, top_packet};
+    let s = |v: u16| T::S(vec![v]);
+    let rw2 = |data: &[u8], fmt: u16, bps: u16, w: usize, h: usize, extra: Vec<(u16, T)>| {
+        let mut f = Tf::new(true, 0x55);
+        let off = f.blob(data);
+        let mut e = vec![(2, s(w as u16)), (3, s(h as u16)), (0x0A, s(bps)), (0x2D, s(fmt)), (0x118, T::L(vec![off]))];
+        e.extend(extra);
+        let ifd = f.ifd(e);
+        crate::raw::decode(&f.finish(ifd))
+    };
+    let (w, h) = (20, 4);
+    let packets: Vec<u8> = ramp(w, h).chunks(10).flat_map(|p| lsb_packet(&p.iter().map(|v| (u32::from(*v), 12)).collect::<Vec<_>>())).collect();
+    assert_rises(&rw2(&pana_chunks(&packets), 5, 12, w, h, vec![]).unwrap(), "RW2 format 5");
+    assert_rises(&rw2(&packets, 7, 12, w, h, vec![]).unwrap(), "RW2 format 7");
+    // Format 6 at 12 bits: one packet of 14 samples per row, each +60 from its left neighbor.
+    let v6: Vec<u8> = (0..3)
+        .flat_map(|_| {
+            let mut f = vec![(315, 12), (375, 12)];
+            for _ in 0..4 {
+                f.push((0, 2));
+                f.extend([(0x80 + 120, 8); 3]);
+            }
+            top_packet(&f)
+        })
+        .collect();
+    assert_rises(&rw2(&v6, 6, 12, 14, 3, vec![]).unwrap(), "RW2 format 6");
+    // Black tags (format 5 adds nothing): with black 100 the darkest sample (300) no longer renders black.
+    let black = |b: u16| vec![(0x1C, s(b)), (0x1D, s(b)), (0x1E, s(b))];
+    let dark = |r: &crate::raw::Raw| *r.rgb.iter().min().unwrap();
+    assert_eq!(dark(&rw2(&pana_chunks(&packets), 5, 12, w, h, vec![]).unwrap()), 0);
+    assert!(dark(&rw2(&pana_chunks(&packets), 5, 12, w, h, black(100)).unwrap()) > 0);
 }

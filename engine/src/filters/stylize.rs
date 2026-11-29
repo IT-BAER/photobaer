@@ -244,11 +244,12 @@ pub fn wind(p: &mut Plane, f: &Filter, _: &Ctx) -> Result<(), String> {
 
 /// Tiles of `min(layer w, h) / numberOfTiles` px on the document origin; each is offset by up to
 /// `maxOffset` % of its size (truncated, so an offset below 1 px is none) and clipped to its cell;
-/// gaps take white, black (Ctx carries no colors), the inverse image or the unaltered image.
+/// gaps take the background or foreground color param, the inverse image or the unaltered image.
 pub fn tiles(p: &mut Plane, f: &Filter, ctx: &Ctx) -> Result<(), String> {
     let short = f64::from(ctx.bounds[2].min(ctx.bounds[3])) * ctx.scale;
     let ts = ((short / f.num("numberOfTiles")).floor() as i32).max(1);
     let (m, seed, fill, src) = (f.num("maxOffset") / 100.0 * f64::from(ts), f.num("seed") as u32, f.text("fillEmptyAreaWith"), p.clone());
+    let [fg, bg] = ["foreground", "background"].map(|k| f.color(k));
     for j in 0..p.h as i32 {
         for i in 0..p.w as i32 {
             let (x, y) = (p.x + i, p.y + j);
@@ -261,10 +262,10 @@ pub fn tiles(p: &mut Plane, f: &Filter, ctx: &Ctx) -> Result<(), String> {
                 at(&src, (sx - p.x) as isize, (sy - p.y) as isize)
             } else {
                 match fill {
-                    "foreground" => [0.0, 0.0, 0.0, 1.0],
+                    "foreground" => [fg[0], fg[1], fg[2], 1.0],
                     "inverseImage" => [1.0 - me[0], 1.0 - me[1], 1.0 - me[2], 1.0],
                     "unalteredImage" => me,
-                    _ => [1.0; 4],
+                    _ => [bg[0], bg[1], bg[2], 1.0],
                 }
             };
             p.data[(j as usize * p.w + i as usize) * 4..][..3].copy_from_slice(&c[..3]);

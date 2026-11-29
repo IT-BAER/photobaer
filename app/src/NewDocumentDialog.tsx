@@ -5,6 +5,7 @@ import { Trans } from '@lingui/react/macro';
 import { i18n } from './i18n/index.ts';
 import { formatNumber } from './i18n/numbers.ts';
 import { NumberInput } from './shell/NumberInput.tsx';
+import { docNameOr, peekUntitled } from './app/untitled.ts';
 import { hexToRgb, rgbToHex, type Rgb } from './shell/color.ts';
 import { RULER_UNIT_LABEL } from './app/statusInfo.ts';
 import {
@@ -97,7 +98,7 @@ export function NewDocumentDialog({ dialog, create, bgColor, clipboardSize }: {
     saveRecent(list);
     setRecent(list);
     dialog.current?.close();
-    create({ w: wPx, h: hPx, depth: mode === 'bitmap' ? 8 : depth, fill: fill(), name: name.trim() || t`Untitled`, resolution: ppi, mode });
+    create({ w: wPx, h: hPx, depth: mode === 'bitmap' ? 8 : depth, fill: fill(), name: docNameOr(name, t`Untitled`), resolution: ppi, mode });
   };
   const size = estimateSize(wPx, hPx, mode, mode === 'bitmap' ? 8 : depth);
   const tabs: [string, string][] = [['recent', t`Recent`], ...CATEGORIES.map(c => [c.id, i18n._(c.label)] as [string, string])];
@@ -135,7 +136,7 @@ export function NewDocumentDialog({ dialog, create, bgColor, clipboardSize }: {
           </section>
           <section className="new-doc-details" aria-label={t`Preset Details`}>
             <h3><Trans>Preset Details</Trans></h3>
-            <input className="new-doc-name" aria-label={t`Name`} placeholder={t`Untitled`} value={name} maxLength={255} onChange={e => setName(e.currentTarget.value)} />
+            <input className="new-doc-name" aria-label={t`Name`} placeholder={peekUntitled(t`Untitled`)} value={name} maxLength={255} onChange={e => setName(e.currentTarget.value)} />
             <label><Trans>Width</Trans>
               <NumberInput aria-label={t`Width`} min={0.001} step="any" max={unit === 'px' ? 65536 : undefined} value={w} onValue={v => { if (v > 0) { setW(v); setPicked(null); } }} required />
               <select aria-label={t`Units`} value={unit} onChange={e => changeUnit(e.currentTarget.value as SizeUnit)}>

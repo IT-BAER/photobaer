@@ -97,8 +97,33 @@ doc.saveAs(new File("/tmp/layers"), new PhotoshopSaveOptions());
 doc.resizeImage(UnitValue(50, "px"), null, null, ResampleMethod.BICUBIC);`, h);
   assert.deepEqual(h.saved, [['download', 'result.jpg', 'image/jpeg', 1], ['save', 'layers.psd']]);
   assert.deepEqual(h.calls.at(-1), ['imageSize', 50, 40, 'bicubic', true, null]);
-  assert.throws(() => runExtendScript('app.activeDocument.channels.add();', h), { message: 'not supported in photobaer: Document.channels' });
+  assert.throws(() => runExtendScript('app.activeDocument.countItems.add();', h), { message: 'not supported in photobaer: Document.countItems' });
   assert.throws(() => runExtendScript('executeAction(charIDToTypeID("Plc "), new ActionDescriptor(), DialogModes.NO);', h), { message: 'not supported in photobaer: action "placeEvent"' });
-  assert.throws(() => runExtendScript('app.doAction("Vignette", "Default Actions");', h), { message: 'not supported in photobaer: app.doAction' });
+  assert.throws(() => runExtendScript('app.doAction("Vignette", "Default Actions");', h), /The object “action “Vignette” of set “Default Actions”” is not currently available/);
   assert.throws(() => runExtendScript('app.open(new File("/c/x.png"));', h), /photobaer opens only files you picked/);
+});
+
+test('BridgeTalk runs a message to photoshop or photobaer as a script here and fails every other target', () => {
+  const h = fakeHost();
+  runExtendScript(`
+var out = [BridgeTalk.appName, BridgeTalk.getSpecifier("photoshop") !== null, BridgeTalk.isRunning("photoshop"), BridgeTalk.getSpecifier("illustrator"),
+  BridgeTalk.isRunning("bridge"), BridgeTalk.launch("indesign"), BridgeTalk.getStatus("photobaer"), BridgeTalk.getStatus("bridge")];
+BridgeTalk.bringToFront("photoshop");
+var bt = new BridgeTalk();
+bt.target = "photoshop";
+bt.body = "var n = app.activeDocument.layers.length; app.activeDocument.name + ' ' + (n + 1);";
+var got = [];
+bt.onReceived = function (m) { got.push("received " + (m === bt)); };
+bt.onResult = function (m) { got.push("result " + m.body); };
+bt.onError = function (m) { got.push("error " + m.body); };
+var sent = bt.send();
+var bad = new BridgeTalk(); bad.target = "illustrator-27"; bad.body = "1";
+bad.onError = function (m) { got.push("error " + m.body); };
+var badSent = bad.send();
+var boom = new BridgeTalk(); boom.target = "photobaer"; boom.body = "throw new Error('inside')";
+boom.onError = function (m) { got.push("error " + m.body); };
+boom.send();
+alert(out.join(",") + " | " + got.join(" ; ") + " | " + sent + " " + badSent);
+`, h);
+  assert.deepEqual(h.alerts, ['photoshop,true,true,,false,false,IDLE,ISNOTINSTALLED | received true ; result a.psd 3 ; error "illustrator-27": application is not available in photobaer ; error inside | true false']);
 });

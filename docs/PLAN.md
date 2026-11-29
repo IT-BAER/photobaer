@@ -68,6 +68,7 @@ Key points:
 |---|---|---|---|
 | PSD/PSB read/write | ag-psd (v31.x) | MIT | Does not re-render text or effects; own renderer needed. Own Rust codec later for PSB and speed |
 | ICC, CMYK, soft proof | Little CMS 2 → WASM | MIT | |
+| SWOP CMYK profiles | characterization data of CGATS/SWOP TR 003-2007 (Grade 3 coated) and TR 005-2007 (Grade 5 coated) | derived profiles may be distributed; the Technical Report must be named as the source | `scripts/swop-profiles.mjs` builds `engine/src/icc/swop-grade3.icc` and `swop-grade5.icc` from the TR CSV files (not in the repo); the profile description and copyright tags name the TR |
 | PDF import | pdfjs-dist (v6.x) | Apache-2.0 | lazy-loaded when a PDF is opened |
 | Deflate (synchronous) | pako (v2.1) | MIT AND Zlib | already shipped inside ag-psd; PSD ZIP channels, EXR DWA |
 | EXR PIZ and DWA decoding | ported from OpenEXR | BSD-3-Clause | app/src/exr/piz.ts, dwa.ts; notice in app/src/exr/LICENSE |

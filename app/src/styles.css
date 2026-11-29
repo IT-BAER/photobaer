@@ -894,6 +894,26 @@ dialog.vp-dialog h3 { margin: 12px 0 4px; font-size: 12px; color: var(--dim); }
 .find-replace .hint { min-height: 1.4em; margin: 8px 0 0; font-size: 12px; color: var(--dim); }
 .find-replace .buttons { display: flex; flex-direction: column; gap: 6px; }
 .batch-dialog .hint.bad { color: var(--danger); }
+/* ScriptUI windows of ExtendScript scripts (ScriptDialogs.tsx); layout comes inline from scriptUi.ts. */
+dialog.script-ui { min-width: 0; max-width: calc(100vw - 32px); max-height: calc(100vh - 32px); overflow: auto; }
+dialog.script-ui-palette { position: fixed; inset: 64px 24px auto auto; margin: 0; z-index: 40; }
+.script-ui-title { display: flex; align-items: center; gap: 8px; }
+.script-ui-title h2 { flex: 1; }
+.script-ui-close { display: grid; place-items: center; width: 22px; height: 22px; padding: 0; margin: 0 0 12px auto; }
+.script-ui label { margin: 0; }
+.script-ui :is(input, select, textarea) { flex: none; min-width: 0; }
+.script-ui textarea { font: inherit; color: inherit; background: var(--bg); border: 1px solid var(--line); border-radius: 4px; padding: 4px 6px; resize: vertical; }
+.script-ui .sui-panel { margin: 0; border: 1px solid var(--line); border-radius: 6px; }
+.script-ui .sui-panel > legend { padding: 0 4px; color: var(--dim); }
+.script-ui .sui-tabs { display: flex; gap: 2px; border-bottom: 1px solid var(--line); }
+.script-ui .sui-tabs [aria-selected=true] { border-color: var(--accent); }
+.script-ui .sui-icon { display: inline-flex; align-items: center; gap: 4px; padding: 2px; }
+.script-ui .sui-icon[aria-pressed=true] { background: var(--panel-hi); border-color: var(--accent); }
+.script-ui .sui-missing { display: inline-block; padding: 2px 4px; border: 1px dashed var(--line); color: var(--dim); font-size: 11px; }
+.script-ui .sui-list { min-width: 120px; min-height: 60px; max-height: 240px; overflow: auto; background: var(--bg); border: 1px solid var(--line); border-radius: 4px; }
+.script-ui .sui-list [role=option], .script-ui .sui-list-head { display: flex; align-items: center; gap: 12px; padding: 2px 6px; cursor: default; }
+.script-ui .sui-list [role=option][aria-selected=true] { background: var(--accent); color: var(--on-accent); }
+.script-ui .sui-list-head { color: var(--dim); border-bottom: 1px solid var(--line); }
 .variables-values { display: grid; gap: 4px; max-height: 40vh; overflow: auto; }
 .variables-values textarea { width: 100%; box-sizing: border-box; }
 .align-grid { display: grid; grid-template-columns: repeat(3, 18px); gap: 2px; margin: 4px 0; }
@@ -1007,3 +1027,19 @@ dialog.vp-dialog h3 { margin: 12px 0 4px; font-size: 12px; color: var(--dim); }
 .timeline-ruler span { position: absolute; transform: translateX(-50%); }
 .timeline-video input[type=range] { width: 100%; }
 .timeline-time { font-variant-numeric: tabular-nums; font-size: 11px; }
+.timeline-audio .layers-footer { align-items: center; justify-content: flex-start; }
+.timeline-audio .layers-footer > span { flex: 1; font-size: 11px; color: var(--dim); }
+.timeline-audio .layers-footer input[type=range] { width: 80px; flex: none; }
+.timeline-audio-clip { margin: 2px 6px; padding: 2px 6px; border: 1px solid var(--line); border-radius: 6px; font-size: 11px; }
+.timeline-audio-clip summary { display: flex; align-items: center; gap: 4px; cursor: pointer; }
+.timeline-audio-clip summary button { display: grid; place-items: center; width: 22px; height: 22px; padding: 0; background: none; border: 0; border-radius: 6px; color: var(--dim); cursor: pointer; }
+.timeline-audio-clip summary button:first-of-type { margin-left: auto; }
+.timeline-audio-clip summary button:hover { color: var(--text); background: var(--panel-hi); }
+.timeline-audio-clip label { display: flex; align-items: center; gap: 6px; margin: 4px 0; }
+.timeline-audio-clip input { flex: 1; min-width: 0; font: inherit; color: inherit; background: var(--bg); border: 1px solid var(--line); border-radius: 4px; padding: 2px 4px; }
+.render-video-dialog { width: min(480px, calc(100vw - 32px)); }
+.render-video-dialog .stroke-location { flex-wrap: wrap; align-items: center; }
+.render-video-dialog .stroke-location span { display: flex; align-items: center; gap: 4px; }
+.render-video-dialog .stroke-location span input { width: 72px; flex: none; }
+.render-video-dialog input[type=range] { padding: 0; }
+.render-video-dialog progress { flex: 1; width: 100%; }
