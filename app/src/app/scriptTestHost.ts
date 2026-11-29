@@ -77,17 +77,17 @@ export function fakeHost(withDoc = true): FakeHost {
         case 'saveDialog': { const name = String(args[1] || 'picked.txt'); return { token: tokens(name), name }; }
         case 'folderDialog': return { token: 'dir', name: 'out' };
         case 'listFolder': return Object.keys(h.files).map(name => ({ token: tokens(name), name, folder: false }));
-        case 'readFile': {
+        case 'readFile': case 'readBytes': {
           const name = String(args[0]).replace(/^f:/, '');
           if (!(name in h.files)) throw new Error('That file was not picked.');
-          return h.files[name];
+          return kind === 'readBytes' ? new TextEncoder().encode(h.files[name]) : h.files[name];
         }
         case 'writeFile': {
           const name = args[0] ? String(args[0]).replace(/^f:/, '') : String(args[2]);
           h.files[name] = new TextDecoder().decode(args[3] as Uint8Array);
           return { token: tokens(name), name };
         }
-        case 'saveTo': if (!String(args[0]).startsWith('f:')) return null; h.saved.push(['saveTo', args[0]]); return info();
+        case 'saveTo': if (!String(args[0]).startsWith('f:') && args[1] !== 'dir') return null; h.saved.push(['saveTo', ...args]); return info();
         case 'newDoc':
           h.doc = { name: String(args[3] || 'Untitled'), key: 'k2', width: Number(args[0]), height: Number(args[1]), resolution: Number(args[2]), dirty: false, selection: null, layers: [layer(next++, 'Background', { background: true })], channels: [], paths: [] };
           h.states = [];

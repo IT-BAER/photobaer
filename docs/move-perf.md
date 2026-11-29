@@ -63,6 +63,31 @@ non-group layers use the layer-space effect cache (bench_inner_shadow_move, 56 t
 | drop, 3000 x 2400 layer | 191.5 ms | 138.8 ms |
 | drop, 1500 x 1200 layer | 67.7 ms | 63.8 ms |
 
+29 November 2026, PF3 and PF1. The rule for any reuse is now: a cache hit gives the pixels of a fresh render of
+the same final document with every cache cleared (not the pixels of the old algorithm).
+
+- PF3: `feather_plane` (engine/src/vector.rs) depends only on the mask path relative to the window. It blurs real
+  coverage past the canvas edge (no clamp to the document) and anchors the coarse grid of feathers above
+  `FEATHER_MAX` on the path's first anchor, not on the document origin. Vector-masked windows with a feather above
+  32 level px or at the canvas edge now hit after a move by whole level px. Deliberate difference against the old
+  output (mask plane, 8-bit): at most 2/255 away from the canvas edge (coarse grid re-anchored); within the blur
+  reach of the canvas edge up to 128/255 where the path continues past the edge (the old plane repeated the edge
+  value there). Tests: `vector_masks_past_the_feather_cap_or_the_canvas_edge_reuse_their_planes_after_moves`
+  (odd and even moves, levels 0 and 1, hit tiles equal a new uncached document and the per-tile path).
+- PF1: `spread` searches columns row by row and the padded render computes only the behind planes for the outer
+  pass (engine/src/styles.rs); same arithmetic, same pixels. `a_dropped_layer_draws_like_a_document_with_nothing_cached`
+  checks the bench_drop drops against a new uncached document.
+
+bench_drop, level 1, drop shadow, drag (613, 417), release, same command, same machine under varying load
+(the no-effects row moved 29.8 -> 14.7 ms between the runs, so part of the gain is load):
+
+| | before | after |
+|---|---|---|
+| not rendered ahead | 140.6 ms | 86.9 ms |
+| rendered ahead | 43.7 ms | 29.8 ms |
+
+Back to back on one build (no LTO), the same drop took 95 - 123 ms before and 77 - 82 ms after the PF1 change.
+
 ## Remaining
 
 Option 3 below. Browser breakdown before option 1, one drag at 100 %:

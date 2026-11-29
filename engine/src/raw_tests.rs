@@ -443,3 +443,64 @@ fn tiff_raw_develops_with_the_camera_matrix() {
     };
     assert!(red(&known) > red(&unknown), "{} vs {}", red(&known), red(&unknown));
 }
+
+// The 3x3 same-color mean as first written, for every pixel: the reference the interior fast path must match.
+fn render_reference(s: &Sensor, d: &Develop) -> Vec<u16> {
+    let (w, h, p) = (s.w, s.h, s.cfa.as_ref().unwrap());
+    let lut = encode_lut();
+    let m = d.m.map(|r| r.map(|v| v as f32));
+    let mut out = vec![0u16; w * h * 3];
+    for y in 0..h {
+        for x in 0..w {
+            let (mut sum, mut cnt, mut cam) = ([0f32; 3], [0f32; 3], [0f32; 3]);
+            let own = p.at(y, x);
+            let span = |v: usize, len: usize| v.saturating_sub(1)..(v + 2).min(len);
+            for yy in span(y, h) {
+                for xx in span(x, w) {
+                    let c = p.at(yy, xx);
+                    if c != own || (yy == y && xx == x) {
+                        sum[c] += s.v[yy * w + xx];
+                        cnt[c] += 1.0;
+                    }
+                }
+            }
+            for c in 0..3 {
+                cam[c] = if c == own { s.v[y * w + x] } else if cnt[c] > 0.0 { sum[c] / cnt[c] } else { 0.0 };
+            }
+            let cam = [0, 1, 2].map(|c| (cam[c] * d.gain * d.wb[c]).clamp(0.0, 1.0));
+            for c in 0..3 {
+                let l = (m[c][0] * cam[0] + m[c][1] * cam[1] + m[c][2] * cam[2]).clamp(0.0, 1.0);
+                out[(y * w + x) * 3 + c] = lut[(l * 65535.0 + 0.5) as usize];
+            }
+        }
+    }
+    out
+}
+
+#[test]
+fn bayer_render_matches_reference() {
+    let mut seed = 0x9e37_79b9u32;
+    let mut next = || {
+        seed ^= seed << 13;
+        seed ^= seed >> 17;
+        seed ^= seed << 5;
+        (seed >> 8) as f32 / (1u32 << 24) as f32
+    };
+    let d = Develop { wb: [2.1, 1.0, 1.6], m: [[1.7, -0.5, -0.2], [-0.3, 1.5, -0.2], [0.0, -0.6, 1.6]], gain: 1.3 };
+    // The last pattern has no blue: cfa_of accepts it, and the missing channel must stay 0.
+    for p in [[0u8, 1, 1, 2], [2, 1, 1, 0], [1, 0, 2, 1], [1, 2, 0, 1], [0, 1, 1, 0]] {
+        for (w, h) in [(1, 1), (2, 3), (3, 2), (7, 5), (64, 33)] {
+            let s = Sensor { w, h, spp: 1, v: (0..w * h).map(|_| next()).collect(), cfa: Some(p.into()) };
+            assert_eq!(render(&s, &d), render_reference(&s, &d), "{p:?} {w}x{h}");
+        }
+    }
+}
+
+#[test]
+fn white_balance_stays_finite() {
+    for v in [[1e40, 1.0, 1.0], [f64::INFINITY, 2.0, 1.0], [f64::NAN, 1.0, 1.5], [0.0, 1.0, 2.0], [1e-300, 1.0, 1.0]] {
+        let wb = unit_wb(v);
+        assert!(wb.iter().all(|w| w.is_finite() && *w >= 1.0 && *w <= 64.0), "{v:?} -> {wb:?}");
+    }
+    assert_eq!(unit_wb([2.0, 1.0, 1.5]), [2.0, 1.0, 1.5]);
+}

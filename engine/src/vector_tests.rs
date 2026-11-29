@@ -244,8 +244,8 @@ fn a_large_feather_blurred_coarser_stays_within_2_of_the_exact_gaussian() {
     for feather in [40.0, 400.0] {
         let m = vmask(rect(64.5, 80.0, 192.0, 200.25), false, 0.75, feather).unwrap();
         let q = |v: Vec<f32>| v.into_iter().map(|v| (v * 255.0).round() as i32).collect::<Vec<_>>();
-        let fast = q(super::feather_plane(&m, (256, 256), 0, 0, 0, 256, 256, super::FEATHER_MAX));
-        let exact = q(super::feather_plane(&m, (256, 256), 0, 0, 0, 256, 256, f64::INFINITY));
+        let fast = q(super::feather_plane(&m, 0, 0, 0, 256, 256, super::FEATHER_MAX));
+        let exact = q(super::feather_plane(&m, 0, 0, 0, 256, 256, f64::INFINITY));
         let d = fast.iter().zip(&exact).map(|(a, b)| (a - b).abs()).max().unwrap();
         assert!(d <= 2, "feather {feather}: max diff {d}");
     }
@@ -266,7 +266,6 @@ fn a_feather_of_1000_renders_a_tile_quickly() {
 fn a_vector_mask_plane_is_the_same_whatever_region_origin_renders_it() {
     let p = |x: f64, y: f64| json!([x, y, x, y, x, y]);
     let path = |v: serde_json::Value| -> VectorPath { serde_json::from_value(json!({ "fill_rule": "nonzero", "subpaths": v })).unwrap() };
-    let doc = (600u32, 500u32);
     let paths = [
         path(json!([
             { "closed": true, "op": "combine", "points": [p(70.3, 55.7), p(480.13, 60.9), p(350.77, 420.41), p(65.2, 300.6)] },
@@ -282,9 +281,9 @@ fn a_vector_mask_plane_is_the_same_whatever_region_origin_renders_it() {
     for (path, (feather, inverted, level)) in paths.iter().flat_map(|p| cases.iter().map(move |c| (p, *c))) {
         let m = vmask(path.clone(), inverted, 0.9, feather).unwrap();
         let (x0, y0, n) = (-30i64, -30i64, 700usize);
-        let whole = super::feather_plane(&m, doc, level, x0, y0, n, n, super::FEATHER_MAX);
+        let whole = super::feather_plane(&m, level, x0, y0, n, n, super::FEATHER_MAX);
         for &(rx, ry, rn) in &regions {
-            let part = super::feather_plane(&m, doc, level, rx, ry, rn, rn, super::FEATHER_MAX);
+            let part = super::feather_plane(&m, level, rx, ry, rn, rn, super::FEATHER_MAX);
             for y in 0..rn as i64 {
                 for x in 0..rn as i64 {
                     let (wx, wy) = (rx + x - x0, ry + y - y0);

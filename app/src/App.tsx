@@ -788,11 +788,16 @@ export function App() {
     if (!d) setArrangeMode('tabs');
     v?.setDoc(d, saved?.view);
     document.title = d ? `${d.name}${d.dirty ? '*' : ''} - photobaer` : PAGE_TITLE;
-    if (!d) { setActive(null); return; }
+    if (!d) { activeRef.current = null; setActive(null); return; }
     if (switched) { setQuickMask(false); setIsolated(null); setPicked(saved ? saved.picked.filter(id => nodeById(d.layers, id)) : []); }
     // Node ids restart per document: a previous document's active layer never carries over.
     const sameDoc = d.docId === prev?.docId;
-    setActive(cur => nextActive(d, sameDoc, cur, saved, selectAfter));
+    // Scripts read activeRef before the next render, so a result that does not depend on the current layer is set now.
+    if (!sameDoc || saved || selectAfter) {
+      const next = nextActive(d, sameDoc, null, saved, selectAfter);
+      activeRef.current = next;
+      setActive(next);
+    } else setActive(cur => nextActive(d, sameDoc, cur, saved, selectAfter));
   }
 
   async function run(label: string | null, p: () => Promise<DocInfo | null>, selectAfter?: SelectAfter) {
@@ -1538,7 +1543,11 @@ export function App() {
           saveHandle: fsPickers.showSaveFilePicker ? o => (scriptFileDialog.current?.handle({ title: o.title, save: true, run: () => fsPickers.showSaveFilePicker!({ suggestedName: o.name || undefined }) }) ?? Promise.resolve(null)) as Promise<FileSystemFileHandle | null> : null,
           folderHandle: fsPickers.showDirectoryPicker ? o => (scriptFileDialog.current?.handle({ title: o.title, save: false, run: () => fsPickers.showDirectoryPicker!({ mode: 'readwrite' }) }) ?? Promise.resolve(null)) as Promise<FileSystemDirectoryHandle | null> : null,
           downloadFile: (name, data) => downloadBlob(data, name),
-          saveTo: async h => { if (!await writeDoc(h, 'as')) throw new Error(`"${h.name}" was not saved.`); },
+          saveTo: async (h, image) => {
+            if (!image) { if (!await writeDoc(h, 'as')) throw new Error(`"${h.name}" was not saved.`); return; }
+            if (!await permit(h, 'readwrite')) throw new Error(`"${h.name}" was not saved: permission denied.`);
+            await writeFile(h, await client.call('exportImage', image.type as 'image/png', image.quality));
+          },
         }, stop.signal);
       } catch (e) {
         setError(errorText(e));
@@ -3558,7 +3567,7 @@ export function App() {
       <ImageProcessorDialog ref={imageProcessorDialog} start={o => void runImageProcessor(o)} />
       <LoadStackDialog ref={loadStackDialog} start={(f, a, sm) => void loadStack(f, a, sm)} openFiles={openDocFiles} />
       <ScriptFileDialog ref={scriptFileDialog} />
-      <ScriptUiWindows ref={scriptUi} />
+      <ScriptUiWindows ref={scriptUi} stop={() => script?.abort()} />
       <LoadStackDialog ref={statisticsDialog} statistics start={(f, _a, _s, m) => void statisticsStack(f, m)} openFiles={openDocFiles} />
       <WorkspaceDialog ref={workspaceDialog} act={workspaceAction} />
       <PresetManagerDialog ref={presetManagerDialog} sources={presetSources} />

@@ -11,6 +11,7 @@ const TRUNC: &str = "the raw file is truncated";
 
 #[path = "raw_fuji.rs"]
 mod fuji;
+pub use fuji::{Split as RafSplit, raf_block, xtrans_band};
 
 /// The developed image: sRGB-encoded RGB, 0..65535, white balance as shot.
 pub struct Raw {
@@ -592,9 +593,12 @@ fn color(d: &mut Develop, cam: &Camera) {
 }
 
 // White balance multipliers scaled so the smallest is 1.
+// A non-finite or non-positive multiplier counts as 1; ratios are held to 1..64 so a crafted value cannot
+// turn into inf or NaN pixels.
 fn unit_wb(v: [f64; 3]) -> [f32; 3] {
+    let v = v.map(|x| if x.is_finite() && x > 0.0 { x } else { 1.0 });
     let lo = v.iter().copied().fold(f64::MAX, f64::min);
-    v.map(|x| (x / lo) as f32)
+    v.map(|x| (x / lo).clamp(1.0, 64.0) as f32)
 }
 
 // Balanced camera RGB to linear sRGB from a D65 XYZ-to-camera matrix: rows of camera-from-sRGB scaled so
@@ -623,17 +627,33 @@ fn encode_lut() -> Vec<u16> {
 // Demosaic (3x3 same-color mean for Bayer, `fuji::demosaic` for X-Trans) and the color pipeline, to
 // sRGB-encoded u16.
 fn render(s: &Sensor, d: &Develop) -> Vec<u16> {
+    let xtrans = s.cfa.as_ref().filter(|p| p.n == 6 && fuji::xtrans_fits(s.w, s.h)).map(|p| fuji::demosaic(&s.v, s.w, s.h, p, d.wb));
+    render_with(s, d, xtrans.as_deref())
+}
+
+// `render` with the X-Trans demosaic `xtrans` already done.
+fn render_with(s: &Sensor, d: &Develop, xtrans: Option<&[f32]>) -> Vec<u16> {
     let (w, h) = (s.w, s.h);
     let lut = encode_lut();
     let mut out = vec![0u16; w * h * 3];
     let m = d.m.map(|r| r.map(|v| v as f32));
-    let xtrans = s.cfa.as_ref().filter(|p| p.n == 6).map(|p| fuji::demosaic(&s.v, w, h, p, d.wb));
+    let taps = s.cfa.as_ref().filter(|p| p.n == 2).map(|p| bayer_taps(p, w));
     for y in 0..h {
         for x in 0..w {
             let mut cam = [0f32; 3];
             match (&s.cfa, &xtrans) {
                 (_, Some(rgb)) => cam.copy_from_slice(&rgb[(y * w + x) * 3..][..3]),
                 (None, _) => cam.copy_from_slice(&s.v[(y * w + x) * s.spp..][..3]),
+                (Some(_), _) if y > 0 && x > 0 && y + 1 < h && x + 1 < w && taps.is_some() => {
+                    let (t, i) = (&taps.as_ref().unwrap()[(y & 1) * 2 + (x & 1)], y * w + x);
+                    let mut sum = [0f32; 3];
+                    for &(o, c) in &t.taps {
+                        sum[c] += s.v[i - w - 1 + o];
+                    }
+                    for c in 0..3 {
+                        cam[c] = if c == t.own { s.v[i] } else if t.cnt[c] > 0.0 { sum[c] / t.cnt[c] } else { 0.0 };
+                    }
+                }
                 (Some(p), _) => {
                     let (mut sum, mut cnt) = ([0f32; 3], [0f32; 3]);
                     let own = p.at(y, x);
@@ -660,6 +680,31 @@ fn render(s: &Sensor, d: &Develop) -> Vec<u16> {
         }
     }
     out
+}
+
+// An interior Bayer pixel of one parity: its own color and the other colors' 3x3 neighbors as offsets from
+// the top-left neighbor, in the row-major order `render`'s edge loop sums them (same f32 results).
+struct Taps {
+    own: usize,
+    taps: Vec<(usize, usize)>,
+    cnt: [f32; 3],
+}
+
+fn bayer_taps(p: &Cfa, w: usize) -> [Taps; 4] {
+    [(0, 0), (0, 1), (1, 0), (1, 1)].map(|(py, px)| {
+        let own = p.at(py + 2, px + 2);
+        let mut t = Taps { own, taps: vec![], cnt: [0.0; 3] };
+        for dy in 0..3 {
+            for dx in 0..3 {
+                let c = p.at(py + 1 + dy, px + 1 + dx);
+                if c != own {
+                    t.taps.push((dy * w + dx, c));
+                    t.cnt[c] += 1.0;
+                }
+            }
+        }
+        t
+    })
 }
 
 fn cfa_of(t: &Tiff, ifd: &Ifd) -> Result<Option<Cfa>, String> {
@@ -1025,13 +1070,7 @@ fn orient(rgb: Vec<u16>, w: usize, h: usize, o: u32) -> (Vec<u16>, usize, usize)
 /// Decodes a DNG, TIFF-based or CR3 camera raw to sRGB at the as-shot white balance.
 pub fn decode(b: &[u8]) -> Result<Raw, String> {
     if b.starts_with(fuji::MAGIC) {
-        let (s, mut d, o, diag) = fuji::sensor(b)?;
-        // The RAF header names the model at byte 28; fuji::sensor already set the as-shot white balance.
-        let model = b.get(28..60).map_or(String::new(), |m| String::from_utf8_lossy(m.split(|c| *c == 0).next().unwrap_or_default()).trim().to_string());
-        color(&mut d, &Camera { make: "Fujifilm".into(), model, wb: None });
-        let (rgb, w, h) = fuji::unrotate(render(&s, &d), s.w, s.h, diag);
-        let (rgb, w, h) = orient(rgb, w, h, o);
-        return Ok(Raw { w, h, rgb });
+        return fuji::Split::new(b)?.finish();
     }
     if crate::raw_cr3::is_cr3(b) {
         let m = crate::raw_cr3::decode(b)?;

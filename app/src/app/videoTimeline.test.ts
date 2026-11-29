@@ -96,7 +96,10 @@ test('transitions: fade and cross fade ramp the opacity, black and white fade th
   assert.equal(transitionAt(track(vt, 1), 3).alpha, 0.5);
   vt = setTransition(vt, 1, 'in', { kind: 'fadeWhite', duration: 1 });
   assert.deepEqual(transitionAt(track(vt, 1), 0.5).tint, { color: 255, amount: 0.5 });
-  // The duration clamps to the clip; null removes it.
+  // The duration clamps to the clip, both transitions together too (shared in proportion); null removes it.
+  vt = setTransition(vt, 1, 'in', { kind: 'fade', duration: 10 });
+  assert.ok(Math.abs(track(vt, 1).fadeIn!.duration + track(vt, 1).fadeOut!.duration - 4) < 1e-9);
+  vt = setTransition(vt, 1, 'out', null);
   vt = setTransition(vt, 1, 'in', { kind: 'fade', duration: 10 });
   assert.equal(track(vt, 1).fadeIn!.duration, 4);
   vt = setTransition(vt, 1, 'in', null);
@@ -195,4 +198,29 @@ test('keys play at the source time of the clip under the playhead; cross fade bl
   // Without a neighbour a cross fade ramps like a fade.
   vt = moveClip(vt, 1, 2.5, 1);
   assert.deepEqual(transitionAt(track(vt, 1), 2.75), { alpha: 0.25, tint: null, other: null });
+});
+
+test('transitions shrink with their clip after trims and splits, so the clip still reaches full opacity', () => {
+  let vt = createTimeline([look(1)]);
+  vt = trimOut(vt, 1, 4);
+  vt = setTransition(vt, 1, 'in', { kind: 'fade', duration: 3 });
+  vt = trimOut(vt, 1, 1);
+  assert.equal(track(vt, 1).fadeIn!.duration, 1);
+  assert.equal(transitionAt(track(vt, 1), 0.5).alpha, 0.5);
+  // Both edges: together never longer than the clip.
+  vt = trimOut(vt, 1, 4);
+  vt = setTransition(vt, 1, 'in', { kind: 'fade', duration: 2 });
+  vt = setTransition(vt, 1, 'out', { kind: 'fade', duration: 2 });
+  vt = trimIn(vt, 1, 2);
+  const tr = track(vt, 1);
+  assert.ok(Math.abs(tr.fadeIn!.duration + tr.fadeOut!.duration - 2) < 1e-9, `${tr.fadeIn!.duration} + ${tr.fadeOut!.duration}`);
+  assert.equal(transitionAt(tr, 3).alpha, 1);
+  // Split: the first half keeps the start transition, clamped to its length.
+  vt = createTimeline([look(1)]);
+  vt = setTransition(vt, 1, 'in', { kind: 'fade', duration: 3 });
+  vt = splitClip(vt, 1, 1);
+  assert.equal(clipsOf(track(vt, 1))[0].fadeIn!.duration, 1);
+  // Stored data that was never refitted still renders fitted.
+  const raw = { ...track(createTimeline([look(1)]), 1), out: 1, fadeIn: { kind: 'fade' as const, duration: 3 } };
+  assert.equal(transitionAt(raw, 0.5).alpha, 0.5);
 });

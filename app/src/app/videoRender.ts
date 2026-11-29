@@ -127,8 +127,8 @@ const copyChunk = (c: EncodedVideoChunk | EncodedAudioChunk): MuxChunk => {
 const bytesOf = (d: AllowSharedBufferSource | undefined) =>
   !d ? null : d instanceof ArrayBuffer || d instanceof SharedArrayBuffer ? new Uint8Array(d.slice(0)) : new Uint8Array(d.buffer.slice(d.byteOffset, d.byteOffset + d.byteLength));
 
-// Encodes the mixed track in packets; null when the browser cannot encode this format's audio.
-async function encodeAudio(env: RenderEnv, f: VideoFormat, pcm: AudioBuffer) {
+// Encodes the mixed track in packets; null when the browser cannot encode this format's audio or `signal` aborts.
+async function encodeAudio(env: RenderEnv, f: VideoFormat, pcm: AudioBuffer, signal: AbortSignal) {
   if (!env.AudioEncoder || !env.AudioData) return null;
   const config: AudioEncoderConfig = { codec: audioCodec(f), sampleRate: AUDIO_RATE, numberOfChannels: AUDIO_CHANNELS, bitrate: 160_000,
     ...(f === 'mp4-h264' ? { aac: { format: 'aac' as const } } : {}) };
@@ -143,6 +143,7 @@ async function encodeAudio(env: RenderEnv, f: VideoFormat, pcm: AudioBuffer) {
     enc.configure(config);
     const planes = Array.from({ length: AUDIO_CHANNELS }, (_, c) => pcm.getChannelData(Math.min(c, pcm.numberOfChannels - 1)));
     for (let at = 0; at < pcm.length; at += AUDIO_PACKET) {
+      if (signal.aborted) return null;
       const n = Math.min(AUDIO_PACKET, pcm.length - at), data = new Float32Array(n * AUDIO_CHANNELS);
       planes.forEach((p, c) => data.set(p.subarray(at, at + n), c * n));
       const d = new env.AudioData({ format: 'f32-planar', sampleRate: AUDIO_RATE, numberOfFrames: n, numberOfChannels: AUDIO_CHANNELS, timestamp: Math.round(at / AUDIO_RATE * 1e6), data });
@@ -203,7 +204,9 @@ export async function renderVideo(s: RenderSettings, env: RenderEnv, progress: (
 
   const duration = times.length * frameUs;
   const pcm = s.audio ? await (env.mix ?? ((t, a, b) => mixTrack(t, a, b, { sampleRate: AUDIO_RATE, channels: AUDIO_CHANNELS })))(s.audio, start, start + duration / 1e6) : null;
-  const sound = pcm ? await encodeAudio(env, s.format, pcm) : null;
+  if (signal.aborted) return null;
+  const sound = pcm ? await encodeAudio(env, s.format, pcm, signal) : null;
+  if (signal.aborted) return null;
   if (s.format === 'mp4-h264') {
     if (!avcC) throw new Error('The H.264 encoder gave no decoder configuration.');
     const bytes = muxMp4({

@@ -239,8 +239,18 @@ g.encoding = "BINARY"; g.open("w"); g.write("\\u00e9x"); g.close();
 alert(back + " " + dir.getFiles("*.txt").length + " " + s.exists);
 app.activeDocument.saveAs(s);
 app.activeDocument.saveAs(new File("~/x.png"));
+var jo = new JPEGSaveOptions(); jo.quality = 6;
+app.activeDocument.saveAs(new File(dir + "/shot.png"), jo);
+var p = new File("picked.psd").saveDlg("Save");
+app.activeDocument.saveAs(p, jo);
+app.activeDocument.saveAs(p);
 `, h);
-  assert.deepEqual(h.saved, [['saveTo', 'f:picked.txt'], ['download', 'x.png', 'image/png', 0.92]]);
+  // A picked file receives only its own format: picked.txt and picked.psd with JPEG options save under the format's name.
+  assert.deepEqual(h.saved, [
+    ['save', 'picked.psd'], ['download', 'x.png', 'image/png', 0.92],
+    ['saveTo', null, 'dir', 'shot.jpg', 'image/jpeg', 0.5],
+    ['download', 'picked.jpg', 'image/jpeg', 0.5], ['saveTo', 'f:picked.psd', null, 'picked.psd', null, null],
+  ]);
   assert.equal(h.files['log.txt'], 'a\r\nbc\r\n1\r\n');
   assert.deepEqual(h.log.filter(l => l[0] === 'writeFile').map(l => [l[2], l[3], l[4], [...(l[5] as Uint8Array)]]), [
     [null, null, 'log.txt', [...new TextEncoder().encode('a\r\nbc\r\n1\r\n')]],
@@ -249,4 +259,53 @@ app.activeDocument.saveAs(new File("~/x.png"));
     [null, 'dir', 'notes.txt', [0xe9, 0x78]],
   ]);
   assert.deepEqual(h.alerts, ['é! 3 true']);
+});
+
+// Two open documents; `activate` switches the editor's active one, like the page does.
+function twoDocHost() {
+  const docs: Record<string, { name: string; layers: { id: number; name: string; kind: string; visible: boolean; opacity: number; fill: number; blend: string; clipping: boolean; locks: object }[] }> = {
+    k1: { name: 'a.psd', layers: [{ id: 1, name: 'A', kind: 'pixel', visible: true, opacity: 1, fill: 1, blend: 'normal', clipping: false, locks: {} }] },
+    k2: { name: 'b.psd', layers: [{ id: 2, name: 'B', kind: 'pixel', visible: true, opacity: 1, fill: 1, blend: 'normal', clipping: false, locks: {} }] },
+  };
+  const h = { active: 'k1', activations: [] as string[] } as { active: string; activations: string[]; request: (k: string, op?: string | null, a?: unknown[]) => unknown; docs: typeof docs };
+  h.docs = docs;
+  const info = () => ({
+    key: h.active, name: docs[h.active].name, docId: h.active === 'k1' ? 1 : 2, width: 10, height: 10, resolution: 72, depth: 8, gray: false, mode: null, dirty: false,
+    selection: null, channels: [], paths: [], profile: null, layers: structuredClone(docs[h.active].layers), history: { labels: [], current: 0 },
+    docs: Object.keys(docs).map(k => ({ key: k, name: docs[k].name, active: k === h.active, dirty: false })),
+  });
+  h.request = (kind, op, a = []) => {
+    if (kind === 'document') return info();
+    if (kind === 'activate') { h.active = String(a[0]); h.activations.push(h.active); return info(); }
+    if (kind === 'activeLayer') return docs[h.active].layers[0].id;
+    if (kind === 'newDoc') { docs.k3 = { name: 'c.psd', layers: [{ ...docs.k1.layers[0], id: 3, name: 'C' }] }; h.active = 'k3'; return info(); }
+    if (kind === 'call' && op === 'setProps') { Object.assign(docs[h.active].layers.find(l => l.id === a[0])!, a[1]); return info(); }
+    throw new Error(`unexpected request ${kind} ${op}`);
+  };
+  return h;
+}
+
+test('reading another document does not change the active document', () => {
+  const h = twoDocHost();
+  const { app } = createDom(h, 'es');
+  const [a, b] = app.documents;
+  app.activeDocument = a;
+  assert.equal(b.name, 'b.psd');
+  assert.equal(b.activeLayer.name, 'B');
+  assert.equal(app.activeDocument.name, 'a.psd');
+  app.activeDocument.activeLayer.name = 'A2';
+  assert.deepEqual([h.docs.k1.layers[0].name, h.docs.k2.layers[0].name], ['A2', 'B']);
+  b.activeLayer.name = 'B2';
+  assert.equal(h.docs.k2.layers[0].name, 'B2');
+  assert.equal(app.activeDocument.name, 'a.psd');
+  app.documents.add(10, 10);
+  assert.equal(app.activeDocument.name, 'c.psd');
+});
+
+test('an ExtendScript ends with the editor on the document the script made active', () => {
+  const h = twoDocHost();
+  runExtendScript('var a = app.documents[0], b = app.documents[1]; app.activeDocument = a; var n = b.activeLayer.name;', h as never);
+  assert.equal(h.active, 'k1');
+  assert.throws(() => runExtendScript('app.activeDocument = app.documents[0]; var n = app.documents[1].name; throw new Error("stop");', h as never), /stop/);
+  assert.equal(h.active, 'k1');
 });

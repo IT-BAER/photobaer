@@ -2,11 +2,13 @@
 //! codec (X-Pro2 and later, Bayer and X-Trans line structures) and the 45-degree SuperCCD layouts,
 //! turned into a sensor plane for `render`.
 
-use super::{Cfa, Develop, Sensor, TRUNC, Tiff, unpack};
+use std::borrow::Cow;
+
+use super::{Camera, Cfa, Develop, Raw, Sensor, TRUNC, Tiff, color, orient, render, render_with, unpack};
 
 #[path = "raw_fuji_xtrans.rs"]
 mod xtrans;
-pub(super) use xtrans::demosaic;
+pub(super) use xtrans::{demosaic, fits as xtrans_fits};
 
 pub(super) const MAGIC: &[u8] = b"FUJIFILMCCD-RAW ";
 
@@ -90,6 +92,65 @@ fn orientation(jpeg: &[u8]) -> u32 {
 }
 
 fn parse(b: &[u8]) -> Result<Fuji, String> {
+    parse_head(b)?.finish()
+}
+
+/// A RAF parsed up to its samples; `finish` decodes the compressed blocks not put from elsewhere.
+struct Head<'a> {
+    m: Meta,
+    orient: u32,
+    cfa: Cfa,
+    black: f32,
+    ifd_wb: Option<[f64; 3]>,
+    w: usize,
+    h: usize,
+    bits: usize,
+    samples: Samples<'a>,
+}
+
+enum Samples<'a> {
+    Plain(Vec<u16>),
+    Stream(Stream<'a>),
+}
+
+/// A compressed stream `d`: the byte offset and size of each block, and the columns of the blocks put.
+struct Stream<'a> {
+    hd: Header,
+    d: Cow<'a, [u8]>,
+    at: Vec<(usize, usize)>,
+    cols: Vec<Option<Vec<u16>>>,
+}
+
+impl Head<'_> {
+    fn into_owned(self) -> Head<'static> {
+        let samples = match self.samples {
+            Samples::Plain(v) => Samples::Plain(v),
+            Samples::Stream(s) => Samples::Stream(Stream { hd: s.hd, d: Cow::Owned(s.d.into_owned()), at: s.at, cols: s.cols }),
+        };
+        Head { m: self.m, orient: self.orient, cfa: self.cfa, black: self.black, ifd_wb: self.ifd_wb, w: self.w, h: self.h, bits: self.bits, samples }
+    }
+
+    fn finish(self) -> Result<Fuji, String> {
+        let Head { m, orient, cfa, black, ifd_wb, w, h, bits, samples } = self;
+        let raw = match samples {
+            Samples::Plain(v) => v,
+            Samples::Stream(s) => {
+                let mut out = vec![0u16; w * h];
+                for (blk, cols) in s.cols.into_iter().enumerate() {
+                    let cols = match cols {
+                        Some(c) => c,
+                        None => decode_block(&s.hd, &s.d, &s.d[s.at[blk].0..][..s.at[blk].1], &cfa, blk)?,
+                    };
+                    place(&s.hd, &mut out, blk, &cols);
+                }
+                out
+            }
+        };
+        fuji_from(m, orient, cfa, black, ifd_wb, w, h, raw, bits)
+    }
+}
+
+fn parse_head(b: &[u8]) -> Result<Head<'_>, String> {
     if !b.starts_with(MAGIC) {
         return Err("not a RAF file".into());
     }
@@ -121,12 +182,13 @@ fn parse(b: &[u8]) -> Result<Fuji, String> {
         Some(_) => return Err("invalid X-Trans pattern in the RAF file".into()),
         None => [0, 1, 1, 2].into(),
     };
-    let (w, h, raw, bits) = if let Some(hd) = comp_header(data) {
+    let (w, h, samples, bits) = if let Some(hd) = comp_header(data) {
         if hd.xtrans != (cfa.n == 6) {
             return Err("the RAF compression does not match its color filter".into());
         }
-        let raw = decompress(&hd, data, &cfa)?;
-        (hd.w, hd.h, raw, hd.bits as usize)
+        let at = blocks(&hd, data)?;
+        let (w, h, bits) = (hd.w, hd.h, hd.bits as usize);
+        (w, h, Samples::Stream(Stream { cols: vec![None; at.len()], hd, d: Cow::Borrowed(data), at }), bits)
     } else {
         let (w, h) = dims.filter(|(w, h)| *w >= 2 && *h >= 2).ok_or("the RAF file has no raw size")?;
         let n = w.checked_mul(h).filter(|n| *n <= 1 << 28).ok_or("the raw image is too large")?;
@@ -145,8 +207,14 @@ fn parse(b: &[u8]) -> Result<Fuji, String> {
             _ => unpack(data, w, h, packed, false, &mut raw),
         }
         let max = raw.iter().copied().max().unwrap_or(0);
-        (w, h, raw, bps.unwrap_or((16 - max.leading_zeros() as usize).max(12)))
+        (w, h, Samples::Plain(raw), bps.unwrap_or((16 - max.leading_zeros() as usize).max(12)))
     };
+    Ok(Head { m, orient, cfa, black, ifd_wb, w, h, bits, samples })
+}
+
+// The rest of `parse` once the samples are decoded.
+#[allow(clippy::too_many_arguments)]
+fn fuji_from(m: Meta, orient: u32, cfa: Cfa, black: f32, ifd_wb: Option<[f64; 3]>, w: usize, h: usize, raw: Vec<u16>, bits: usize) -> Result<Fuji, String> {
     let (w, h, raw, cfa, diag) = if m.rotated { superccd(&m, w, h, &raw)? } else { (w, h, raw, cfa, None) };
     let (mut fuji, mut wb) = (Fuji { w, h, data: raw, black, white: ((1u32 << bits.min(16)) - 1) as f32, wb: None, cfa, orient, diag }, None);
     if let Some([g, r, _, b]) = m.wb.filter(|v| v[0] > 0 && v[1] > 0 && v[3] > 0) {
@@ -244,7 +312,10 @@ pub(super) fn unrotate(rgb: Vec<u16>, w: usize, h: usize, diag: Option<usize>) -
 /// The sensor plane and develop settings of a RAF, its TIFF orientation and, for SuperCCD, the
 /// diagonal for `unrotate`.
 pub(super) fn sensor(b: &[u8]) -> Result<(Sensor, Develop, u32, Option<usize>), String> {
-    let f = parse(b)?;
+    Ok(sensor_of(parse(b)?))
+}
+
+fn sensor_of(f: Fuji) -> (Sensor, Develop, u32, Option<usize>) {
     let range = (f.white - f.black).max(1.0);
     let v: Vec<f32> = f.data.iter().map(|s| (f32::from(*s) - f.black) / range).collect();
     let wb = f.wb.unwrap_or_else(|| {
@@ -262,7 +333,207 @@ pub(super) fn sensor(b: &[u8]) -> Result<(Sensor, Develop, u32, Option<usize>), 
         mean.map(|m| (hi / m) as f32)
     });
     let id = [[1.0, 0.0, 0.0], [0.0, 1.0, 0.0], [0.0, 0.0, 1.0]];
-    Ok((Sensor { w: f.w, h: f.h, spp: 1, v, cfa: Some(f.cfa) }, Develop { wb, m: id, gain: 1.0 }, f.orient, f.diag))
+    (Sensor { w: f.w, h: f.h, spp: 1, v, cfa: Some(f.cfa) }, Develop { wb, m: id, gain: 1.0 }, f.orient, f.diag)
+}
+
+/// A RAF decoded in steps that can run elsewhere: the blocks of a compressed stream (`block_input`
+/// through `raf_block`, then `put_block`), `develop` to the sensor plane, then the bands of output rows
+/// of an X-Trans demosaic (`band_input` through `xtrans_band`, then `put_band`). `develop` and `finish`
+/// compute what was not put, so the image equals `decode`'s.
+pub struct Split {
+    head: Option<Head<'static>>,
+    model: String,
+    dev: Option<Bands>,
+}
+
+impl Split {
+    pub fn new(b: &[u8]) -> Result<Split, String> {
+        if !b.starts_with(MAGIC) {
+            return Err("not a RAF file".into());
+        }
+        // The RAF header names the model at byte 28.
+        let model = b.get(28..60).map_or(String::new(), |m| String::from_utf8_lossy(m.split(|c| *c == 0).next().unwrap_or_default()).trim().to_string());
+        Ok(Split { head: Some(parse_head(b)?.into_owned()), model, dev: None })
+    }
+
+    fn stream(&self) -> Option<&Stream<'static>> {
+        match &self.head.as_ref()?.samples {
+            Samples::Stream(s) => Some(s),
+            Samples::Plain(_) => None,
+        }
+    }
+
+    /// The compressed blocks still to decode (none after `develop`).
+    pub fn blocks(&self) -> usize {
+        self.stream().map_or(0, |s| s.at.len())
+    }
+
+    /// The stream header, block sizes and bases `raf_block` needs.
+    pub fn block_head(&self) -> &[u8] {
+        self.stream().map_or(&[][..], |s| &s.d[..s.at.first().map_or(0, |a| a.0)])
+    }
+
+    pub fn block_input(&self, i: usize) -> Result<&[u8], String> {
+        let s = self.stream().filter(|s| i < s.at.len()).ok_or("no such RAF block")?;
+        Ok(&s.d[s.at[i].0..][..s.at[i].1])
+    }
+
+    /// The color pattern of the stream (2x2 or 6x6) `raf_block` needs.
+    pub fn block_pattern(&self) -> &[u8] {
+        self.head.as_ref().map_or(&[][..], |h| &h.cfa.p)
+    }
+
+    /// Stores the `raf_block` result of block `i`.
+    pub fn put_block(&mut self, i: usize, cols: &[u16]) -> Result<(), String> {
+        let Some(Head { samples: Samples::Stream(s), .. }) = &mut self.head else { return Err("no such RAF block".into()) };
+        if i >= s.at.len() {
+            return Err("no such RAF block".into());
+        }
+        if cols.len() != s.hd.h * BLOCK.min(s.hd.w - i * BLOCK) {
+            return Err("the RAF block has the wrong size".into());
+        }
+        s.cols[i] = Some(cols.to_vec());
+        Ok(())
+    }
+
+    /// Decodes the blocks not put and makes the sensor plane the bands read.
+    pub fn develop(&mut self) -> Result<(), String> {
+        if let Some(head) = self.head.take() {
+            let (s, mut d, orient, diag) = sensor_of(head.finish()?);
+            // `sensor_of` already set the as-shot white balance.
+            color(&mut d, &Camera { make: "Fujifilm".into(), model: std::mem::take(&mut self.model), wb: None });
+            let bands = if s.cfa.as_ref().is_some_and(|p| p.n == 6) && xtrans::fits(s.w, s.h) { s.h.div_ceil(xtrans::BAND) } else { 0 };
+            self.dev = Some(Bands { s, d, orient, diag, rgb: Vec::new(), done: vec![false; bands] });
+        }
+        Ok(())
+    }
+
+    fn dev(&self) -> Result<&Bands, String> {
+        self.dev.as_ref().ok_or_else(|| "the RAF is not developed".into())
+    }
+
+    /// The sensor width and height (after `develop`).
+    pub fn size(&self) -> Result<(usize, usize), String> {
+        self.dev().map(|b| (b.s.w, b.s.h))
+    }
+
+    /// The X-Trans bands (none before `develop`).
+    pub fn bands(&self) -> usize {
+        self.dev.as_ref().map_or(0, |b| b.done.len())
+    }
+
+    /// The output rows `y0..y1` of band `i`.
+    pub fn rows(&self, i: usize) -> Result<(usize, usize), String> {
+        self.dev()?.rows(i)
+    }
+
+    /// The mosaic rows band `i` reads (for `xtrans_band`).
+    pub fn band_input(&self, i: usize) -> Result<&[f32], String> {
+        let b = self.dev()?;
+        let (y0, y1) = b.rows(i)?;
+        let (r0, r1) = xtrans::band_rows(b.s.h, y0, y1);
+        Ok(&b.s.v[r0 * b.s.w..r1 * b.s.w])
+    }
+
+    /// The 6x6 pattern (0 red, 1 green, 2 blue) and white balance `xtrans_band` needs.
+    pub fn pattern(&self) -> Result<(&[u8], [f32; 3]), String> {
+        self.dev().map(|b| (b.s.cfa.as_ref().map_or(&[][..], |p| &p.p[..]), b.d.wb))
+    }
+
+    /// Stores the `xtrans_band` result of band `i`.
+    pub fn put_band(&mut self, i: usize, data: &[f32]) -> Result<(), String> {
+        let b = self.dev.as_mut().ok_or("the RAF is not developed")?;
+        let (y0, y1) = b.rows(i)?;
+        let (o, n) = (y0 * b.s.w * 3, (y1 - y0) * b.s.w * 3);
+        if data.len() != n {
+            return Err("the X-Trans band has the wrong size".into());
+        }
+        b.rgb.resize(b.s.w * b.s.h * 3, 0.0);
+        b.rgb[o..o + n].copy_from_slice(data);
+        b.done[i] = true;
+        Ok(())
+    }
+
+    /// The developed image, decoding and demosaicing what was not put.
+    pub fn finish(mut self) -> Result<Raw, String> {
+        self.develop()?;
+        let mut b = self.dev.take().ok_or("the RAF is not developed")?;
+        let (w, h) = (b.s.w, b.s.h);
+        let rgb = match &b.s.cfa {
+            Some(p) if !b.done.is_empty() => {
+                b.rgb.resize(w * h * 3, 0.0);
+                for i in 0..b.done.len() {
+                    if !b.done[i] {
+                        let (y0, y1) = b.rows(i)?;
+                        let (r0, r1) = xtrans::band_rows(h, y0, y1);
+                        xtrans::demosaic_into(&b.s.v[r0 * w..r1 * w], w, h, p, b.d.wb, y0, y1, &mut b.rgb[y0 * w * 3..y1 * w * 3]);
+                    }
+                }
+                render_with(&b.s, &b.d, Some(&b.rgb))
+            }
+            _ => render(&b.s, &b.d),
+        };
+        let (rgb, w, h) = unrotate(rgb, w, h, b.diag);
+        let (rgb, w, h) = orient(rgb, w, h, b.orient);
+        Ok(Raw { w, h, rgb })
+    }
+}
+
+/// The developed sensor plane of a `Split` and its X-Trans bands (the demosaic allocated by the first).
+struct Bands {
+    s: Sensor,
+    d: Develop,
+    orient: u32,
+    diag: Option<usize>,
+    rgb: Vec<f32>,
+    done: Vec<bool>,
+}
+
+impl Bands {
+    fn rows(&self, i: usize) -> Result<(usize, usize), String> {
+        if i >= self.done.len() {
+            return Err("no such X-Trans band".into());
+        }
+        Ok((i * xtrans::BAND, ((i + 1) * xtrans::BAND).min(self.s.h)))
+    }
+}
+
+/// Block `index` of a compressed RAF stream from `Split::block_head`, `block_input` and `block_pattern`:
+/// its columns, all rows, for `put_block`.
+pub fn raf_block(head: &[u8], bits: &[u8], pattern: &[u8], index: usize) -> Result<Vec<u16>, String> {
+    let bad = || "invalid RAF block".to_string();
+    let hd = comp_header(head).ok_or_else(bad)?;
+    let n = match pattern.len() {
+        4 => 2,
+        36 => 6,
+        _ => return Err(bad()),
+    };
+    if index >= hd.blocks || hd.xtrans != (n == 6) || pattern.iter().any(|c| *c > 2) || hd.w.checked_mul(hd.h).is_none_or(|n| n > 1 << 28) {
+        return Err(bad());
+    }
+    let (at, stride) = bases_at(&hd);
+    if be32(head, 16 + index * 4)? != bits.len() || (!hd.lossless && head.len() < at + hd.blocks * stride) {
+        return Err(bad());
+    }
+    decode_block(&hd, head, bits, &Cfa { n, p: pattern.to_vec() }, index)
+}
+
+/// The demosaic of output rows `y0..y1` (band boundaries of `Split`) of a `w` x `h` X-Trans mosaic, from
+/// its rows that `Split::band_input` gives; `cfa` the 6x6 pattern and `wb` the white balance of `Split::pattern`.
+pub fn xtrans_band(rows: &[f32], w: usize, h: usize, cfa: &[u8], wb: [f32; 3], y0: usize, y1: usize) -> Result<Vec<f32>, String> {
+    let bad = || "invalid X-Trans band".to_string();
+    let edge = |y: usize| y % xtrans::BAND == 0 || y == h;
+    if !xtrans::fits(w, h) || cfa.len() != 36 || cfa.iter().any(|c| *c > 2) || y0 >= y1 || y1 > h || !edge(y0) || !edge(y1) {
+        return Err(bad());
+    }
+    w.checked_mul(h).and_then(|n| n.checked_mul(3)).ok_or_else(bad)?;
+    let (r0, r1) = xtrans::band_rows(h, y0, y1);
+    if (r1 - r0).checked_mul(w) != Some(rows.len()) {
+        return Err(bad());
+    }
+    let mut out = vec![0f32; (y1 - y0) * w * 3];
+    xtrans::demosaic_into(rows, w, h, &Cfa { n: 6, p: cfa.to_vec() }, wb, y0, y1, &mut out);
+    Ok(out)
 }
 
 // ---- Compressed RAF (lossless and lossy) ----
@@ -600,41 +871,75 @@ fn advance(p: &Params, buf: &mut [u16]) {
     }
 }
 
+#[cfg(test)]
 fn decompress(hd: &Header, d: &[u8], cfa: &Cfa) -> Result<Vec<u16>, String> {
-    let p = Params::new(hd.xtrans, hd.bits, hd.lossless);
+    let mut out = vec![0u16; hd.w * hd.h];
+    for (blk, (o, n)) in blocks(hd, d)?.into_iter().enumerate() {
+        place(hd, &mut out, blk, &decode_block(hd, d, &d[o..o + n], cfa, blk)?);
+    }
+    Ok(out)
+}
+
+// Block sizes, then (lossy) one quantization base per 6-row group and block, each padded to 16 bytes:
+// where the bases start and the stride of a block's bases.
+fn bases_at(hd: &Header) -> (usize, usize) {
+    (16 + (hd.blocks * 4).div_ceil(16) * 16, (hd.h / 6).div_ceil(16) * 16)
+}
+
+/// The byte offset and size of each block of compressed stream `d`.
+fn blocks(hd: &Header, d: &[u8]) -> Result<Vec<(usize, usize)>, String> {
     let n = hd.w.checked_mul(hd.h).filter(|n| *n <= 1 << 28).ok_or("the raw image is too large")?;
     if d.len().saturating_mul(8) < n {
         return Err(TRUNC.into());
     }
-    // Block sizes, then (lossy) one quantization base per 6-row group and block, each padded to 16 bytes.
+    let (mut off, stride) = bases_at(hd);
+    if !hd.lossless {
+        off += get(d, off, hd.blocks * stride)?.len();
+    }
+    (0..hd.blocks)
+        .map(|blk| {
+            let size = be32(d, 16 + blk * 4)?;
+            get(d, off, size)?;
+            off += size;
+            Ok((off - size, size))
+        })
+        .collect()
+}
+
+/// Columns `blk * BLOCK..` (all rows, `BLOCK` wide or to the edge) of the stream whose header, block
+/// sizes and bases start `head`, from the block's bytes `bits`.
+fn decode_block(hd: &Header, head: &[u8], bits: &[u8], cfa: &Cfa, blk: usize) -> Result<Vec<u16>, String> {
+    let p = Params::new(hd.xtrans, hd.bits, hd.lossless);
+    let (at, stride) = bases_at(hd);
     let lines = hd.h / 6;
-    let stride = lines.div_ceil(16) * 16;
-    let mut off = 16 + (hd.blocks * 4).div_ceil(16) * 16;
-    let bases = if hd.lossless { &[][..] } else { get(d, off, hd.blocks * stride)? };
-    off += bases.len();
-    let mut out = vec![0u16; n];
-    for blk in 0..hd.blocks {
-        let size = be32(d, 16 + blk * 4)?;
-        let mut bits = BitIn { b: get(d, off, size)?, pos: 0, bit: 0 };
-        off += size;
-        let bw = BLOCK.min(hd.w - blk * BLOCK);
-        let mut st = Block::new(&p);
-        for g in 0..lines {
-            if !hd.lossless {
-                st.base(&p, i32::from(bases[blk * stride + g]), g == 0);
-            }
-            group(&mut bits, &p, &mut st)?;
-            for r in 0..6 {
-                let row = &mut out[(g * 6 + r) * hd.w + blk * BLOCK..][..bw];
-                for (x, v) in row.iter_mut().enumerate() {
-                    let (line, pos) = slot(&p, cfa, r, x);
-                    *v = st.buf[line * (p.lw + 2) + 1 + pos];
-                }
-            }
-            advance(&p, &mut st.buf);
+    let bases = if hd.lossless { &[][..] } else { get(head, at, hd.blocks * stride)? };
+    let mut bits = BitIn { b: bits, pos: 0, bit: 0 };
+    let bw = BLOCK.min(hd.w - blk * BLOCK);
+    let mut out = vec![0u16; hd.h * bw];
+    let mut st = Block::new(&p);
+    for g in 0..lines {
+        if !hd.lossless {
+            st.base(&p, i32::from(bases[blk * stride + g]), g == 0);
         }
+        group(&mut bits, &p, &mut st)?;
+        for r in 0..6 {
+            let row = &mut out[(g * 6 + r) * bw..][..bw];
+            for (x, v) in row.iter_mut().enumerate() {
+                let (line, pos) = slot(&p, cfa, r, x);
+                *v = st.buf[line * (p.lw + 2) + 1 + pos];
+            }
+        }
+        advance(&p, &mut st.buf);
     }
     Ok(out)
+}
+
+// Copies the `decode_block` columns of block `blk` into the image.
+fn place(hd: &Header, out: &mut [u16], blk: usize, cols: &[u16]) {
+    let bw = BLOCK.min(hd.w - blk * BLOCK);
+    for (row, src) in out.chunks_exact_mut(hd.w).zip(cols.chunks_exact(bw)) {
+        row[blk * BLOCK..][..bw].copy_from_slice(src);
+    }
 }
 
 #[cfg(test)]

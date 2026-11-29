@@ -42,8 +42,15 @@ const noKeys = (): Keys => ({ position: null, opacity: null, style: null });
 const EPS = 1e-9;
 /** Every clip of the track in time order (the first is the track's own fields). */
 export const clipsOf = (tr: Track): Clip[] => [{ start: tr.start, in: tr.in, out: tr.out, fadeIn: tr.fadeIn, fadeOut: tr.fadeOut }, ...(tr.rest ?? [])];
+/** `c` with each transition no longer than the clip and both together no longer than it (shortened in proportion). */
+function fitTransitions(c: Clip): Clip {
+  const len = c.out - c.in, a = Math.min(c.fadeIn?.duration ?? 0, len), b = Math.min(c.fadeOut?.duration ?? 0, len);
+  const k = a + b > len ? len / (a + b) : 1;
+  if (a === (c.fadeIn?.duration ?? 0) && b === (c.fadeOut?.duration ?? 0) && k === 1) return c;
+  return { ...c, fadeIn: c.fadeIn && { ...c.fadeIn, duration: a * k }, fadeOut: c.fadeOut && { ...c.fadeOut, duration: b * k } };
+}
 function withClips(tr: Track, clips: Clip[]): Track {
-  const [c, ...more] = clips.toSorted((a, b) => a.start - b.start), { rest: _, ...base } = tr;
+  const [c, ...more] = clips.map(fitTransitions).toSorted((a, b) => a.start - b.start), { rest: _, ...base } = tr;
   return more.length ? { ...base, ...c, rest: more } : { ...base, ...c };
 }
 /** The end of a clip, or of a track's last clip. */
@@ -116,7 +123,7 @@ export function transitionAt(tr: Track, t: number): { alpha: number; tint: { col
   let alpha = 1, tint: { color: 0 | 255; amount: number } | null = null, other: number | null = null;
   const cs = clipsOf(tr), i = cs.findIndex(c => covers(c, t));
   if (i < 0) return { alpha, tint, other };
-  const c = cs[i], u = t - c.start, len = c.out - c.in;
+  const c = fitTransitions(cs[i]), u = t - c.start, len = c.out - c.in;
   const apply = (x: Transition | null, p: number, side: number) => {
     if (!x || p >= 1 || p < 0) return;
     if (x.kind === 'fade' || x.kind === 'crossFade') {

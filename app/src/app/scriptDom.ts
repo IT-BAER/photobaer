@@ -387,7 +387,8 @@ const byName = <T extends { name: string }>(items: T[], what: string) => (name: 
   return hit;
 };
 
-export interface DomFile { name: string; _token?: string }
+/** `_dir`: the picked folder the file is in, when it has no file token yet. */
+export interface DomFile { name: string; _token?: string; _dir?: string }
 const baseName = (f: unknown) => String((f as DomFile)?.name ?? f ?? '').split(/[\\/]/).pop()!;
 
 export class Dom {
@@ -400,10 +401,26 @@ export class Dom {
   E: Record<string, Record<string, unknown>>;
   constructor(host: ScriptHost, flavor: Flavor) { this.host = host; this.flavor = flavor; this.E = enums(flavor); this.displayDialogs = this.E.DialogModes.ALL; }
 
+  // The script's active document (app.activeDocument =, or a new, opened or duplicated one). Reading another
+  // document activates it in the editor for the read only: Photoshop reads never switch documents.
+  active: string | null = null;
+  known = new Set<string>();
+  track(d: DocInfo | null): DocInfo | null {
+    if (!d) return d;
+    const fresh = !this.known.has(d.key);
+    this.known = new Set(d.docs.map(t => t.key));
+    if (fresh || !this.active || !this.known.has(this.active)) this.active = d.key;
+    return d;
+  }
   info(): DocInfo | null {
-    if (this.doc === undefined) this.doc = this.host.request('document') as DocInfo | null;
+    if (this.doc === undefined) this.doc = this.track(this.host.request('document') as DocInfo | null);
     if (this.doc) unitResolution = this.doc.resolution || 72;
     return this.doc;
+  }
+  // The script's active document, made the editor's active one again after reads of other documents.
+  current(): DocInfo | null {
+    const d = this.info();
+    return d && this.active && d.key !== this.active && d.docs.some(t => t.key === this.active) ? this.ensure(this.active) : d;
   }
   need(): DocInfo {
     const d = this.info();
@@ -415,18 +432,18 @@ export class Dom {
     const d = this.need();
     if (d.key === key) return d;
     if (!d.docs.some(t => t.key === key)) throw new Error('The document was closed.');
-    this.doc = this.host.request('activate', null, [key]) as DocInfo;
+    this.doc = this.track(this.host.request('activate', null, [key]) as DocInfo);
     return this.need();
   }
   call(key: string, op: string, ...args: unknown[]): V {
     this.ensure(key);
     const r = this.host.request('call', op, args);
-    this.doc = isDocInfo(r) ? r : undefined;
+    this.doc = isDocInfo(r) ? this.track(r) : undefined;
     return r;
   }
   request(kind: string, args: unknown[] = []): V {
     const r = this.host.request(kind, null, args);
-    this.doc = isDocInfo(r) ? r : undefined;
+    this.doc = isDocInfo(r) ? this.track(r) : undefined;
     return r;
   }
 
@@ -1060,9 +1077,12 @@ export class Document extends Base {
   }
   _saveAs(file: unknown, options?: unknown) {
     this._dom.ensure(this.key);
-    const t = saveTarget(file, options, this.name), token = (file as DomFile)?._token;
-    // A file from the save picker is written in place (format from its name); other targets download.
-    if (token && this._dom.request('saveTo', [token]) !== null) return;
+    const t = saveTarget(file, options, this.name), dir = (file as DomFile)?._dir;
+    // A picked file of the saved format, or a file in a picked folder, is written in place (image types with their
+    // quality); other targets download under the format's name, so no file holds another format's bytes.
+    const ext = (n: string) => ({ jpeg: 'jpg', tiff: 'tif' } as Record<string, string>)[/\.([^.]+)$/.exec(n)?.[1]?.toLowerCase() ?? ''] ?? /\.([^.]+)$/.exec(n)?.[1]?.toLowerCase();
+    const token = ext(baseName(file)) === ext(t.name) ? (file as DomFile)?._token : undefined;
+    if ((token || dir) && this._dom.request('saveTo', [token ?? null, dir ?? null, t.name, t.type ?? null, t.type ? t.quality ?? 0.92 : null]) !== null) return;
     if (t.type) this._dom.request('download', [t.name, t.type, t.quality ?? 0.92]);
     else this._dom.request('save', [t.name]);
   }
@@ -1186,13 +1206,14 @@ export class Application extends Base {
   get build() { return 'photobaer'; }
   get locale() { return typeof navigator === 'undefined' ? 'en_US' : navigator.language.replace('-', '_'); }
   get activeDocument(): V {
-    const d = this._dom.info();
+    const d = this._dom.current();
     if (!d) { if (this._dom.flavor === 'uxp') return null; throw new Error('There is no open document.'); }
     return this._dom.view(new Document(this._dom, d.key));
   }
   set activeDocument(doc: V) {
     if (!(doc instanceof Document)) throw new Error('activeDocument: expected a document.');
     this._dom.ensure(doc.key);
+    this._dom.active = doc.key;
   }
   get documents() {
     const d = this._dom.info();
@@ -1248,7 +1269,7 @@ export class Application extends Base {
   refresh() {}
   beep() {}
   // Plays action `action` of set `set` from the Actions panel on the active document.
-  doAction(action: unknown, set: unknown) { this._dom.request('doAction', [String(action), String(set)]); }
+  doAction(action: unknown, set: unknown) { this._dom.current(); this._dom.request('doAction', [String(action), String(set)]); }
   // UXP: the Actions panel's sets and actions, each with play().
   get actionTree() {
     const tree = this._dom.host.request('actionTree') as { name: string; actions: string[] }[];
@@ -1359,6 +1380,7 @@ function layerDesc(dom: Dom, doc: Document, id: number): Desc {
 // Runs one event descriptor; returns the result descriptor.
 export function playDescriptor(dom: Dom, desc: Desc): Desc {
   const ev = String(desc._obj ?? '');
+  dom.current();
   const app = new Application(dom);
   const doc = () => { const d = dom.need(); return new Document(dom, d.key); };
   const cls = refClass(desc._target ?? desc.null);

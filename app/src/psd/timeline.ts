@@ -104,7 +104,7 @@ function fromAt(v: { tracks: { at: number }[] } & object, ids: number[]): unknow
 }
 
 /** Sets resource 1075 and the top-level layers' timelines (and their layer ids, which LyrI refers to) on `psd`, whose
- * `children` mirror `nodes`, and returns the private resource (null when no track maps to a top-level layer). */
+ * `children` mirror `nodes`, and returns the private resource (its `base` null when no track maps to a top-level layer). */
 export function timelineOut(psd: Psd, nodes: { id: number }[], vt: VideoTimeline, audio: StoredAudio | null): Uint8Array | null {
   const r = rateOf(vt.fps), ids = nodes.map(n => n.id);
   const children = psd.children ?? [];
@@ -132,8 +132,7 @@ export function timelineOut(psd: Psd, nodes: { id: number }[], vt: VideoTimeline
   };
   const top: [Layer, number][] = children.map((l, k) => [l, ids[k]]);
   const ps = fromPhotoshop(psd.imageResources.timelineInformation, top);
-  if (!ps) return null;
-  const base = JSON.stringify(toAt(ps, ids));
+  const base = ps && JSON.stringify(toAt(ps, ids));
   const blobs: Uint8Array[] = [];
   const meta = audio && audioMeta(audio, c => blobs.push(c.bytes) - 1);
   return pack({ photobaer: 'timeline', version: VERSION, video: toAt(vt, ids), audio: meta, sizes: blobs.map(b => b.length), base }, blobs);
@@ -182,14 +181,19 @@ export function timelineIn(psd: Psd, top: [Layer, number][], bytes: Uint8Array, 
     const video = p && isObj(p.json.video) && Array.isArray(p.json.video.tracks) ? parseVideoTimeline(fromAt(p.json.video as never, ids)) : null;
     const meta = p?.json.audio === null ? null : parseAudioMeta(p?.json.audio);
     const sizes = p?.json.sizes;
-    if (!p || !video || (p.json.audio !== null && !meta) || !Array.isArray(sizes) || !sizes.every(n => Number.isInteger(n) && n >= 0)) { warn(LOST); return null; }
-    if (!ps || JSON.stringify(toAt(ps, ids)) !== p.json.base) {
+    // One blob per clip at most, all inside the block: a crafted list cannot make the offsets below costly or wrong.
+    const starts: number[] = [];
+    let end = 0;
+    if (p && Array.isArray(sizes) && sizes.length <= (meta?.clips.length ?? 0)) {
+      for (const n of sizes) { if (!Number.isInteger(n) || n < 0) break; starts.push(end); end += n; }
+    }
+    if (!p || !video || (p.json.audio !== null && !meta) || !Array.isArray(sizes) || starts.length !== sizes.length || end > p.blob.length) { warn(LOST); return null; }
+    if ((ps ? JSON.stringify(toAt(ps, ids)) : null) !== p.json.base) {
       warn('the video timeline was changed in another app: transitions and photobaer settings were not kept');
       return ps && { video: ps, audio: null };
     }
     let audio: StoredAudio | null = null;
     if (meta) {
-      const starts = sizes.map((_, i) => sizes.slice(0, i).reduce((a: number, b: number) => a + b, 0));
       const got = withBytes(meta, ref => {
         const i = ref as number;
         return Number.isInteger(i) && i >= 0 && i < sizes.length && starts[i] + sizes[i] <= p.blob.length ? p.blob.slice(starts[i], starts[i] + sizes[i]) : null;

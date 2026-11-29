@@ -52,18 +52,20 @@ export async function runUxp(text: string, host: ScriptHost, opts: UxpOptions = 
   const entry = (p: PickedFile | { name: string; token?: string; dir?: string }) => {
     const e = {
       name: p.name, nativePath: p.name, isFile: true, isFolder: false, isEntry: true, _token: p.token as string | undefined,
+      _dir: 'dir' in p ? p.dir : undefined,
       read: async (o?: { format?: unknown }) => {
         if (!e._token) throw new Error(`Cannot read "${p.name}": it was not picked.`);
         if (o?.format === 'binary') throw new NotSupported('reading a file as binary');
         return String(host.request('readFile', null, [e._token]));
       },
-      // A string writes UTF-8, an ArrayBuffer or typed array its bytes; `append` adds to the file's text. Returns the bytes written.
+      // A string writes UTF-8, an ArrayBuffer or typed array its bytes; `append` adds to the file's bytes. Returns the bytes written.
       write: async (data: unknown, o?: { append?: boolean }) => {
         let bytes = typeof data === 'string' ? encodeText(data) : data instanceof ArrayBuffer ? new Uint8Array(data)
           : ArrayBuffer.isView(data) ? new Uint8Array(data.buffer, data.byteOffset, data.byteLength) : null;
         if (!bytes) throw new Error('write: expected a string or an ArrayBuffer.');
         if (o?.append && e._token) {
-          const old = encodeText(String(host.request('readFile', null, [e._token])));
+          const old = host.request('readBytes', null, [e._token]);
+          if (!(old instanceof Uint8Array)) throw new Error(`Cannot append to "${p.name}": it could not be read.`);
           const all = new Uint8Array(old.length + bytes.length);
           all.set(old); all.set(bytes, old.length);
           bytes = all;
@@ -163,5 +165,11 @@ export async function runUxp(text: string, host: ScriptHost, opts: UxpOptions = 
   } catch (e) {
     throw new Error(`Syntax error: ${e instanceof Error ? e.message : String(e)}`);
   }
-  await fn(require, module, module.exports, con);
+  try {
+    await fn(require, module, module.exports, con);
+  } catch (e) {
+    try { dom.current(); } catch { /* the script's error wins */ }
+    throw e;
+  }
+  dom.current();
 }

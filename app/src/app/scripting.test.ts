@@ -190,6 +190,8 @@ test('script file requests: save picker, folder picker, listing, text writes and
   assert.deepEqual(await answer('writeFile', null, [saved.token, null, 'log.txt', bytes('hello')]), saved);
   assert.equal(store['log.txt'], 'hello');
   assert.equal(await answer('readFile', null, [saved.token]), 'hello');
+  const raw = new Map([['d1', new File([new Uint8Array([0xff, 0, 0x80])], 'b.bin')]]);
+  assert.deepEqual(await syncAnswer(d, raw)('readBytes', null, ['d1']), new Uint8Array([0xff, 0, 0x80]));
   const folder = await answer('folderDialog', null, ['Pick']) as { token: string };
   const list = await answer('listFolder', null, [folder.token]) as { name: string; token: string }[];
   assert.deepEqual(list.map(e => e.name), ['a.txt', 'log.txt']);
@@ -199,11 +201,13 @@ test('script file requests: save picker, folder picker, listing, text writes and
   await answer('writeFile', null, [null, null, 'other.txt', bytes('o')]);
   assert.deepEqual(asked, ['log.txt', 'other.txt']);
   assert.equal(store['other.txt'], 'o');
-  const saves: string[] = [];
-  d.saveTo = async h => { saves.push(h.name); };
+  const saves: unknown[] = [];
+  d.saveTo = async (h, image) => { saves.push([h.name, image ?? null]); };
   assert.equal(await answer('saveTo', null, ['p1']), null);
   await answer('saveTo', null, [saved.token]);
-  assert.deepEqual(saves, ['log.txt']);
+  await answer('saveTo', null, [null, folder.token, 'shot.jpg', 'image/jpeg', 0.5]);
+  assert.deepEqual(saves, [['log.txt', null], ['shot.jpg', { type: 'image/jpeg', quality: 0.5 }]]);
+  for (const bad of ['..', '.', '', 'a/b.jpg', 'a\\b.jpg']) await assert.rejects(answer('saveTo', null, [null, folder.token, bad, null, null]), /file name/);
   const plain = deps();
   const fallback = syncAnswer(plain.d, new Map());
   assert.deepEqual(await fallback('writeFile', null, [null, null, 'x.txt', bytes('x')]), { name: 'x.txt' });

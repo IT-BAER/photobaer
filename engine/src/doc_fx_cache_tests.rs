@@ -334,6 +334,69 @@ fn vector_mask(feather: f64, inverted: bool) -> String {
     .to_string()
 }
 
+/// The tiles of `level` and the effect plane renders they took.
+fn level_renders(d: &Document, level: u32, legacy: bool) -> (Vec<Vec<f32>>, usize) {
+    FX_LEGACY.with(|c| c.set(legacy));
+    FX_RENDERS.with(|c| c.set(0));
+    let (nx, ny) = d.level_tiles(level);
+    let out = (0..ny).flat_map(|ty| (0..nx).map(move |tx| (tx, ty))).map(|(tx, ty)| Document::run_program(&d.program(level, tx, ty).unwrap())).collect();
+    FX_LEGACY.with(|c| c.set(false));
+    (out, fx_renders())
+}
+
+// Vector masks feathered past `FEATHER_MAX` (80 px: 80 and 40 level px at levels 0 and 1) or reaching
+// past the canvas edge: a move by whole level px reuses every effect window, and every tile after
+// any move equals a new document's with the same moves and nothing cached, and the per-tile path.
+#[test]
+fn vector_masks_past_the_feather_cap_or_the_canvas_edge_reuse_their_planes_after_moves() {
+    let shadow = styles().into_iter().find(|s| s.0 == "drop shadow").unwrap().1;
+    let p = |x: f64, y: f64| json!([x, y, x, y, x, y]);
+    // The ellipse moved into the top left corner under a quad that reaches past the canvas.
+    let edge = |feather: f64| {
+        json!({
+            "path": { "fill_rule": "nonzero", "subpaths": [
+                { "closed": true, "op": "combine", "points": [p(-20.25, -10.5), p(130.75, 2.0), p(120.5, 110.25), p(3.0, 100.75)] }
+            ] },
+            "enabled": true, "linked": true, "inverted": false, "density": 0.9, "feather": feather
+        })
+        .to_string()
+    };
+    let pixel = |s: &str| doc_with(s);
+    let makes: [(&str, &dyn Fn(&str) -> (Document, u32)); 2] = [("pixel", &pixel), ("shape", &shape_doc)];
+    for (kind, make) in makes {
+        for (feather, at_edge) in [(80.0, false), (2.0, true), (80.0, true)] {
+            let setup = || {
+                let (mut d, id) = make(&shadow);
+                if at_edge {
+                    d.offset_layer(id, -55, -45).unwrap();
+                    d.set_vector_mask(id, &edge(feather)).unwrap();
+                } else {
+                    d.set_vector_mask(id, &vector_mask(feather, false)).unwrap();
+                }
+                (d, id)
+            };
+            for level in [0, 1] {
+                for moves in [[(4, 2), (-2, 6)], [(3, -1), (-5, 7)]] {
+                    let (mut d, id) = setup();
+                    level_renders(&d, level, false);
+                    for (i, &(dx, dy)) in moves.iter().enumerate() {
+                        d.offset_layer(id, dx, dy).unwrap();
+                        let what = format!("{kind} feather {feather} at edge {at_edge}, level {level}, after {:?}", &moves[..=i]);
+                        let (tiles, renders) = level_renders(&d, level, false);
+                        if level == 0 || (dx % 2 == 0 && dy % 2 == 0) {
+                            assert_eq!(renders, 0, "{what}: no effect plane renders again");
+                        }
+                        let (mut fresh, fid) = setup();
+                        moves[..=i].iter().for_each(|&(mx, my)| fresh.offset_layer(fid, mx, my).unwrap());
+                        assert_same(&tiles, &level_renders(&fresh, level, false).0, &format!("{what}, vs nothing cached"));
+                        assert_same(&tiles, &level_renders(&fresh, level, true).0, &format!("{what}, vs the per-tile path"));
+                    }
+                }
+            }
+        }
+    }
+}
+
 /// `doc_with`'s ellipse and a second, partly transparent pixel layer in a group that carries `s`.
 fn group_doc(s: &str) -> (Document, u32) {
     let (mut d, a) = doc_with(&style(|_| {}));
@@ -968,6 +1031,27 @@ fn bench_drop() {
     }
 }
 
+// `bench_drop`'s drop at levels 0 and 1, short and long, with and without the windows rendered
+// ahead: the view's tiles equal a new document's with the same move and nothing cached.
+#[test]
+fn a_dropped_layer_draws_like_a_document_with_nothing_cached() {
+    let shadow = styles().into_iter().find(|s| s.0 == "drop shadow").unwrap().1;
+    for (level, view) in [(0u32, [700.0, 400.0, 1600.0, 1000.0]), (1, [0.0, 0.0, 3000.0, 2000.0])] {
+        for by in [(5, 3), (613, 417)] {
+            for ahead in [false, true] {
+                let (mut d, id) = drop_doc(&shadow);
+                view_tiles(&d, level, view, false);
+                while ahead && d.fx_prerender(id, level, view, by.0, by.1).unwrap() {}
+                d.offset_layer(id, by.0, by.1).unwrap();
+                let (mut fresh, fid) = drop_doc(&shadow);
+                fresh.offset_layer(fid, by.0, by.1).unwrap();
+                let what = format!("level {level}, drag {by:?}, ahead {ahead}");
+                assert_same(&view_tiles(&d, level, view, false), &view_tiles(&fresh, level, view, false), &what);
+            }
+        }
+    }
+}
+
 #[test]
 fn a_vector_masked_window_renders_its_mask_plane_once_per_miss() {
     let shadow = styles().into_iter().find(|s| s.0 == "drop shadow").unwrap().1;
@@ -979,22 +1063,28 @@ fn a_vector_masked_window_renders_its_mask_plane_once_per_miss() {
     assert_eq!(VECTOR_PLANES.with(|c| c.get()), renders, "one plane for the hash and the render of each window");
 }
 
-// Why these windows miss after a pure move: the vector mask plane itself changes. A feather past
-// `FEATHER_MAX` blurs on a coarse grid anchored at the document origin, and the blur reads the
-// canvas edge clamped, so a window there holds other mask values once the layer moved; reusing its
-// planes would draw other pixels than the per-tile path.
+// Why these windows hit after a pure move: the vector mask plane moves with the mask. A feather
+// past `FEATHER_MAX` blurs on a coarse grid anchored on the path, and the blur reads real coverage
+// past the canvas edge.
 #[test]
-fn vector_mask_planes_past_the_feather_cap_or_at_the_canvas_edge_change_with_a_pure_move() {
+fn vector_mask_planes_past_the_feather_cap_or_at_the_canvas_edge_move_with_a_pure_move() {
     let mask = |feather: f64, dx: f64, dy: f64| {
         let mut m: VectorMask = serde_json::from_str(&vector_mask(feather, false)).unwrap();
         m.path.translate(dx, dy);
         m
     };
-    let plane = |m: &VectorMask, x0: i64, y0: i64| vector::feather_plane(m, (W, H), 0, x0, y0, 96, 96, vector::FEATHER_MAX);
-    // Feather 80: blurred at level 2, a 4 px grid.
-    assert_ne!(plane(&mask(80.0, 0.0, 0.0), 60, 40), plane(&mask(80.0, 5.0, 3.0), 65, 43), "off the coarse grid");
-    assert_eq!(plane(&mask(80.0, 0.0, 0.0), 60, 40), plane(&mask(80.0, 8.0, 4.0), 68, 44), "on the coarse grid");
-    // Feather 2 with the quad's left edge on the canvas edge, and clear of it.
-    assert_ne!(plane(&mask(2.0, -66.0, 0.0), -20, 40), plane(&mask(2.0, -63.0, 0.0), -17, 40), "at the canvas edge");
-    assert_eq!(plane(&mask(2.0, 0.0, 0.0), 40, 40), plane(&mask(2.0, 3.0, 0.0), 43, 40), "clear of the edge");
+    let plane = |m: &VectorMask, level: u32, x0: i64, y0: i64| vector::feather_plane(m, level, x0, y0, 96, 96, vector::FEATHER_MAX);
+    for (feather, base, by) in [(80.0, (0.0, 0.0), (5, 3)), (80.0, (0.0, 0.0), (8, 4)), (2.0, (-66.0, 0.0), (3, 0)), (2.0, (0.0, 0.0), (3, 0))] {
+        for level in [0, 1] {
+            let s = 1 << level;
+            let (bx, by0) = (base.0 * s as f64, base.1 * s as f64);
+            let (dx, dy) = (by.0 as i64, by.1 as i64);
+            let moved = mask(feather, bx + (dx * s) as f64, by0 + (dy * s) as f64);
+            assert_eq!(
+                plane(&mask(feather, bx, by0), level, -20, 40),
+                plane(&moved, level, -20 + dx, 40 + dy),
+                "feather {feather} at {base:?} moved by {by:?} level px at level {level}"
+            );
+        }
+    }
 }

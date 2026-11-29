@@ -1850,6 +1850,105 @@ impl RawImage {
     }
 }
 
+/// File > Open of a RAF in steps other engine instances can share: each `block_input` of a compressed
+/// stream through `raf_block`, its result to `put_block`; then `develop`; then each `band_input` of the
+/// X-Trans demosaic through `xtrans_band`, its result to `put_band`. `develop` and `finish` compute what
+/// was not put, so the image equals `RawImage::new`'s.
+#[wasm_bindgen]
+pub struct RawXtrans(raw::RafSplit);
+
+#[wasm_bindgen]
+impl RawXtrans {
+    #[wasm_bindgen(constructor)]
+    pub fn new(bytes: &[u8]) -> Result<RawXtrans, JsError> {
+        raw::RafSplit::new(bytes).map(RawXtrans).map_err(err)
+    }
+
+    /// The compressed blocks still to decode (none after `develop`).
+    pub fn blocks(&self) -> u32 {
+        self.0.blocks() as u32
+    }
+
+    /// The stream header, block sizes and bases of `raf_block`.
+    pub fn block_head(&self) -> Vec<u8> {
+        self.0.block_head().to_vec()
+    }
+
+    pub fn block_input(&self, i: u32) -> Result<Vec<u8>, JsError> {
+        self.0.block_input(i as usize).map(<[u8]>::to_vec).map_err(err)
+    }
+
+    /// The color pattern of `raf_block`.
+    pub fn block_pattern(&self) -> Vec<u8> {
+        self.0.block_pattern().to_vec()
+    }
+
+    pub fn put_block(&mut self, i: u32, cols: &[u16]) -> Result<(), JsError> {
+        self.0.put_block(i as usize, cols).map_err(err)
+    }
+
+    /// Decodes the blocks not put and makes the sensor plane the bands read.
+    pub fn develop(&mut self) -> Result<(), JsError> {
+        self.0.develop().map_err(err)
+    }
+
+    /// The sensor width and height (after `develop`), the `width` and `height` of `xtrans_band`.
+    pub fn width(&self) -> Result<u32, JsError> {
+        self.0.size().map(|s| s.0 as u32).map_err(err)
+    }
+    pub fn height(&self) -> Result<u32, JsError> {
+        self.0.size().map(|s| s.1 as u32).map_err(err)
+    }
+
+    /// The X-Trans bands (none before `develop`, none for Bayer).
+    pub fn bands(&self) -> u32 {
+        self.0.bands() as u32
+    }
+
+    /// `[y0, y1]`, the output rows of band `i`.
+    pub fn band_rows(&self, i: u32) -> Result<Vec<u32>, JsError> {
+        self.0.rows(i as usize).map(|(a, b)| vec![a as u32, b as u32]).map_err(err)
+    }
+
+    /// The mosaic rows band `i` reads.
+    pub fn band_input(&self, i: u32) -> Result<Vec<f32>, JsError> {
+        self.0.band_input(i as usize).map(<[f32]>::to_vec).map_err(err)
+    }
+
+    /// The 6x6 color pattern of `xtrans_band`.
+    pub fn pattern(&self) -> Result<Vec<u8>, JsError> {
+        self.0.pattern().map(|p| p.0.to_vec()).map_err(err)
+    }
+
+    /// The white balance of `xtrans_band`.
+    pub fn white_balance(&self) -> Result<Vec<f32>, JsError> {
+        self.0.pattern().map(|p| p.1.to_vec()).map_err(err)
+    }
+
+    pub fn put_band(&mut self, i: u32, data: &[f32]) -> Result<(), JsError> {
+        self.0.put_band(i as usize, data).map_err(err)
+    }
+
+    pub fn finish(self) -> Result<RawImage, JsError> {
+        self.0.finish().map(RawImage).map_err(err)
+    }
+}
+
+/// Block `index` of a `RawXtrans` compressed stream from its `block_head`, `block_input` and
+/// `block_pattern`; the samples for `put_block`.
+#[wasm_bindgen]
+pub fn raf_block(head: &[u8], block: &[u8], pattern: &[u8], index: u32) -> Result<Vec<u16>, JsError> {
+    raw::raf_block(head, block, pattern, index as usize).map_err(err)
+}
+
+/// The demosaic of output rows `y0..y1` of a `RawXtrans` band from its `band_input`, `pattern` and
+/// `white_balance`; RGB floats per pixel for `put_band`.
+#[wasm_bindgen]
+pub fn xtrans_band(rows: &[f32], width: u32, height: u32, pattern: &[u8], white_balance: &[f32], y0: u32, y1: u32) -> Result<Vec<f32>, JsError> {
+    let wb: [f32; 3] = white_balance.try_into().map_err(|_| JsError::new("the white balance needs 3 values"))?;
+    raw::xtrans_band(rows, width as usize, height as usize, pattern, wb, y0 as usize, y1 as usize).map_err(err)
+}
+
 /// `{ rest, deformed, triangles }` of a Puppet Warp rig JSON, for the session overlay.
 #[wasm_bindgen]
 pub fn puppet_geometry(rig_json: &str) -> Result<String, JsError> {

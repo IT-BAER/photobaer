@@ -1,5 +1,6 @@
 import init, { Engine, Fonts, HdrMerge, convert_color, filter_schema, type ImageTiles, fit_path, icc_builtins, icc_describe, live_path, package_bounds, puppet_geometry, set_blend_gamma, transform_pixel_limit, vanishing_connected, vanishing_render, type Liquify } from './engine-pkg/photobaer_engine.js';
-import { RawImage } from './engine-pkg/photobaer_engine.js';
+import type { RawImage } from './engine-pkg/photobaer_engine.js';
+import { openRaw } from './raw/split.ts';
 import { isRaw } from './app/files.ts';
 import { FontStore } from './fonts/store.ts';
 import { History, type Snapshots } from './history.ts';
@@ -1318,7 +1319,7 @@ async function rawImage(file: File) {
   if (rawCache?.key !== key) {
     rawCache?.img.free();
     rawCache = null;
-    rawCache = { key, img: new RawImage(new Uint8Array(await file.arrayBuffer())) };
+    rawCache = { key, img: await openRaw(new Uint8Array(await file.arrayBuffer())) };
   }
   return rawCache.img;
 }

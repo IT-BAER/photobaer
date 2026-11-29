@@ -45,6 +45,26 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Edit > Check Spelling… for type layers (Ignore, Ignore All, Change, Change All, Add, Check All Layers) with Hunspell dictionaries you load in Edit > Preferences > Dictionaries… and a user dictionary.
 - Layer > Frame from Layers: puts each selected pixel layer or smart object into a frame (a group whose rectangle vector mask clips it); PSD saves frames as groups with a vector mask.
 - Layer effects of groups and of masked fill layers stay cached when the group or the fill layer's mask moves by whole pixels, so the moved layer draws without rendering its effects again.
+- Camera raws: compressed NEF/NRW, PEF, ORF (including 12-in-16), ARW1, ARW2 and packed ARW, Panasonic RW2 (formats 5 to 8, 14-bit), Fujifilm RAF (X-Trans, compressed, lossy, 16-bit, SuperCCD, GFX) and Canon CR3 (CRX, multi-tile C-RAW); as-shot white balance for CR2 and CR3 and per-camera colour matrices for non-DNG raws. Decoders refuse a file that is too small for the sensor size it claims.
+- Window > Timeline: video timeline with tracks, keyframes and transitions; File > Export > Render Video… writes WebM or MP4 (WebCodecs) with an audio track. Frame animations, the video timeline and its audio are saved in PSD and in autosave.
+- File > Scripts > Browse… runs Photoshop scripts: .jsx as ExtendScript (ScriptUI dialogs, BridgeTalk, `app.doAction`, file writing, `Folder.selectDialog`, channels, paths, history states) and .psjs as UXP (`batchPlay` with error descriptors). See docs/scripting.md.
+- Layers between documents: Duplicate Layer to another or a new document, and drags between document tabs (the Background layer too).
+- Color Settings: U.S. SWOP Coated Grade 3 and Grade 5 profiles derived from CGATS TR 003 and TR 005, and the older Color Settings presets.
+- Spelling dictionaries and the lensfun lens database load on demand.
+
+### Changed
+
+- Fujifilm RAF files decode in parallel helper workers (compressed blocks and X-Trans demosaic bands; the same pixels as one worker): an X-T1 file in about half the time. Bayer raws demosaic faster with the same pixels.
+- Moving a layer with a drop shadow drops faster; vector masks with a feather over 32 px or near the canvas edge keep their cached effects when the layer moves by whole pixels. A feathered vector mask now fades at the canvas edge like the path it follows, instead of repeating the edge value.
+- Cross-origin isolation comes from a service worker (COOP/COEP/CORP headers), with one guarded reload.
+
+### Fixed
+
+- PSD: a crafted animation timeline block no longer hangs the open; audio is kept on save when no top-level track maps to it.
+- Timeline: transitions are shortened when a trim or split makes a clip shorter than its transition; Cancel during the audio mix of Render Video stops at once.
+- Scripts: a modal ScriptUI dialog has a Stop Script button, so a dialog that refuses to close no longer locks the page; a dialog the browser closes (Escape) stays open while the script lists it; `activeLayer` right after switching documents is the new document's layer; reading another document (`doc.name`, `doc.activeLayer`) no longer makes it the active document; UXP append of binary files keeps the bytes; `saveAs` into a picked folder or file keeps the JPEG/PNG/WebP quality, and a picked file of another format is no longer filled with the saved format's bytes.
+- Raw: a tiny or invalid as-shot white balance no longer turns the image black (NaN); X-Trans images smaller than 6 px use the plain demosaic.
+- Move tool: a click without a drag no longer snaps and records a step; a press no longer waits for the float to be prepared.
 
 ## [0.6.0] - 2026-11-16
 

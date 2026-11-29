@@ -98,6 +98,9 @@ directly; with `dialogOptions: 'display'` the call rejects with the error.
 **Files.** Browsers do not give scripts paths. `#include`, `File.read` and `app.open` work on files the user picked
 (with the script, or in the script's own open dialog, `File.openDialog` / `getFileForOpening`); `fsName` of such a
 file is its name. `new File("~/Desktop/out.jpg")` is fine as a save target: `saveAs` downloads `out.jpg`.
+`saveAs` to `new File(folder + "/out.jpg")` with a folder from `Folder.selectDialog` writes into that folder, and
+to a file from the save dialog writes into that file when its extension matches the saved format (otherwise it
+downloads under the format's name); both keep the JPEG/PNG/WebP quality of the save options.
 `File.open('w'|'a'|'e')`, `write`, `writeln`, `close` (and UXP `entry.write`) write text files: to a file from the
 save dialog or a folder from `Folder.selectDialog` / `getFolder`, otherwise through the save picker (a download when
 the browser has no File System Access API). `encoding` takes UTF-8, UTF-16 and single-byte encodings; `lineFeed`

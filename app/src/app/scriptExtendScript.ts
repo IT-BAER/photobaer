@@ -280,6 +280,7 @@ function fileClasses(env: Env) {
     get path() { return dirOf(this._path); }
     get parent() { return new FolderEntry(dirOf(this._path)); }
     get exists() { return !!this._token; }
+    get _dir() { return env.folders.get(dirOf(this._path)); }
     get length() { return this._load().length; }
     get eof() { return this._pos >= this._load().length; }
     get hidden() { return false; }
@@ -559,8 +560,12 @@ export function runExtendScript(text: string, rawHost: ScriptHost, opts: EsOptio
     ok = true;
   } finally {
     for (const k of defined) delete (globalThis as Record<string, unknown>)[k];
-    // The script's end closes its ScriptUI windows; after a script error that error is the one reported.
-    if (ok) ui.end();
-    else try { ui.end(); } catch { /* the script's error wins */ }
+    // The script's end closes its ScriptUI windows and leaves the editor on the script's active document;
+    // after a script error that error is the one reported.
+    if (ok) { ui.end(); dom.current(); }
+    else {
+      try { ui.end(); } catch { /* the script's error wins */ }
+      try { dom.current(); } catch { /* the script's error wins */ }
+    }
   }
 }

@@ -492,6 +492,130 @@ fn xtrans_demosaic_beats_the_same_color_mean() {
     }
 }
 
+#[test]
+fn xtrans_bands_concatenate_to_the_whole_demosaic() {
+    let cfa = Cfa { n: 6, p: XT.to_vec() };
+    let wb = [1.7, 1.0, 1.3];
+    for (w, h) in [(600, 530), (37, 41), (300, 512), (6, 7)] {
+        let v: Vec<f32> = image(w, h, 14, (w * h) as u32).iter().map(|s| f32::from(*s) / 16383.0).collect();
+        let whole = demosaic(&v, w, h, &cfa, wb);
+        let band = |y0: usize, y1: usize| {
+            let (r0, r1) = xtrans::band_rows(h, y0, y1);
+            xtrans_band(&v[r0 * w..r1 * w], w, h, &XT, wb, y0, y1).unwrap()
+        };
+        let same = |out: Vec<f32>, what: &str| assert!(out.len() == whole.len() && out.iter().zip(&whole).all(|(a, b)| a.to_bits() == b.to_bits()), "{w}x{h} {what}");
+        // Two bands split at every boundary, and one band per tile row.
+        for k in (xtrans::BAND..h).step_by(xtrans::BAND) {
+            same([band(0, k), band(k, h)].concat(), &format!("split at {k}"));
+        }
+        same((0..h).step_by(xtrans::BAND).flat_map(|y| band(y, (y + xtrans::BAND).min(h))).collect(), "per tile row");
+    }
+}
+
+#[test]
+fn xtrans_band_rejects_bad_input() {
+    let (w, h) = (40, 300);
+    let v = vec![0.5f32; w * h];
+    let (r0, r1) = xtrans::band_rows(h, 0, 256);
+    assert!(xtrans_band(&v[r0 * w..r1 * w], w, h, &XT, [1.0; 3], 0, 256).is_ok());
+    assert!(xtrans_band(&v[r0 * w..r1 * w - 1], w, h, &XT, [1.0; 3], 0, 256).is_err());
+    assert!(xtrans_band(&v[r0 * w..r1 * w], w, h, &XT[..35], [1.0; 3], 0, 256).is_err());
+    assert!(xtrans_band(&v[r0 * w..r1 * w], w, h, &[3; 36], [1.0; 3], 0, 256).is_err());
+    for (y0, y1) in [(0, 100), (10, 256), (256, 256), (256, 301), (0, 0)] {
+        assert!(xtrans_band(&v, w, h, &XT, [1.0; 3], y0, y1).is_err(), "{y0}..{y1}");
+    }
+    assert!(xtrans_band(&v, 0, h, &XT, [1.0; 3], 0, 256).is_err());
+    assert!(xtrans_band(&[], usize::MAX / 2, 4, &XT, [1.0; 3], 0, 4).is_err());
+}
+
+// A cropped, rotated, uncompressed X-Trans RAF of `w` x `h` sensor px.
+fn xtrans_raf(w: usize, h: usize) -> Vec<u8> {
+    let img = image(w + 4, h + 2, 14, 7);
+    let data: Vec<u8> = img.iter().flat_map(|v| v.to_le_bytes()).collect();
+    let sec = fuji_tiff(true, &[(0xF001, vec![w as u32 + 4]), (0xF002, vec![h as u32 + 2]), (0xF003, vec![14]), (0xF00A, vec![512; 36])], &data);
+    let meta = [(0x100, pair(h as u16 + 2, w as u16 + 4)), (0x110, pair(1, 2)), (0x111, pair(h as u16, w as u16)), (0x131, xtrans_tag()), (0x2ff0, [302u16, 604, 302, 453].iter().flat_map(|v| v.to_be_bytes()).collect())];
+    raf(&meta, &sec, &exif_jpeg(6))
+}
+
+#[test]
+fn split_raf_bands_put_from_elsewhere_match_decode() {
+    let (w, h) = (44, 530);
+    let b = xtrans_raf(w, h);
+    // The pipeline as one call: sensor, camera color, whole-image render, unrotate, orientation.
+    let (s, mut d, o, diag) = sensor(&b).unwrap();
+    color(&mut d, &Camera { make: "Fujifilm".into(), model: "X-T99".into(), wb: None });
+    let (rgb, rw, rh) = unrotate(render(&s, &d), s.w, s.h, diag);
+    let (rgb, rw, rh) = orient(rgb, rw, rh, o);
+    let r = decode(&b).unwrap();
+    assert_eq!((r.w, r.h), (rw, rh));
+    assert!(r.rgb == rgb);
+    // Bands 0 and 2 computed apart and put; band 1 left to `finish`.
+    assert!(Split::new(&b[1..]).is_err());
+    let mut sp = Split::new(&b).unwrap();
+    assert_eq!(sp.blocks(), 0);
+    assert!(sp.bands() == 0 && sp.size().is_err() && sp.band_input(0).is_err());
+    sp.develop().unwrap();
+    assert_eq!((sp.size().unwrap(), sp.bands()), ((w, h), 3));
+    let (cfa, wb) = sp.pattern().unwrap();
+    let (cfa, wb) = (cfa.to_vec(), wb);
+    for i in [2, 0] {
+        let (y0, y1) = sp.rows(i).unwrap();
+        let out = xtrans_band(sp.band_input(i).unwrap(), w, h, &cfa, wb, y0, y1).unwrap();
+        assert!(sp.put_band(i, &out[1..]).is_err());
+        sp.put_band(i, &out).unwrap();
+    }
+    assert!(sp.rows(3).is_err() && sp.band_input(3).is_err() && sp.put_band(3, &[]).is_err());
+    let p = sp.finish().unwrap();
+    assert_eq!((p.w, p.h), (r.w, r.h));
+    assert!(p.rgb == r.rgb);
+    // A Bayer RAF has no bands and finishes like decode.
+    let img = image(16, 12, 14, 3);
+    let sec = fuji_tiff(true, &[(0xF001, vec![16]), (0xF002, vec![12]), (0xF003, vec![14])], &img.iter().flat_map(|v| v.to_le_bytes()).collect::<Vec<u8>>());
+    let b = raf(&[(0x100, pair(12, 16))], &sec, &[]);
+    let mut sp = Split::new(&b).unwrap();
+    sp.develop().unwrap();
+    assert_eq!(sp.bands(), 0);
+    assert!(sp.finish().unwrap().rgb == decode(&b).unwrap().rgb);
+}
+
+#[test]
+fn split_raf_compressed_blocks_put_from_elsewhere_match_decode() {
+    let (w, h, bits) = (2 * BLOCK + 24, 18, 14);
+    let qb = [2u8, 0, 1];
+    for (cfa, q) in [(Cfa { n: 6, p: XT.to_vec() }, None), (Cfa { n: 6, p: XT.to_vec() }, Some(&qb[..])), (Cfa::from([0, 1, 1, 2]), None)] {
+        let img = image(w, h, bits, 21);
+        let sec = fuji_tiff(false, &[(0xF001, vec![w as u32]), (0xF002, vec![h as u32]), (0xF003, vec![14])], &compress_q(&img, w, h, bits, &cfa, q));
+        let mut meta = vec![(0x100, pair(h as u16, w as u16))];
+        if cfa.n == 6 {
+            meta.push((0x131, xtrans_tag()));
+        }
+        let b = raf(&meta, &sec, &[]);
+        let r = decode(&b).unwrap();
+        // Blocks 2 and 0 decoded apart and put; block 1 left to `develop`.
+        let mut sp = Split::new(&b).unwrap();
+        assert_eq!(sp.blocks(), 3);
+        let (head, pat) = (sp.block_head().to_vec(), sp.block_pattern().to_vec());
+        for i in [2, 0] {
+            let cols = raf_block(&head, sp.block_input(i).unwrap(), &pat, i).unwrap();
+            assert!(sp.put_block(i, &cols[1..]).is_err());
+            sp.put_block(i, &cols).unwrap();
+        }
+        assert!(sp.block_input(3).is_err() && sp.put_block(3, &[]).is_err());
+        // Bad inputs to the free function: wrong block bytes, index, pattern, header.
+        let blk = sp.block_input(1).unwrap().to_vec();
+        assert!(raf_block(&head, &blk[1..], &pat, 1).is_err());
+        assert!(raf_block(&head, &blk, &pat, 3).is_err());
+        assert!(raf_block(&head, &blk, &pat[..pat.len() - 1], 1).is_err());
+        assert!(raf_block(&head[..15], &blk, &pat, 1).is_err());
+        assert!(raf_block(&head[..17], &blk, &pat, 1).is_err());
+        sp.develop().unwrap();
+        assert_eq!(sp.blocks(), 0);
+        let p = sp.finish().unwrap();
+        assert_eq!((p.w, p.h), (r.w, r.h));
+        assert!(p.rgb == r.rgb, "n={} lossy={}", cfa.n, q.is_some());
+    }
+}
+
 fn develop() -> Develop {
     Develop { wb: [1.0; 3], m: [[1.0, 0.0, 0.0], [0.0, 1.0, 0.0], [0.0, 0.0, 1.0]], gain: 1.0 }
 }
@@ -505,6 +629,19 @@ fn xtrans_demosaic_flat_gray_and_red() {
     let v = (0..w * h).map(|i| if cfa.at(i / w, i % w) == 0 { 1.0 } else { 0.0 }).collect();
     let red = render(&Sensor { w, h, spp: 1, v, cfa: Some(cfa) }, &develop());
     assert!(red.chunks(3).all(|p| p == [65535, 0, 0]));
+}
+
+#[test]
+fn xtrans_under_six_px_uses_the_same_color_mean() {
+    // Below one pattern period the edge folding would shift pattern positions; the mean stays right.
+    let cfa = Cfa { n: 6, p: XT.to_vec() };
+    for (w, h) in [(13, 5), (5, 11), (6, 6)] {
+        let v = (0..w * h).map(|i| if cfa.at(i / w, i % w) == 0 { 1.0 } else { 0.0 }).collect();
+        let red = render(&Sensor { w, h, spp: 1, v, cfa: Some(cfa.clone()) }, &develop());
+        assert!(red.chunks(3).all(|p| p == [65535, 0, 0]), "{w}x{h}");
+    }
+    assert!(xtrans_band(&[0.5; 13 * 5], 13, 5, &XT, [1.0; 3], 0, 5).is_err());
+    assert!(xtrans_band(&[0.5; 6 * 6], 6, 6, &XT, [1.0; 3], 0, 6).is_ok());
 }
 
 // The 3x3 bilinear demosaic as it was for 2x2 patterns.

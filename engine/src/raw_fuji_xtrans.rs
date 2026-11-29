@@ -46,19 +46,44 @@ fn sites(cfa: &Cfa) -> Vec<Site> {
 /// Camera RGB (unbalanced, like `v`), 3 floats per pixel, of the 6x6-pattern mosaic `v` (`w` x `h`);
 /// `wb` balances the channels while interpolating.
 pub(in crate::raw) fn demosaic(v: &[f32], w: usize, h: usize, cfa: &Cfa, wb: [f32; 3]) -> Vec<f32> {
-    let sites = sites(cfa);
     let mut out = vec![0f32; w * h * 3];
-    let mut sc = Scratch::default();
-    for ty in (0..h).step_by(TS) {
-        for tx in (0..w).step_by(TS) {
-            tile(&Src { v, w, h, cfa, wb, sites: &sites }, &mut sc, tx, ty, &mut out);
-        }
-    }
+    demosaic_into(v, w, h, cfa, wb, 0, h, &mut out);
     out
 }
 
+/// Whether a `w` x `h` mosaic holds a whole pattern period both ways, which `fold` needs to keep the
+/// pattern positions of the samples it moves in from beyond the edges.
+pub(in crate::raw) fn fits(w: usize, h: usize) -> bool {
+    w >= 6 && h >= 6
+}
+
+/// Bands of output rows start on multiples of this and end on one or at the image end.
+pub(in crate::raw) const BAND: usize = TS;
+
+/// The mosaic rows `r0..r1` that output rows `y0..y1` read: those rows and the tile margin, within the
+/// image (`fold` maps the rows beyond the edges into this range).
+pub(in crate::raw) fn band_rows(h: usize, y0: usize, y1: usize) -> (usize, usize) {
+    (y0.saturating_sub(M), (y1 + M).min(h))
+}
+
+/// `demosaic` of output rows `y0..y1` (on `BAND` boundaries) into `out` (those rows), from `rows`, the
+/// mosaic rows `band_rows(h, y0, y1)`; bit-identical to the same rows of the whole image.
+#[allow(clippy::too_many_arguments)]
+pub(in crate::raw) fn demosaic_into(rows: &[f32], w: usize, h: usize, cfa: &Cfa, wb: [f32; 3], y0: usize, y1: usize, out: &mut [f32]) {
+    let sites = sites(cfa);
+    let mut sc = Scratch::default();
+    let src = Src { v: rows, y_off: band_rows(h, y0, y1).0, w, h, cfa, wb, sites: &sites };
+    for ty in (y0..y1).step_by(TS) {
+        for tx in (0..w).step_by(TS) {
+            tile(&src, &mut sc, tx, ty, y0, out);
+        }
+    }
+}
+
 struct Src<'a> {
+    // Mosaic rows from `y_off` on.
     v: &'a [f32],
+    y_off: usize,
     w: usize,
     h: usize,
     cfa: &'a Cfa,
@@ -109,7 +134,8 @@ fn sub4(a: [u16; 4], b: [u16; 4]) -> [u16; 4] {
 // Not inlined: wasm engines optimize a function between calls, so one call per tile lets the later
 // tiles run optimized code.
 #[inline(never)]
-fn tile(s: &Src, sc: &mut Scratch, tx: usize, ty: usize, out: &mut [f32]) {
+// `out` holds the output rows from `y0` on.
+fn tile(s: &Src, sc: &mut Scratch, tx: usize, ty: usize, y0: usize, out: &mut [f32]) {
     // Region: the tile plus margin, virtual beyond the image edges.
     let (ox, oy) = (tx as isize - M as isize, ty as isize - M as isize);
     let (rw, rh) = (TS.min(s.w - tx) + 2 * M, TS.min(s.h - ty) + 2 * M);
@@ -121,7 +147,7 @@ fn tile(s: &Src, sc: &mut Scratch, tx: usize, ty: usize, out: &mut [f32]) {
     sc.bal.resize(n, 0.0);
     sc.pos.resize(n, 0);
     for y in 0..rh {
-        let (row, py) = (&s.v[fold(oy + y as isize, s.h) * s.w..][..s.w], (oy + y as isize).rem_euclid(6) as usize * 6);
+        let (row, py) = (&s.v[(fold(oy + y as isize, s.h) - s.y_off) * s.w..][..s.w], (oy + y as isize).rem_euclid(6) as usize * 6);
         for (x, &(ix, px)) in sc.cols.iter().enumerate() {
             sc.pos[y * rw + x] = (py + px) as u8;
             sc.bal[y * rw + x] = row[ix] * gain[py + px];
@@ -267,7 +293,7 @@ fn tile(s: &Src, sc: &mut Scratch, tx: usize, ty: usize, out: &mut [f32]) {
     // Per pixel the mean of the directions within 1/8 of the most homogeneous one.
     let unbal = s.wb.map(|g| 1.0 / g);
     for y in M..rh - M {
-        let o = ((ty + y - M) * s.w + tx) * 3;
+        let o = ((ty + y - M - y0) * s.w + tx) * 3;
         let dst = &mut out[o..o + (rw - 2 * M) * 3];
         for (x, px) in dst.chunks_exact_mut(3).enumerate() {
             let i = y * rw + x + M;

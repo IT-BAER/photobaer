@@ -607,16 +607,24 @@ pub fn spread(p: &Plane, r: f32) -> Plane {
             }
         }
     }
-    p.map(|i, v| {
-        let (x, y) = (i % w, i / w);
-        let near = (y.saturating_sub(reach)..(y + reach + 1).min(h))
-            .filter_map(|j| row[j * w + x].checked_add(((j as i64 - y as i64).pow(2)) as u32).filter(|&d| d != FAR))
-            .min();
-        match near {
-            Some(d2) => v.max((r + 1.0 - (d2 as f64).sqrt() as f32).clamp(0.0, 1.0)),
-            None => v.max(0.0),
+    // Columns: the nearest of the rows within reach, row by row so the reads stay sequential.
+    let mut out = Plane::new(w, h);
+    let mut near = vec![FAR; w];
+    for y in 0..h {
+        near.fill(FAR);
+        for j in y.saturating_sub(reach)..(y + reach + 1).min(h) {
+            let dy2 = (j as i64 - y as i64).pow(2) as u32;
+            for (n, &d) in near.iter_mut().zip(&row[j * w..(j + 1) * w]) {
+                if d != FAR {
+                    *n = (*n).min(d + dy2);
+                }
+            }
         }
-    })
+        for ((o, &v), &d2) in out.v[y * w..(y + 1) * w].iter_mut().zip(&p.v[y * w..(y + 1) * w]).zip(&near) {
+            *o = if d2 == FAR { v.max(0.0) } else { v.max((r + 1.0 - (d2 as f64).sqrt() as f32).clamp(0.0, 1.0)) };
+        }
+    }
+    out
 }
 
 /// The offset for light angle `angle` degrees and distance `d`: `(-d cos A, d sin A)`.
@@ -1020,14 +1028,9 @@ fn paint(content: &mut [[f32; 4]], plane: &[[f32; 4]], blend: Blend, opacity: f3
     }
 }
 
-/// Renders a layer's style in the order of docs/M3.md section 5: behind planes (drop shadows in
-/// list order, then outer glow), then onto the content pattern, gradient and color overlays, fill
-/// opacity (color burn and linear burn pull color toward white, vivid light, linear light and hard
-/// mix toward 0.5, other modes scale alpha), satin, inner glow, inner shadows, bevel shadow then
-/// highlight, strokes; blend interior clamps content alpha to the unfilled alpha; masks whose
-/// "hides effects" flag is set multiply the behind planes. A disabled style only applies fill.
-pub fn render_layer(style: &Style, layer: &Layer, cx: &Ctx) -> Rendered {
-    let cx = &Ctx { scale: style.scale, ..*cx };
+// The layer alpha, the shape effects read (`cx` already scaled) and the planes drawn behind it,
+// before the masks that hide effects.
+fn shape_and_behind(style: &Style, layer: &Layer, cx: &Ctx) -> (Plane, Shape, Vec<Behind>) {
     let (w, h) = (layer.w, layer.h);
     let alpha = Plane { w, h, v: layer.content.iter().map(|c| c[3]).collect() };
     let shape = Shape::new(if layer.blending.transparency_shapes {
@@ -1040,11 +1043,8 @@ pub fn render_layer(style: &Style, layer: &Layer, cx: &Ctx) -> Rendered {
             (x >= bx && x < bx + bw && y >= by && y < by + bh) as u8 as f32
         })
     });
-    let mut content = layer.content.to_vec();
     let mut behind = Vec::new();
-    let fx = style.enabled;
-    let live = |present: bool, enabled: bool| fx && on(present, enabled);
-
+    let live = |present: bool, enabled: bool| style.enabled && on(present, enabled);
     for s in style.drop_shadows.iter().filter(|e| live(e.present, e.enabled)) {
         let rgba = colorize(&shadow_coverage(s, false, &shape, cx), s.color);
         behind.push(Behind { rgba, blend: s.blend, opacity: s.opacity });
@@ -1052,6 +1052,34 @@ pub fn render_layer(style: &Style, layer: &Layer, cx: &Ctx) -> Rendered {
     if let Some(g) = style.outer_glow.as_ref().filter(|e| live(e.present, e.enabled)) {
         behind.push(Behind { rgba: glow_rgba(g, false, &shape, cx), blend: g.blend, opacity: g.opacity });
     }
+    (alpha, shape, behind)
+}
+
+// Masks whose "hides effects" flag is set multiply the behind planes.
+fn hide_behind(layer: &Layer, behind: &mut [Behind]) {
+    let masks = [
+        (layer.layer_mask, layer.blending.layer_mask_hides_effects),
+        (layer.vector_mask, layer.blending.vector_mask_hides_effects),
+    ];
+    for m in masks.into_iter().filter_map(|(m, hide)| m.filter(|_| hide)) {
+        for b in behind.iter_mut() {
+            b.rgba.iter_mut().zip(&m.v).for_each(|(c, k)| c[3] *= k);
+        }
+    }
+}
+
+/// Renders a layer's style in the order of docs/M3.md section 5: behind planes (drop shadows in
+/// list order, then outer glow), then onto the content pattern, gradient and color overlays, fill
+/// opacity (color burn and linear burn pull color toward white, vivid light, linear light and hard
+/// mix toward 0.5, other modes scale alpha), satin, inner glow, inner shadows, bevel shadow then
+/// highlight, strokes; blend interior clamps content alpha to the unfilled alpha; masks whose
+/// "hides effects" flag is set multiply the behind planes. A disabled style only applies fill.
+pub fn render_layer(style: &Style, layer: &Layer, cx: &Ctx) -> Rendered {
+    let cx = &Ctx { scale: style.scale, ..*cx };
+    let (alpha, shape, mut behind) = shape_and_behind(style, layer, cx);
+    let mut content = layer.content.to_vec();
+    let fx = style.enabled;
+    let live = |present: bool, enabled: bool| fx && on(present, enabled);
 
     for o in style.pattern_overlays.iter().filter(|e| live(e.present, e.enabled)) {
         let rgba = fill_plane(&FillContent::Pattern(o.pattern.clone()), &shape.plane, cx);
@@ -1109,15 +1137,7 @@ pub fn render_layer(style: &Style, layer: &Layer, cx: &Ctx) -> Rendered {
     if layer.blending.blend_interior {
         content.iter_mut().zip(&alpha.v).for_each(|(c, &a)| c[3] = c[3].min(a));
     }
-    let masks = [
-        (layer.layer_mask, layer.blending.layer_mask_hides_effects),
-        (layer.vector_mask, layer.blending.vector_mask_hides_effects),
-    ];
-    for m in masks.into_iter().filter_map(|(m, hide)| m.filter(|_| hide)) {
-        for b in &mut behind {
-            b.rgba.iter_mut().zip(&m.v).for_each(|(c, k)| c[3] *= k);
-        }
-    }
+    hide_behind(layer, &mut behind);
     Rendered { behind, content }
 }
 
@@ -1135,7 +1155,8 @@ pub fn render_padded(style: &Style, layer: &Layer, cx: &Ctx, pad: usize) -> Rend
         inner_shadows: vec![], color_overlays: vec![], gradient_overlays: vec![], pattern_overlays: vec![], strokes: vec![],
         inner_glow: None, bevel: None, satin: None, ..style.clone()
     };
-    let behind = render_layer(&outer, layer, cx).behind;
+    let mut behind = shape_and_behind(&outer, layer, &Ctx { scale: outer.scale, ..*cx }).2;
+    hide_behind(layer, &mut behind);
     let (n, w, h) = (layer.w, layer.w - 2 * d, layer.h - 2 * d);
     let rows = |y: usize| (y + d) * n + d..(y + d) * n + d + w;
     let crop = |v: &[f32]| Plane { w, h, v: (0..h).flat_map(|y| v[rows(y)].iter().copied()).collect() };

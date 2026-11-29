@@ -152,6 +152,22 @@ test('render: the audio track is mixed for the range and encoded in 1024-frame p
   assert.ok(audio.slice(0, -1).every(n => n === 1024));
 });
 
+test('render: cancel during the audio mix stops before encoding audio or muxing', async () => {
+  const { env, audio } = fakeEnv();
+  const d = new Float32Array(48000).fill(0.5);
+  const buffer = { sampleRate: 48000, numberOfChannels: 1, length: d.length, duration: 1, getChannelData: () => d } as unknown as AudioBuffer;
+  const track: AudioTrack = { clips: [{ id: 1, name: 'a', buffer, start: 0, in: 0, out: 1, volume: 1, mute: false, fadeIn: 0, fadeOut: 0 }], volume: 1, mute: false };
+  const ac = new AbortController();
+  const mix = async (_t: AudioTrack, from: number, to: number) => {
+    ac.abort();
+    const n = Math.ceil((to - from) * 48000), z = new Float32Array(n);
+    return { sampleRate: 48000, numberOfChannels: 2, length: n, duration: to - from, getChannelData: () => z } as unknown as AudioBuffer;
+  };
+  const r = await renderVideo(settings({ range: { kind: 'work' }, audio: track }), { ...env, mix }, () => {}, ac.signal);
+  assert.equal(r, null);
+  assert.equal(audio.length, 0);
+});
+
 test('render: a failing frame keeps its error when the restore fails too, and the restore still runs', async () => {
   const { env } = fakeEnv();
   let restored = 0;

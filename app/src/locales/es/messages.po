@@ -14834,6 +14834,7 @@ msgid "Stop recording first."
 msgstr "Detén primero la grabación."
 
 #: app/src/app/menus.ts
+#: app/src/ScriptDialogs.tsx
 msgid "Stop Script"
 msgstr "Detener secuencia de comandos"
 

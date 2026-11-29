@@ -464,8 +464,8 @@ pub(super) struct Region {
     parts: Vec<(i64, i64, Part)>,
     masks: Vec<(i64, i64, Arc<Pixels>)>,
     mask_default: Option<f32>,
-    // An enabled vector mask, its level and the document size; rendered on a style cache miss only.
-    vector: Option<(VectorMask, u32, (u32, u32))>,
+    // An enabled vector mask and its level; rendered on a style cache miss only.
+    vector: Option<(VectorMask, u32)>,
     // The vector mask plane, rendered once for the hash and the render of a miss.
     vplane: std::cell::OnceCell<Vec<f32>>,
     key: u64,
@@ -473,12 +473,12 @@ pub(super) struct Region {
 
 impl Region {
     fn vector_plane(&self) -> Option<&[f32]> {
-        let (m, level, doc) = self.vector.as_ref()?;
+        let (m, level) = self.vector.as_ref()?;
         let (x0, y0, n) = (self.x0, self.y0, self.n);
         Some(self.vplane.get_or_init(|| {
             #[cfg(test)]
             VECTOR_PLANES.with(|c| c.set(c.get() + 1));
-            super::vector::feather_plane(m, *doc, *level, x0, y0, n, n, super::vector::FEATHER_MAX)
+            super::vector::feather_plane(m, *level, x0, y0, n, n, super::vector::FEATHER_MAX)
         }))
     }
 }
@@ -1248,7 +1248,7 @@ impl Document {
         key = mix(key, mask_default.map_or(u64::MAX, |d| d.to_bits() as u64));
         let vm = node.vector_mask.as_ref().filter(|m| m.enabled);
         key = mix_bytes(key, serde_json::to_string(&vm).expect("vector mask serializes").as_bytes());
-        let vector = vm.map(|m| (m.clone(), level, (self.width, self.height)));
+        let vector = vm.map(|m| (m.clone(), level));
         Some(Region { x0, y0, n, level, parts, masks, mask_default, vector, vplane: Default::default(), key })
     }
 

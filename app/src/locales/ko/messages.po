@@ -14831,6 +14831,7 @@ msgid "Stop recording first."
 msgstr "먼저 기록을 중지하십시오."
 
 #: app/src/app/menus.ts
+#: app/src/ScriptDialogs.tsx
 msgid "Stop Script"
 msgstr "스크립트 중지"
 

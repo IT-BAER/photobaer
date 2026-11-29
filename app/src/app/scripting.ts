@@ -39,7 +39,8 @@ export interface ScriptDeps {
   folderHandle: { (o: { title: string }): Promise<FileSystemDirectoryHandle | null> } | null;
   // Downloads bytes as a file; writes the active document into a picked file (the name's extension picks the format).
   downloadFile(name: string, data: Blob): void;
-  saveTo(h: FileSystemFileHandle): Promise<void>;
+  // `image`: write that image type (JPEG/PNG/WebP export) instead of the document format the name picks.
+  saveTo(h: FileSystemFileHandle, image?: { type: string; quality: number }): Promise<void>;
 }
 type Rgb = [number, number, number];
 
@@ -214,6 +215,7 @@ export function syncAnswer(deps: ScriptDeps, files: Map<string, File>) {
   return async (kind: string, op: string | null, args: unknown[]): Promise<unknown> => {
     if (kind === 'openFile') { const f = await picked(args[0]); return deps.open(f.name, new Uint8Array(await f.arrayBuffer())); }
     if (kind === 'readFile') return (await picked(args[0])).text();
+    if (kind === 'readBytes') return new Uint8Array(await (await picked(args[0])).arrayBuffer());
     if (kind === 'openDialog') {
       const got = await deps.pickFiles({ title: String(args[0] ?? ''), accept: String(args[1] ?? ''), multiple: !!args[2] });
       return got ? got.map(add) : null;
@@ -255,11 +257,18 @@ export function syncAnswer(deps: ScriptDeps, files: Map<string, File>) {
       await write(h, data);
       return addHandle(h);
     }
+    // [file token | null, folder token | null, name, image type | null, quality | null]: a file in a picked folder is created there.
     if (kind === 'saveTo') {
-      const h = fileHandle(args[0]);
+      let h = fileHandle(args[0]);
+      const dir = args[1] == null ? undefined : handles.get(String(args[1]));
+      if (!h && dir?.kind === 'directory') {
+        const name = String(args[2] ?? '');
+        if (!name || name === '.' || name === '..' || /[\\/]/.test(name)) throw new Error(`"${name}" is not a file name in the picked folder.`);
+        h = await (dir as FileSystemDirectoryHandle).getFileHandle(name, { create: true });
+      }
       if (!h) return null;
       if (!deps.doc()) throw new Error('There is no document to save.');
-      await deps.saveTo(h);
+      await deps.saveTo(h, args[3] ? { type: String(args[3]), quality: Number(args[4] ?? 0.92) } : undefined);
       return deps.doc();
     }
     return scriptHost(kind, op, args, deps);

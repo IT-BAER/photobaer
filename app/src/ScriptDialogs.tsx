@@ -225,12 +225,16 @@ interface UiCtx {
   // Reports a change event when the value differs from the last one reported.
   commit(n: UiNode): void;
   src(img: UiImage): string | undefined;
+  // Whether the script still lists the window.
+  listed(): boolean;
+  // Stops the script (a modal window makes the menu inert).
+  stop(): void;
 }
 
 interface Mods { shiftKey: boolean; ctrlKey: boolean; altKey: boolean; metaKey: boolean }
 const keysOf = (e: Mods): UiKeys => ({ shiftKey: e.shiftKey, ctrlKey: e.ctrlKey, altKey: e.altKey, metaKey: e.metaKey });
 
-export function ScriptUiWindows({ ref }: { ref: Ref<ScriptUiHandle> }) {
+export function ScriptUiWindows({ ref, stop }: { ref: Ref<ScriptUiHandle>; stop: () => void }) {
   const [wins, setWins] = useState<UiWindow[]>([]);
   const [, setTick] = useState(0);
   const winsRef = useRef<UiWindow[]>([]);
@@ -304,6 +308,8 @@ export function ScriptUiWindows({ ref }: { ref: Ref<ScriptUiHandle> }) {
         }
         return u;
       },
+      listed: () => winsRef.current.some(x => x.id === win.id),
+      stop,
     };
     return c;
   };
@@ -313,15 +319,18 @@ export function ScriptUiWindows({ ref }: { ref: Ref<ScriptUiHandle> }) {
 function ScriptUiWindow({ c }: { c: UiCtx }) {
   const w = c.win;
   const dialog = useRef<HTMLDialogElement>(null);
-  useEffect(() => {
+  const open = () => {
     const d = dialog.current;
-    if (!d || d.open) return;
+    if (!d || d.open || !d.isConnected) return;
     if (w.kind === 'dialog') d.showModal(); else d.show();
-  }, [w.kind]);
+  };
+  useEffect(open, [w.kind]);
   const at: CSSProperties = w.kind !== 'dialog' && w.location ? { left: w.location[0], top: w.location[1], right: 'auto' } : {};
   return (
     <dialog ref={dialog} className={w.kind === 'dialog' ? 'script-ui' : 'script-ui script-ui-palette'} aria-label={w.text || t`Scripts`} style={at}
       onCancel={e => { e.preventDefault(); c.emit(null, 'escape'); }}
+      // The browser may close it anyway (a cancel it does not let the page prevent): it stays open while listed.
+      onClose={() => { if (c.listed()) open(); }}
       onKeyDown={e => {
         if (e.key !== 'Enter') return;
         const tag = (e.target as HTMLElement).tagName;
@@ -332,6 +341,7 @@ function ScriptUiWindow({ c }: { c: UiCtx }) {
       <div className="script-ui-title">
         {w.text && <h2>{w.text}</h2>}
         {w.kind !== 'dialog' && <button type="button" className="script-ui-close" aria-label={t`Close`} onClick={() => c.emit(null, 'close')}><X size={14} /></button>}
+        {w.kind === 'dialog' && <button type="button" style={{ margin: '0 0 12px auto' }} onClick={c.stop}><Trans>Stop Script</Trans></button>}
       </div>
       <div style={{ ...layoutStyle(w, null), ...paintStyle(w) } as CSSProperties}>
         {w.children?.map(k => <UiControl key={k.id} n={k} parent={w} c={c} off={!w.enabled} />)}

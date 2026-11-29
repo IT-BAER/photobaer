@@ -108,3 +108,34 @@ await require('photoshop').app.showAlert(names + ' ' + await old.read() + ' ' + 
   assert.equal(h.files['made.txt'], 'hi');
   assert.deepEqual(h.alerts, ['old.txt,report.txt,made.txt x one+two']);
 });
+
+test('UXP saveAs into a file of a picked folder writes there with the JPEG quality', async () => {
+  const h = fakeHost();
+  await runUxp(`
+const { app } = require('photoshop');
+const dir = await require('uxp').storage.localFileSystem.getFolder();
+const f = await dir.createFile('shot.jpg', { overwrite: true });
+await app.activeDocument.saveAs.jpg(f, { quality: 3 });
+`, h);
+  assert.deepEqual(h.saved, [['saveTo', null, 'dir', 'shot.jpg', 'image/jpeg', 0.25]]);
+});
+
+test('UXP append keeps the raw bytes of a binary file', async () => {
+  const h = fakeHost();
+  const old = new Uint8Array([0xff, 0x00, 0x80, 0xc3]);
+  // The page's File.text() decodes lossily; the raw bytes are what the file holds.
+  h.files['bin.dat'] = new TextDecoder().decode(old);
+  h.answers.saveDialog = { token: 'f:bin.dat', name: 'bin.dat' };
+  const request = h.request.bind(h);
+  let written: Uint8Array | null = null;
+  h.request = (kind, op, args = []) => {
+    if (kind === 'readBytes') return old.slice();
+    if (kind === 'writeFile') { written = (args[3] as Uint8Array).slice(); return { token: 'f:bin.dat', name: 'bin.dat' }; }
+    return request(kind, op, args);
+  };
+  await runUxp(`
+const f = await require('uxp').storage.localFileSystem.getFileForSaving('bin.dat');
+await f.write(new Uint8Array([1, 2]).buffer, { append: true });
+`, h);
+  assert.deepEqual(written, new Uint8Array([0xff, 0x00, 0x80, 0xc3, 1, 2]));
+});

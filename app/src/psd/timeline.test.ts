@@ -4,7 +4,7 @@ import { readFileSync } from 'node:fs';
 import { readPsd, writePsd, type Psd } from 'ag-psd';
 import { initSync, Engine } from '../engine-pkg/photobaer_engine.js';
 import { importPsd, exportPsd } from '../psd.ts';
-import { psdResources } from '../app/iccFiles.ts';
+import { psdResources, psdWithResource } from '../app/iccFiles.ts';
 import { wavBytes, type StoredAudio } from '../app/timelinePersist.ts';
 import type { Track, VideoTimeline } from '../app/videoTimeline.ts';
 import { TIMELINE_RESOURCE, timelineIn } from './timeline.ts';
@@ -204,4 +204,40 @@ test('frame rates that do not divide 600 keep exact frame times', () => {
   e.free();
   const ti = psd.imageResources!.timelineInformation!;
   assert.deepEqual([ti.frameStep, ti.time, ti.workInTime], [{ numerator: 1001, denominator: 30000 }, { numerator: 61061, denominator: 30000 }, { numerator: 10010, denominator: 30000 }]);
+});
+
+test('a photobaer block with a huge crafted sizes list is rejected quickly', () => {
+  const { e, ids } = doc();
+  const { bytes } = exportPsd(e, { video: timeline(ids), audio: audio() });
+  e.free();
+  const [, , , d, n] = [...psdResources(bytes)].find(([id]) => id === TIMELINE_RESOURCE)!;
+  const block = bytes.subarray(d, d + n), jl = new DataView(block.buffer, block.byteOffset).getUint32(8);
+  const json = JSON.parse(new TextDecoder().decode(block.subarray(12, 12 + jl)));
+  json.audio.clips = [];
+  json.sizes = new Array(1_000_000).fill(0);
+  const j = new TextEncoder().encode(JSON.stringify(json)), crafted = new Uint8Array(12 + j.length);
+  crafted.set(block.subarray(0, 8));
+  new DataView(crafted.buffer).setUint32(8, j.length);
+  crafted.set(j, 12);
+  const file = psdWithResource(bytes, TIMELINE_RESOURCE, crafted);
+  const psd = readPsd(file, { skipLayerImageData: true, skipCompositeImageData: true, skipThumbnail: true });
+  const warnings: string[] = [], t0 = performance.now();
+  const r = timelineIn(psd, psd.children!.map((l, i) => [l, i + 10]), file, w => warnings.push(w));
+  assert.ok(performance.now() - t0 < 2000, 'no quadratic scan of sizes');
+  assert.equal(r, null);
+  assert.ok(warnings.some(w => /video timeline/.test(w)), warnings.join('; '));
+});
+
+test('audio clips round trip through PSD when no track maps to a top-level layer', () => {
+  const { e, ids } = doc();
+  const vt = { ...timeline(ids), tracks: [] }, au = audio();
+  const r = importPsd(exportPsd(e, { video: vt, audio: au }).bytes);
+  e.free();
+  try {
+    assert.deepEqual(r.video, vt);
+    assert.deepEqual(r.audio, au);
+    assert.deepEqual(r.warnings, []);
+  } finally {
+    r.engine.free();
+  }
 });

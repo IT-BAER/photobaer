@@ -49,27 +49,44 @@ fn aligned_fill_mask(path: &VectorPath, x0: i64, y0: i64, w: usize, h: usize) ->
 /// see the tests), so a tile costs at most a ~320 px window and 65 taps per pass.
 pub(super) const FEATHER_MAX: f64 = 32.0;
 
-/// `Document::vector_plane` for a document of `doc` px, blurring feathers above `cap` coarser.
-#[allow(clippy::too_many_arguments)]
-pub(super) fn feather_plane(m: &VectorMask, doc: (u32, u32), level: u32, x0: i64, y0: i64, w: usize, h: usize, cap: f64) -> Vec<f32> {
+/// `Document::vector_plane`, blurring feathers above `cap` coarser. The plane depends on the path
+/// relative to the window only (no document edge, coarse grid anchored on the path), so a mask
+/// moved by whole level px with its window gives the same values.
+pub(super) fn feather_plane(m: &VectorMask, level: u32, x0: i64, y0: i64, w: usize, h: usize, cap: f64) -> Vec<f32> {
     let k = 0.5f64.powi(level as i32);
-    let feather = m.feather * k;
+    let cov = feathered(&scaled(&m.path, k), m.inverted, m.feather * k, x0, y0, w, h, cap);
+    let d = m.density as f32;
+    cov.into_iter().map(|v| 1.0 - d * (1.0 - v)).collect()
+}
+
+/// Coverage of `path` (level px) over the w x h window at (x0, y0), inverted, then blurred by a
+/// Gaussian of sigma feather / 3 over the path's full extent.
+#[allow(clippy::too_many_arguments)]
+fn feathered(path: &VectorPath, inverted: bool, feather: f64, x0: i64, y0: i64, w: usize, h: usize, cap: f64) -> Vec<f32> {
     if feather > cap {
         let e = (feather / cap).log2().ceil().max(1.0) as u32;
         let f = (1u64 << e) as f64;
-        // Coarse sample u of output pixel x: its centre in coarse px, minus the coarse half pixel.
-        let u = |x: i64| (x as f64 + 0.5) / f - 0.5;
-        let (cx, cy) = (u(x0).floor() as i64, u(y0).floor() as i64);
-        let cw = (u(x0 + w as i64 - 1).floor() as i64 + 2 - cx) as usize;
-        let ch = (u(y0 + h as i64 - 1).floor() as i64 + 2 - cy) as usize;
-        let c = feather_plane(m, doc, level + e, cx, cy, cw, ch, cap);
+        // The coarse grid starts at the first anchor's level px, so it moves with the path. Clamped
+        // so window arithmetic stays in i64; a path that far off covers nothing near any window.
+        let first = path.subpaths.iter().find_map(|s| s.points.first());
+        const LIM: f64 = (1u64 << 31) as f64;
+        let [ax, ay] = [0, 1].map(|i| first.map_or(0, |p| p[i].floor().clamp(-LIM, LIM) as i64));
+        let mut coarse = path.clone();
+        coarse.translate(-ax as f64, -ay as f64);
+        let coarse = scaled(&coarse, 1.0 / f);
+        // Coarse sample u of output pixel x: its centre in coarse px from the anchor, minus the coarse half pixel.
+        let u = |x: i64, a: i64| ((x - a) as f64 + 0.5) / f - 0.5;
+        let (cx, cy) = (u(x0, ax).floor() as i64, u(y0, ay).floor() as i64);
+        let cw = (u(x0 + w as i64 - 1, ax).floor() as i64 + 2 - cx) as usize;
+        let ch = (u(y0 + h as i64 - 1, ay).floor() as i64 + 2 - cy) as usize;
+        let c = feathered(&coarse, inverted, feather / f, cx, cy, cw, ch, cap);
         let tap = |ix: i64, iy: i64| c[(iy - cy).clamp(0, ch as i64 - 1) as usize * cw + (ix - cx).clamp(0, cw as i64 - 1) as usize];
         let mut out = Vec::with_capacity(w * h);
         for y in y0..y0 + h as i64 {
-            let (vy, iy) = (u(y), u(y).floor() as i64);
+            let (vy, iy) = (u(y, ay), u(y, ay).floor() as i64);
             let fy = (vy - iy as f64) as f32;
             for x in x0..x0 + w as i64 {
-                let (vx, ix) = (u(x), u(x).floor() as i64);
+                let (vx, ix) = (u(x, ax), u(x, ax).floor() as i64);
                 let fx = (vx - ix as f64) as f32;
                 let top = tap(ix, iy) * (1.0 - fx) + tap(ix + 1, iy) * fx;
                 let bottom = tap(ix, iy + 1) * (1.0 - fx) + tap(ix + 1, iy + 1) * fx;
@@ -78,39 +95,18 @@ pub(super) fn feather_plane(m: &VectorMask, doc: (u32, u32), level: u32, x0: i64
         }
         return out;
     }
-    let path = scaled(&m.path, k);
     let kernel = (feather > 0.0).then(|| gaussian_kernel(feather));
-    let r = kernel.as_ref().map_or(0, |k| (k.len() / 2) as i64);
-    let size = |s: u32| (s as u64).div_ceil(1u64 << level.min(63)).max(1) as i64;
-    // The source window: the output clamped into the document (pixels outside read the edge),
-    // grown by the kernel reach, inside the document.
-    let span = |o: i64, n: usize, size: i64| {
-        if r == 0 {
-            return (o, n);
-        }
-        let (lo, hi) = (o.clamp(0, size - 1), (o + n as i64 - 1).clamp(0, size - 1));
-        let a = (lo - r).max(0);
-        (a, ((hi + r + 1).min(size) - a) as usize)
-    };
-    let ((sx, sw), (sy, sh)) = (span(x0, w, size(doc.0)), span(y0, h, size(doc.1)));
-    let mut cov = norm(aligned_fill_mask(&path, sx, sy, sw, sh));
-    if m.inverted {
+    let r = kernel.as_ref().map_or(0, |k| k.len() / 2);
+    // The source window: the output grown by the kernel reach, so every output pixel blurs real coverage.
+    let (sw, sh) = (w + 2 * r, h + 2 * r);
+    let mut cov = norm(aligned_fill_mask(path, x0 - r as i64, y0 - r as i64, sw, sh));
+    if inverted {
         cov.iter_mut().for_each(|v| *v = 1.0 - *v);
     }
-    if let Some(kn) = &kernel {
-        let p = styles::Plane { w: sw, h: sh, v: cov };
-        cov = styles::convolve(&styles::convolve(&p, kn, true), kn, false).v;
-    }
-    let d = m.density as f32;
-    let mut out = Vec::with_capacity(w * h);
-    for y in 0..h as i64 {
-        let row = (y0 + y - sy).clamp(0, sh as i64 - 1) as usize * sw;
-        for x in 0..w as i64 {
-            let v = cov[row + (x0 + x - sx).clamp(0, sw as i64 - 1) as usize];
-            out.push(1.0 - d * (1.0 - v));
-        }
-    }
-    out
+    let Some(kn) = &kernel else { return cov };
+    let p = styles::Plane { w: sw, h: sh, v: cov };
+    let b = styles::convolve(&styles::convolve(&p, kn, true), kn, false).v;
+    (0..h).flat_map(|y| b[(y + r) * sw + r..(y + r) * sw + r + w].iter().copied()).collect()
 }
 
 impl Document {
@@ -208,10 +204,10 @@ impl Document {
     }
 
     /// An enabled vector mask over the w x h window at level px (x0, y0): path coverage (inverted
-    /// when `inverted`), feathered by a Gaussian of sigma feather / 3 (half-width ceil(3 sigma),
-    /// clamped at the document edge), then density: `1 - density (1 - m)`.
+    /// when `inverted`), feathered by a Gaussian of sigma feather / 3 (half-width ceil(3 sigma)),
+    /// then density: `1 - density (1 - m)`.
     pub(super) fn vector_plane(&self, m: &VectorMask, level: u32, x0: i64, y0: i64, w: usize, h: usize) -> Vec<f32> {
-        feather_plane(m, (self.width, self.height), level, x0, y0, w, h, FEATHER_MAX)
+        feather_plane(m, level, x0, y0, w, h, FEATHER_MAX)
     }
 
     /// The node's mask for one level tile when an enabled vector mask or an artboard rect applies:
