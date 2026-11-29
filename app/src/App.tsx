@@ -36,7 +36,7 @@ import { ApplyDataSetDialog, ImportDataSetsDialog, VariablesDialog, type ApplySe
 import { dataSetFileName, exportCsv, type Variables } from './app/variables.ts';
 import { defaultPrint, printLayout, printPage, printPages, type PrintSettings } from './app/print.ts';
 import type { StackStat } from './statistics.ts';
-import { ImageProcessorDialog, LoadStackDialog, type ImageProcessorOptions, type ScriptDialogHandle } from './ScriptDialogs.tsx';
+import { ImageProcessorDialog, LoadStackDialog, SCRIPT_ACCEPT, ScriptFileDialog, type ImageProcessorOptions, type ScriptDialogHandle, type ScriptFileHandle } from './ScriptDialogs.tsx';
 import { WorkspaceDialog, type WorkspaceDialogAction, type WorkspaceDialogHandle } from './WorkspaceDialog.tsx';
 import { PresetManagerDialog, PresetTransferDialog, type PresetDialogHandle } from './PresetManagerDialog.tsx';
 import type { PresetSourceProvider } from './app/presetManager.ts';
@@ -49,6 +49,10 @@ import { nextScreenMode, type ScreenMode } from './app/screenMode.ts';
 import { loadViewShow, saveViewShow, type ShowKey } from './app/viewShow.ts';
 import { addCustomAspect, deleteCustomAspect, loadCustomAspects, saveCustomAspects, type CustomAspect } from './app/pixelAspect.ts';
 import { DuplicateDialog, TrapDialog, type DuplicateHandle, type TrapHandle } from './DocumentDialogs.tsx';
+import { DuplicateLayerDialog, type DuplicateLayerChoice, type DuplicateLayerHandle } from './DuplicateLayerDialog.tsx';
+import { dropOffset, endLayerDrag, foreignDrag, importTarget, LAYER_DRAG_TYPE, type LayerDrag } from './app/layerDrag.ts';
+import { askLayerProfile } from './app/clipboard.ts';
+import type { Where } from './layers.ts';
 import { FindReplaceDialog, type FindReplaceHandle } from './FindReplaceDialog.tsx';
 import { CheckSpellingDialog, DictionariesDialog, type DialogHandle } from './CheckSpellingDialog.tsx';
 import { DocumentArrangement } from './DocumentArrangement.tsx';
@@ -56,7 +60,7 @@ import { HistogramPanel, InfoPanel } from './InspectionPanels.tsx';
 import { ToolPresetsPanel } from './ToolPresetsPanel.tsx';
 import { MeasurementLogPanel, NotesPanel } from './NotesPanels.tsx';
 import { useMeasureTools } from './app/measureTools.tsx';
-import { runScript } from './app/scripting.ts';
+import { runScriptFiles } from './app/scripting.ts';
 import { DOCK_DEFAULT_ORDER, SHOWN_KEYS, frameOf, type FrameKey, type WorkspaceDockTab, addWorkspace, deleteWorkspace, loadWorkspaces, lockWorkspace, resetWorkspace, resizeDock, saveWorkspaces, selectWorkspace, toggleDock, type DockKey, type WorkspaceSettings, type WorkspaceState } from './app/workspaces.ts';
 import { loadOrder, moveItem, saveOrder } from './app/panelOrder.ts';
 import { matchDocumentViews, type ArrangeMode, type MatchKind } from './app/arrange.ts';
@@ -624,6 +628,7 @@ export function App() {
   const imageProcessorDialog = useRef<ScriptDialogHandle>(null);
   const loadStackDialog = useRef<ScriptDialogHandle>(null);
   const statisticsDialog = useRef<ScriptDialogHandle>(null);
+  const scriptFileDialog = useRef<ScriptFileHandle>(null);
   const exportAsDialog = useRef<ExportDialogHandle>(null);
   const saveForWebDialog = useRef<ExportDialogHandle>(null);
   const exportPrefsDialog = useRef<ExportDialogHandle>(null);
@@ -631,6 +636,7 @@ export function App() {
   const pathsSvgDialog = useRef<PathsDialogHandle>(null);
   const fileInfoDialog = useRef<FileInfoHandle>(null);
   const duplicateDialog = useRef<DuplicateHandle>(null);
+  const duplicateLayerDialog = useRef<DuplicateLayerHandle>(null);
   const trapDialog = useRef<TrapHandle>(null);
   const findReplaceDialog = useRef<FindReplaceHandle>(null);
   const checkSpellingDialog = useRef<DialogHandle>(null);
@@ -1478,18 +1484,18 @@ export function App() {
     return out;
   }
 
-  // File > Scripts > Browse: runs a picked .js file; a second click while it runs stops it.
+  // File > Scripts > Browse: runs a picked script (.js, .jsx with its includes, .psjs); a second click while it runs stops it.
   function browseScript() {
     setMenu(null);
     if (script) { script.abort(); return; }
-    const input = Object.assign(document.createElement('input'), { type: 'file', accept: '.js,.jsx,text/javascript' });
+    const input = Object.assign(document.createElement('input'), { type: 'file', accept: SCRIPT_ACCEPT, multiple: true });
     input.onchange = async () => {
-      const f = input.files?.[0];
-      if (!f) return;
+      const files = [...input.files ?? []];
+      if (!files.length) return;
       const stop = new AbortController();
       setScript(stop);
       try {
-        await runScript(await f.text(), {
+        await runScriptFiles(files, {
           doc: () => docRef.current,
           call: async (op, args) => {
             const r = await (client.call as (op: string, ...a: unknown[]) => Promise<unknown>)(op, ...args);
@@ -1506,9 +1512,15 @@ export function App() {
             show(await client.call('saveEnd', true));
           },
           close: async () => { show(await client.call('closeDoc', docRef.current!.key)); return docRef.current; },
+          confirm: m => confirm(m),
+          prompt: (m, v) => prompt(m, v),
+          activate: async key => { show(await client.call('switchDoc', key)); return docRef.current; },
+          newDoc: async (w, h, resolution, name, mode, bg) => { const d = await client.call('newDoc', w, h, 8, bg, { name, resolution, mode }); show(d); return d; },
+          pickFiles: o => scriptFileDialog.current?.pick(o) ?? Promise.resolve(null),
+          askName: o => scriptFileDialog.current?.name(o) ?? Promise.resolve(null),
         }, stop.signal);
       } catch (e) {
-        setError(`${f.name}: ${errorText(e)}`);
+        setError(errorText(e));
       } finally {
         setScript(null);
       }
@@ -2137,7 +2149,48 @@ export function App() {
     };
     input.click();
   }
-  const duplicateLayer = () => active && run(t`Duplicate layer`, () => client.call('duplicateNode', active.id), selectCreated);
+  // Layer > Duplicate Layer / Group: the dialog with the Destination Document.
+  const duplicateLayer = () => {
+    if (!doc || !active) return;
+    const ids = selectedNodes.length ? selectedNodes.map(n => n.id) : [active.id];
+    const n = nodeById(doc.layers, active.id);
+    duplicateLayerDialog.current?.open(n?.name ?? '', ids.length, !!n?.children && ids.length === 1, doc.docs.map(d => ({ key: d.key, name: d.name, active: d.active })));
+  };
+  type Imported = DocInfo & { created: number[]; ask?: { source: string; doc: string } };
+  // A layer import; when the profiles differ and the Color Settings ask, the Paste Profile Mismatch dialog answers.
+  // Cancel keeps the unchanged document shown.
+  async function askedImport(call: { (policy?: 'convert' | 'keep'): Promise<Imported> }): Promise<Imported> {
+    const r = await call();
+    if (!r.ask) return r;
+    const a = await askLayerProfile(r.ask.source, r.ask.doc);
+    return a ? call(a) : r;
+  }
+  const selectImported = (d: DocInfo) => {
+    const c = (d as Imported).created;
+    return c?.length ? { id: c[c.length - 1], target: 'pixels' as const } : active ?? { id: 0, target: 'pixels' as const };
+  };
+  function duplicateLayersTo(c: DuplicateLayerChoice) {
+    if (!doc || !active) return;
+    const ids = selectedNodes.length ? selectedNodes.map(n => n.id) : [active.id];
+    const here = c.dest === doc.key;
+    const at = here ? importTarget(doc.layers, active.id, 'above') : null;
+    void run(t`Duplicate layer`, () => askedImport(policy => client.call('duplicateLayersTo', ids, c.dest,
+      { source: doc.key, name: c.name, docName: c.dest === 'new' ? c.docName : undefined, parent: at?.parent, index: at?.index, colorPolicy: policy }) as Promise<Imported>),
+    here || c.dest === 'new' ? selectImported : undefined);
+  }
+  // Layers dragged from another document's Layers panel, dropped here above, below or into `target`; on the canvas
+  // (target null) above the active layer. Centered on the canvas, or in place with Shift.
+  function dropLayers(d: LayerDrag, target: number | null, where: Where, samePlace: boolean, onCanvas: boolean) {
+    endLayerDrag();
+    const cur = doc;
+    if (!cur) return;
+    const at = importTarget(cur.layers, onCanvas ? active?.id ?? null : target, where);
+    void run(t`Duplicate layer`, async () => {
+      const pkg = await client.call('exportLayers', d.ids, d.doc);
+      const { dx, dy } = dropOffset(pkg.bounds, cur.width, cur.height, samePlace);
+      return askedImport(policy => client.call('importLayers', pkg, { doc: cur.key, parent: at.parent, index: at.index, dx, dy, colorPolicy: policy }) as Promise<Imported>);
+    }, selectImported);
+  }
   const deleteLayer = () => doc && active && run(t`Delete layer`, () => client.call('deleteNode', active.id), selectAfterDelete(doc, active.id));
   const groupLayers = () => active && run(t`Group layers`, () => client.call('groupNodes', [active.id]), selectCreated);
   const ungroupLayers = () => active && run(t`Ungroup layers`, () => client.call('ungroup', active.id));
@@ -3205,7 +3258,13 @@ export function App() {
             views={tabState.current} revision={`${doc?.key ?? ''}:${doc?.version ?? 0}:${arrangeRevision}`}
             activate={key => void run(null, () => client.call('switchDoc', key))}
             saveView={saveArrangementView} onError={setError}
-            primary={<div className={`stage${showRulers ? ' with-rulers' : ''}`} >
+            primary={<div className={`stage${showRulers ? ' with-rulers' : ''}`} onDrop={e => {
+              const d = doc && e.dataTransfer.types.includes(LAYER_DRAG_TYPE) ? foreignDrag(doc.key) : null;
+              if (!d) return;
+              e.preventDefault();
+              e.stopPropagation();
+              dropLayers(d, null, 'above', e.shiftKey, true);
+            }}>
             <canvas ref={canvas} className="view" style={{ filter: channelFilter }} onContextMenu={e => {
               e.preventDefault();
               if (transformRef.current || (e.ctrlKey && e.altKey) || !has) return;
@@ -3340,6 +3399,7 @@ export function App() {
                 deleteLayer={deleteLayer} deleteDisabled={deleteDisabled} addMask={addMask}
                 openProperties={() => setShowProperties(true)} renameTick={renameTick} findTick={findTick} isolated={isolated}
                 openLayerStyle={(id, page) => openLayerStyle(page, id)} collapsedRef={collapsedRef}
+                importDrop={(target, where, samePlace) => { const d = foreignDrag(doc.key); if (d) dropLayers(d, target, where, samePlace, false); }}
               /></DockSection>}
               {frame.history && <DockSection {...sec('history', msg`History`)}><HistoryPanel history={doc.history} goto={n => run(null, () => client.call('historyGoto', n))} /></DockSection>}
               {showChannels && <DockSection {...sec('channels', msg`Channels`)}><ChannelsPanel doc={doc} run={run} live={selEdit || chTarget.alpha.length ? liveTick : 0} view={channelView} setView={setChannelView} setError={setError} active={active} setActive={setActive} /></DockSection>}
@@ -3420,6 +3480,7 @@ export function App() {
       }} />
       <SystemInfoDialog dialog={systemInfoDialog} renderer={renderer} />
       <DuplicateDialog ref={duplicateDialog} duplicate={(name, merged) => void run(t`Duplicating…`, () => client.call('duplicateDoc', name, merged))} />
+      <DuplicateLayerDialog ref={duplicateLayerDialog} duplicate={duplicateLayersTo} />
       <FindReplaceDialog ref={findReplaceDialog} activeId={active?.id ?? null} select={id => { setPicked([]); setActive({ id, target: 'pixels' }); }} run={run} />
       <CheckSpellingDialog ref={checkSpellingDialog} activeId={active?.id ?? null} select={id => { setPicked([]); setActive({ id, target: 'pixels' }); }} run={run} openDictionaries={() => dictionariesDialog.current?.open()} />
       <DictionariesDialog ref={dictionariesDialog} />
@@ -3470,6 +3531,7 @@ export function App() {
       <SelectAndMaskDialog ref={selectMaskDialog} doc={doc} run={run} setError={setError} subjectMask={refineSubjectMask} />
       <ImageProcessorDialog ref={imageProcessorDialog} start={o => void runImageProcessor(o)} />
       <LoadStackDialog ref={loadStackDialog} start={(f, a, sm) => void loadStack(f, a, sm)} openFiles={openDocFiles} />
+      <ScriptFileDialog ref={scriptFileDialog} />
       <LoadStackDialog ref={statisticsDialog} statistics start={(f, _a, _s, m) => void statisticsStack(f, m)} openFiles={openDocFiles} />
       <WorkspaceDialog ref={workspaceDialog} act={workspaceAction} />
       <PresetManagerDialog ref={presetManagerDialog} sources={presetSources} />

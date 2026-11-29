@@ -292,6 +292,7 @@ msgid "{n, plural, one {# shape} other {# shapes}}"
 msgstr "{n, plural, other {# 个形状}}"
 
 #: app/src/DocumentDialogs.tsx
+#: app/src/DuplicateLayerDialog.tsx
 msgid "{n} copy"
 msgstr "{n} 拷贝"
 
@@ -405,12 +406,24 @@ msgstr "{profileName}（存储为 sRGB IEC61966-2.1）"
 msgid "{px} px = {logical} {units}"
 msgstr "{px} px = {logical} {units}"
 
+#: app/src/RenderVideoDialog.tsx
+msgid "{r} fps"
+msgstr "{r} fps"
+
+#: app/src/TimelinePanel.tsx
+msgid "{rate} fps"
+msgstr "{rate} fps"
+
 #: app/src/app/measureTools.tsx
 msgid "{samplerCount} of {MAX_SAMPLERS}"
 msgstr "{samplerCount} / {MAX_SAMPLERS}"
 
 #: app/src/TimelinePanel.tsx
 msgid "{seconds} sec."
+msgstr "{seconds} 秒"
+
+#: app/src/RenderVideoDialog.tsx
+msgid "{seconds} seconds"
 msgstr "{seconds} 秒"
 
 #: app/src/ExportDialogs.tsx
@@ -796,6 +809,10 @@ msgstr "添加{effectName}"
 msgid "Add Anchor Point"
 msgstr "添加锚点"
 
+#: app/src/AudioTrackRow.tsx
+msgid "Add Audio"
+msgstr "添加音频"
+
 #: app/src/FocusAreaDialog.tsx
 msgid "Add Brush"
 msgstr "添加画笔"
@@ -811,6 +828,14 @@ msgstr "添加前景色"
 #: app/src/app/measureTools.tsx
 msgid "Add guides inside the canvas first."
 msgstr "请先在画布内添加参考线。"
+
+#: app/src/i18n/history.ts
+msgid "Add Keyframe"
+msgstr "添加关键帧"
+
+#: app/src/TimelinePanel.tsx
+msgid "Add keyframe at playhead"
+msgstr "在播放指示器位置添加关键帧"
 
 #: app/src/app/shortcutList.ts
 msgid "Add Layer Above to Selection"
@@ -866,6 +891,10 @@ msgstr "添加到选区"
 #: app/src/filters/LiquifyDialog.tsx
 msgid "Add to Selection"
 msgstr "添加到选区"
+
+#: app/src/i18n/history.ts
+msgid "Add Transition"
+msgstr "添加过渡"
 
 #: app/src/shell/GradientEditor.tsx
 msgid "Add transparency"
@@ -1006,6 +1035,10 @@ msgstr "全部大写字母"
 #: app/src/app/helpers.ts
 msgid "All changes saved locally"
 msgstr "所有更改已保存在本地"
+
+#: app/src/RenderVideoDialog.tsx
+msgid "All Frames"
+msgstr "所有帧"
 
 #: app/src/app/menus.ts
 #: app/src/filters/LiquifyDialog.tsx
@@ -1442,6 +1475,7 @@ msgid "As Is"
 msgstr "保持原样"
 
 #: app/src/DocumentDialogs.tsx
+#: app/src/DuplicateLayerDialog.tsx
 msgid "As:"
 msgstr "为："
 
@@ -1477,6 +1511,18 @@ msgstr "最多只能加载 1000 张替换图像。"
 #: app/src/ScriptDialogs.tsx
 msgid "Attempt to Automatically Align Source Images"
 msgstr "尝试自动对齐源图像"
+
+#: app/src/RenderVideoDialog.tsx
+msgid "Audio"
+msgstr "音频"
+
+#: app/src/AudioTrackRow.tsx
+msgid "Audio Track"
+msgstr "音频轨道"
+
+#: app/src/AudioTrackRow.tsx
+msgid "Audio Track Volume"
+msgstr "音频轨道音量"
 
 #: app/src/app/measureTools.tsx
 #: app/src/FileDialogs.tsx
@@ -2453,6 +2499,7 @@ msgstr "Camera Raw 滤镜…"
 #: app/src/ChannelsPanel.tsx
 #: app/src/ColorDialog.tsx
 #: app/src/DocumentDialogs.tsx
+#: app/src/DuplicateLayerDialog.tsx
 #: app/src/ExportDialogs.tsx
 #: app/src/FileDialogs.tsx
 #: app/src/filters/FilterDialog.tsx
@@ -2465,6 +2512,7 @@ msgstr "Camera Raw 滤镜…"
 #: app/src/ModeDialog.tsx
 #: app/src/PdfDialog.tsx
 #: app/src/RawDialog.tsx
+#: app/src/RenderVideoDialog.tsx
 #: app/src/ScriptDialogs.tsx
 #: app/src/SelectAndMaskDialog.tsx
 #: app/src/shell/ColorPicker.tsx
@@ -2475,6 +2523,7 @@ msgstr "Camera Raw 滤镜…"
 #: app/src/shell/PreferencesDialog.tsx
 #: app/src/shell/TransformBar.tsx
 #: app/src/SvgDialog.tsx
+#: app/src/TimelinePanel.tsx
 #: app/src/TypePanels.tsx
 #: app/src/VariablesDialogs.tsx
 #: app/src/WorkspaceDialog.tsx
@@ -2923,6 +2972,10 @@ msgstr "使用注释工具单击以添加注释。"
 msgid "Clicking a shape arms the Custom Shape tool."
 msgstr "单击形状可准备好自定形状工具。"
 
+#: app/src/TimelinePanel.tsx
+msgid "Clip {name}"
+msgstr "剪辑 {name}"
+
 #: app/src/VariablesDialogs.tsx
 msgid "Clip to Bounding Box"
 msgstr "剪切到定界框"
@@ -3070,6 +3123,10 @@ msgstr "折叠 {name}"
 #: app/src/shell/DockSection.tsx
 msgid "Collapse {title}"
 msgstr "折叠 {title}"
+
+#: app/src/TimelinePanel.tsx
+msgid "Collapse track"
+msgstr "折叠轨道"
 
 #: app/src/HelpDialogs.tsx
 msgid "Collecting…"
@@ -3864,6 +3921,11 @@ msgstr "载入图层后创建智能对象"
 msgid "Create Texture"
 msgstr "创建纹理"
 
+#: app/src/i18n/history.ts
+#: app/src/TimelinePanel.tsx
+msgid "Create Video Timeline"
+msgstr "创建视频时间轴"
+
 #: app/src/app/typeMenu.ts
 #: app/src/i18n/history.ts
 msgid "Create Work Path"
@@ -3936,6 +3998,10 @@ msgstr "正在裁剪…"
 #: app/src/ModeDialog.tsx
 msgid "Cross"
 msgstr "十字"
+
+#: app/src/TimelinePanel.tsx
+msgid "Cross Fade"
+msgstr "交叉渐隐"
 
 #. placeholder {0}: yesNo(!!env.crossOriginIsolated)
 #: app/src/app/systemInfo.ts
@@ -4047,6 +4113,7 @@ msgstr "曲线"
 #: app/src/filters/LensTools.tsx
 #: app/src/levelsCurves.ts
 #: app/src/ModeDialog.tsx
+#: app/src/RenderVideoDialog.tsx
 #: app/src/shell/TransformBar.tsx
 msgid "Custom"
 msgstr "自定"
@@ -4451,6 +4518,10 @@ msgstr "删除通道"
 msgid "Delete Channel"
 msgstr "删除通道"
 
+#: app/src/AudioTrackRow.tsx
+msgid "Delete Clip"
+msgstr "删除剪辑"
+
 #: app/src/i18n/history.ts
 msgid "Delete Color Sampler"
 msgstr "删除颜色取样器"
@@ -4475,6 +4546,14 @@ msgstr "删除参考线"
 #: app/src/i18n/history.ts
 msgid "Delete Hidden Layers"
 msgstr "删除隐藏图层"
+
+#: app/src/TimelinePanel.tsx
+msgid "Delete keyframe"
+msgstr "删除关键帧"
+
+#: app/src/i18n/history.ts
+msgid "Delete Keyframe"
+msgstr "删除关键帧"
 
 #: app/src/App.tsx
 #: app/src/LayersPanel.tsx
@@ -4558,6 +4637,10 @@ msgid "Delete the selected step, action or set"
 msgstr "删除所选步骤、动作或组"
 
 #: app/src/i18n/history.ts
+msgid "Delete Transition"
+msgstr "删除过渡"
+
+#: app/src/i18n/history.ts
 msgid "Delete Vector Mask"
 msgstr "删除矢量蒙版"
 
@@ -4629,6 +4712,7 @@ msgid "Despeckle"
 msgstr "去斑"
 
 #: app/src/BatchDialog.tsx
+#: app/src/DuplicateLayerDialog.tsx
 #: app/src/ExportDialogs.tsx
 #: app/src/i18n/choices.ts
 msgid "Destination"
@@ -4744,6 +4828,10 @@ msgstr "方向平衡"
 #: app/src/App.tsx
 msgid "Disable Filter Mask"
 msgstr "停用滤镜蒙版"
+
+#: app/src/i18n/history.ts
+msgid "Disable Keyframes"
+msgstr "禁用关键帧"
 
 #: app/src/app/menus.ts
 #: app/src/i18n/history.ts
@@ -4861,6 +4949,10 @@ msgstr "文档边界"
 msgid "Document Dimensions"
 msgstr "文档尺寸"
 
+#: app/src/RenderVideoDialog.tsx
+msgid "Document Frame Rate ({docFps} fps)"
+msgstr "文档帧速率 ({docFps} fps)"
+
 #: app/src/ActionDialogs.tsx
 msgid "Document Has Layers"
 msgstr "文档有图层"
@@ -4912,6 +5004,19 @@ msgstr "文档名称"
 msgid "Document Profile"
 msgstr "文档配置文件"
 
+#: app/src/i18n/history.ts
+#: app/src/TimelinePanel.tsx
+msgid "Document Settings"
+msgstr "文档设置"
+
+#: app/src/TimelinePanel.tsx
+msgid "Document Settings…"
+msgstr "文档设置…"
+
+#: app/src/RenderVideoDialog.tsx
+msgid "Document Size ({w} x {h})"
+msgstr "文档大小 ({w} x {h})"
+
 #: app/src/app/statusInfo.ts
 msgid "Document Sizes"
 msgstr "文档大小"
@@ -4919,6 +5024,10 @@ msgstr "文档大小"
 #: app/src/FileDialogs.tsx
 msgid "Document Title"
 msgstr "文档标题"
+
+#: app/src/DuplicateLayerDialog.tsx
+msgid "Document:"
+msgstr "文档："
 
 #: app/src/app/helpers.ts
 #: app/src/i18n/history.ts
@@ -5082,6 +5191,10 @@ msgstr "复制通道"
 msgid "Duplicate Channel"
 msgstr "复制通道"
 
+#: app/src/DuplicateLayerDialog.tsx
+msgid "Duplicate Group"
+msgstr "复制组"
+
 #: app/src/DocumentDialogs.tsx
 msgid "Duplicate Image"
 msgstr "复制图像"
@@ -5091,8 +5204,13 @@ msgid "Duplicate layer"
 msgstr "复制图层"
 
 #: app/src/app/menus.ts
+#: app/src/DuplicateLayerDialog.tsx
 #: app/src/i18n/history.ts
 msgid "Duplicate Layer"
+msgstr "复制图层"
+
+#: app/src/DuplicateLayerDialog.tsx
+msgid "Duplicate Layers"
 msgstr "复制图层"
 
 #: app/src/DocumentDialogs.tsx
@@ -5103,7 +5221,12 @@ msgstr "仅复制合并的图层"
 msgid "Duplicate Path Component"
 msgstr "复制路径组件"
 
+#: app/src/DuplicateLayerDialog.tsx
+msgid "Duplicate: {count} layers"
+msgstr "复制：{count} 个图层"
+
 #: app/src/DocumentDialogs.tsx
+#: app/src/DuplicateLayerDialog.tsx
 msgid "Duplicate: {source}"
 msgstr "复制：{source}"
 
@@ -5122,6 +5245,10 @@ msgstr "正在复制…"
 #: app/src/filters/GalleryStack.tsx
 msgid "Duplication"
 msgstr "复制"
+
+#: app/src/TimelinePanel.tsx
+msgid "Duration (seconds)"
+msgstr "时长（秒）"
 
 #: app/src/filters/labels.ts
 msgid "Dust & Scratches"
@@ -5334,6 +5461,14 @@ msgstr "启用每个步骤"
 msgid "Enable Filter Mask"
 msgstr "启用滤镜蒙版"
 
+#: app/src/TimelinePanel.tsx
+msgid "Enable keyframe animation for {name}"
+msgstr "为 {name} 启用关键帧动画"
+
+#: app/src/i18n/history.ts
+msgid "Enable Keyframes"
+msgstr "启用关键帧"
+
 #: app/src/app/menus.ts
 #: app/src/i18n/history.ts
 msgid "Enable Layer Mask"
@@ -5367,6 +5502,10 @@ msgstr "终点速度（结束）"
 #: app/src/filters/labels.ts
 msgid "End Point Speed (start)"
 msgstr "终点速度（开始）"
+
+#: app/src/TimelinePanel.tsx
+msgid "End transition duration in seconds"
+msgstr "结束过渡的时长（秒）"
 
 #: app/src/levelsCurves.ts
 msgid "Enhance Brightness and Contrast"
@@ -5519,6 +5658,10 @@ msgstr "扩展选区"
 #: app/src/ActionsPanel.tsx
 msgid "Expand set"
 msgstr "展开组"
+
+#: app/src/TimelinePanel.tsx
+msgid "Expand track"
+msgstr "展开轨道"
 
 #: app/src/app/menus.ts
 msgid "Expand…"
@@ -5745,6 +5888,7 @@ msgstr "系数"
 
 #: app/src/adjustments.ts
 #: app/src/shell/BrushPanels.tsx
+#: app/src/TimelinePanel.tsx
 msgid "Fade"
 msgstr "渐隐"
 
@@ -5757,6 +5901,10 @@ msgstr "渐隐"
 msgid "Fade {step}"
 msgstr "渐隐{step}"
 
+#: app/src/AudioTrackRow.tsx
+msgid "Fade In (s):"
+msgstr "淡入（秒）："
+
 #: app/src/i18n/errors.ts
 msgid "Fade needs a pixel layer."
 msgstr "渐隐需要像素图层。"
@@ -5765,9 +5913,21 @@ msgstr "渐隐需要像素图层。"
 msgid "Fade opacity must be in 0..=100"
 msgstr "渐隐不透明度必须在 0 到 100 之间"
 
+#: app/src/AudioTrackRow.tsx
+msgid "Fade Out (s):"
+msgstr "淡出（秒）："
+
 #: app/src/shell/BrushPanels.tsx
 msgid "Fade Steps"
 msgstr "渐隐步长"
+
+#: app/src/TimelinePanel.tsx
+msgid "Fade With Black"
+msgstr "与黑色渐隐"
+
+#: app/src/TimelinePanel.tsx
+msgid "Fade With White"
+msgstr "与白色渐隐"
 
 #: app/src/app/menus.ts
 msgid "Fade…"
@@ -6382,6 +6542,10 @@ msgstr "永远"
 msgid "Format"
 msgstr "格式"
 
+#: app/src/RenderVideoDialog.tsx
+msgid "Format:"
+msgstr "格式："
+
 #: app/src/FindReplaceDialog.tsx
 #: app/src/shell/DeformSession.tsx
 msgid "Forward"
@@ -6409,6 +6573,10 @@ msgstr "碎片"
 msgid "Frame"
 msgstr "图片框"
 
+#: app/src/RenderVideoDialog.tsx
+msgid "Frame {frame} of {frames}"
+msgstr "第 {frame} 帧，共 {frames} 帧"
+
 #: app/src/i18n/errors.ts
 msgid "frame animations are not stored in PSD; the current frame is saved"
 msgstr "帧动画不会存储在 PSD 中；将保存当前帧"
@@ -6429,6 +6597,14 @@ msgstr "帧延迟（秒）"
 #: app/src/i18n/history.ts
 msgid "Frame from Layers"
 msgstr "从图层建立图片框"
+
+#: app/src/TimelinePanel.tsx
+msgid "Frame Rate"
+msgstr "帧速率"
+
+#: app/src/RenderVideoDialog.tsx
+msgid "Frame Rate:"
+msgstr "帧速率："
 
 #: app/src/filters/labels.ts
 msgid "Frame Width"
@@ -7041,6 +7217,7 @@ msgstr "希伯来文"
 #: app/src/filters/labels.ts
 #: app/src/filters/RenderEditors.tsx
 #: app/src/NewDocumentDialog.tsx
+#: app/src/RenderVideoDialog.tsx
 msgid "Height"
 msgstr "高度"
 
@@ -7246,6 +7423,10 @@ msgstr "历史记录"
 #: app/src/shell/tools.ts
 msgid "History Brush"
 msgstr "历史记录画笔"
+
+#: app/src/TimelinePanel.tsx
+msgid "Hold"
+msgstr "保持"
 
 #: app/src/app/Dialogs.tsx
 #: app/src/app/typeMenu.ts
@@ -7529,13 +7710,25 @@ msgstr "已从 {fileName} 导入：{parts}"
 msgid "Impressionist"
 msgstr "印象派"
 
+#: app/src/AudioTrackRow.tsx
+msgid "In (s):"
+msgstr "入点（秒）："
+
 #: app/src/ScriptDialogs.tsx
 msgid "In a folder each type goes into a subfolder named JPEG, PSD, TIFF or PNG."
 msgstr "在文件夹中，每种类型会存入名为 JPEG、PSD、TIFF 或 PNG 的子文件夹。"
 
+#: app/src/RenderVideoDialog.tsx
+msgid "In and Out (seconds)"
+msgstr "入点和出点（秒）"
+
 #: app/src/filters/LiquifyDialog.tsx
 msgid "In Front"
 msgstr "前面"
+
+#: app/src/RenderVideoDialog.tsx
+msgid "In point"
+msgstr "入点"
 
 #: app/src/FocusAreaDialog.tsx
 msgid "In-Focus Range"
@@ -7764,6 +7957,7 @@ msgstr "Internet 标准 RGB"
 #: app/src/filters/GalleryStack.tsx
 #: app/src/PropertiesPanel.tsx
 #: app/src/shell/GradientEditor.tsx
+#: app/src/TimelinePanel.tsx
 msgid "Interpolation"
 msgstr "插值"
 
@@ -7973,6 +8167,22 @@ msgstr "键盘快捷键和菜单"
 #: app/src/app/menus.ts
 msgid "Keyboard Shortcuts…"
 msgstr "键盘快捷键…"
+
+#: app/src/TimelinePanel.tsx
+msgid "Keyframe"
+msgstr "关键帧"
+
+#: app/src/TimelinePanel.tsx
+msgid "Keyframe at {at}"
+msgstr "{at} 处的关键帧"
+
+#: app/src/i18n/history.ts
+msgid "Keyframe Interpolation"
+msgstr "关键帧插值"
+
+#: app/src/i18n/errors.ts
+msgid "Keyframing is off for this property."
+msgstr "此属性的关键帧已关闭。"
 
 #: app/src/FileDialogs.tsx
 msgid "Keywords"
@@ -8533,6 +8743,7 @@ msgstr "直线"
 #: app/src/layerStyle.ts
 #: app/src/LayerStyleDialog.tsx
 #: app/src/shell/GradientEditor.tsx
+#: app/src/TimelinePanel.tsx
 msgid "Linear"
 msgstr "线性"
 
@@ -9565,6 +9776,10 @@ msgid "Move Artboard"
 msgstr "移动画板"
 
 #: app/src/i18n/history.ts
+msgid "Move Clip"
+msgstr "移动剪辑"
+
+#: app/src/i18n/history.ts
 msgid "Move Copy"
 msgstr "移动拷贝"
 
@@ -9576,6 +9791,10 @@ msgstr "下移"
 #: app/src/i18n/history.ts
 msgid "Move Guide"
 msgstr "移动参考线"
+
+#: app/src/i18n/history.ts
+msgid "Move Keyframe"
+msgstr "移动关键帧"
 
 #: app/src/i18n/history.ts
 msgid "Move Layer Style"
@@ -9640,6 +9859,14 @@ msgstr "多个火焰各异"
 msgid "Multiply"
 msgstr "正片叠底"
 
+#: app/src/AudioTrackRow.tsx
+msgid "Mute Audio Track"
+msgstr "将音频轨道静音"
+
+#: app/src/AudioTrackRow.tsx
+msgid "Mute Clip"
+msgstr "将剪辑静音"
+
 #: app/src/ActionDialogs.tsx
 #: app/src/ActionsPanel.tsx
 #: app/src/app/Dialogs.tsx
@@ -9647,6 +9874,7 @@ msgstr "正片叠底"
 #: app/src/ChannelsPanel.tsx
 #: app/src/filters/labels.ts
 #: app/src/NewDocumentDialog.tsx
+#: app/src/ScriptDialogs.tsx
 #: app/src/VariablesDialogs.tsx
 #: app/src/WorkspaceDialog.tsx
 msgid "Name"
@@ -9657,7 +9885,9 @@ msgctxt "layer filter"
 msgid "Name"
 msgstr "名称"
 
+#: app/src/DuplicateLayerDialog.tsx
 #: app/src/PresetManagerDialog.tsx
+#: app/src/RenderVideoDialog.tsx
 msgid "Name:"
 msgstr "名称："
 
@@ -9713,6 +9943,7 @@ msgstr "中性色 M"
 msgid "Neutrals Y"
 msgstr "中性色 Y"
 
+#: app/src/DuplicateLayerDialog.tsx
 #: app/src/i18n/choices.ts
 #: app/src/shell/ColorPicker.tsx
 #: app/src/ToolPresetsPanel.tsx
@@ -9764,8 +9995,13 @@ msgid "New Fill Layer"
 msgstr "新建填充图层"
 
 #: app/src/i18n/history.ts
+msgctxt "animation frame"
 msgid "New Frame"
 msgstr "新建帧"
+
+#: app/src/i18n/history.ts
+msgid "New Frame Layer"
+msgstr "新建画框图层"
 
 #: app/src/App.tsx
 #: app/src/LayersPanel.tsx
@@ -10195,6 +10431,7 @@ msgstr "杂色渐变已作为黑到白渐变导入"
 #: app/src/shell/PreferencesDialog.tsx
 #: app/src/shell/TransformBar.tsx
 #: app/src/shell/typecommands.ts
+#: app/src/TimelinePanel.tsx
 #: app/src/TypePanels.tsx
 #: app/src/VariablesDialogs.tsx
 msgid "None"
@@ -10371,6 +10608,7 @@ msgstr "油画"
 #: app/src/CheckSpellingDialog.tsx
 #: app/src/ColorDialog.tsx
 #: app/src/DocumentDialogs.tsx
+#: app/src/DuplicateLayerDialog.tsx
 #: app/src/ExportDialogs.tsx
 #: app/src/FileDialogs.tsx
 #: app/src/filters/FilterDialog.tsx
@@ -10391,6 +10629,7 @@ msgstr "油画"
 #: app/src/shell/KeyboardDialog.tsx
 #: app/src/shell/PreferencesDialog.tsx
 #: app/src/SvgDialog.tsx
+#: app/src/TimelinePanel.tsx
 #: app/src/TypePanels.tsx
 #: app/src/VariablesDialogs.tsx
 msgid "OK"
@@ -10454,6 +10693,10 @@ msgid "Only pixel layers and smart objects can become frames."
 msgstr "只有像素图层和智能对象可以成为帧。"
 
 #: app/src/i18n/errors.ts
+msgid "Only pixel layers without a position lock can be keyframed for position."
+msgstr "只有未锁定位置的像素图层才能设置位置关键帧。"
+
+#: app/src/i18n/errors.ts
 msgid "only the first pattern overlay is stored in PSD"
 msgstr "PSD 仅存储第一个图案叠加"
 
@@ -10474,6 +10717,7 @@ msgstr "仅支持从上到下、从左到右 (-Y h +X w) 的 HDR 文件。"
 #: app/src/shell/BrushPanels.tsx
 #: app/src/shell/GradientEditor.tsx
 #: app/src/shell/tools.ts
+#: app/src/TimelinePanel.tsx
 msgid "Opacity"
 msgstr "不透明度"
 
@@ -10511,6 +10755,7 @@ msgid "Open Recent"
 msgstr "最近打开文件"
 
 #: app/src/app/menus.ts
+#: app/src/ScriptDialogs.tsx
 msgid "Open…"
 msgstr "打开…"
 
@@ -10621,9 +10866,17 @@ msgstr "其他按键"
 msgid "Other…"
 msgstr "其他…"
 
+#: app/src/AudioTrackRow.tsx
+msgid "Out (s):"
+msgstr "出点（秒）："
+
 #: app/src/filters/GalleryStack.tsx
 msgid "Out From Center"
 msgstr "从中心向外"
+
+#: app/src/RenderVideoDialog.tsx
+msgid "Out point"
+msgstr "出点"
 
 #: app/src/LayerStyleDialog.tsx
 msgid "Outer Bevel"
@@ -11358,6 +11611,7 @@ msgid "Platform: {platform}"
 msgstr "平台：{platform}"
 
 #: app/src/BatchDialog.tsx
+#: app/src/TimelinePanel.tsx
 msgid "Play"
 msgstr "播放"
 
@@ -11448,6 +11702,7 @@ msgstr "人像模式"
 
 #: app/src/app/Dialogs.tsx
 #: app/src/LayerStyleDialog.tsx
+#: app/src/TimelinePanel.tsx
 msgid "Position"
 msgstr "位置"
 
@@ -11811,6 +12066,10 @@ msgstr "四色调"
 msgid "Quality"
 msgstr "品质"
 
+#: app/src/RenderVideoDialog.tsx
+msgid "Quality:"
+msgstr "品质："
+
 #: app/src/PropertiesPanel.tsx
 msgid "Quick Actions"
 msgstr "快速操作"
@@ -11870,6 +12129,7 @@ msgstr "随机化形状"
 #: app/src/app/Dialogs.tsx
 #: app/src/app/helpers.ts
 #: app/src/LayerStyleDialog.tsx
+#: app/src/RenderVideoDialog.tsx
 #: app/src/ScriptDialogs.tsx
 #: app/src/shell/tools.ts
 msgid "Range"
@@ -12218,6 +12478,10 @@ msgstr "移去扭曲"
 msgid "Remove JPEG Artifact"
 msgstr "移去 JPEG 不自然感"
 
+#: app/src/TimelinePanel.tsx
+msgid "Remove keyframe at playhead"
+msgstr "移除播放指示器位置的关键帧"
+
 #: app/src/shell/TransformBar.tsx
 msgid "Remove split"
 msgstr "移去拆分"
@@ -12269,8 +12533,18 @@ msgid "Rename…"
 msgstr "重命名…"
 
 #: app/src/filters/schema.ts
+#: app/src/RenderVideoDialog.tsx
 msgid "Render"
 msgstr "渲染"
+
+#: app/src/RenderVideoDialog.tsx
+msgid "Render Video"
+msgstr "渲染视频"
+
+#: app/src/app/menus.ts
+#: app/src/AudioTrackRow.tsx
+msgid "Render Video…"
+msgstr "渲染视频…"
 
 #: app/src/ColorDialog.tsx
 #: app/src/FileDialogs.tsx
@@ -12839,6 +13113,7 @@ msgstr "饱和度和亮度"
 #: app/src/BatchDialog.tsx
 #: app/src/ExportDialogs.tsx
 #: app/src/LayerStyleDialog.tsx
+#: app/src/ScriptDialogs.tsx
 #: app/src/WorkspaceDialog.tsx
 msgid "Save"
 msgstr "存储"
@@ -12872,6 +13147,7 @@ msgid "Save as TIFF"
 msgstr "存储为 TIFF"
 
 #: app/src/app/menus.ts
+#: app/src/ScriptDialogs.tsx
 msgid "Save As…"
 msgstr "存储为…"
 
@@ -13067,6 +13343,7 @@ msgid "Screen: {0} × {1} px, pixel ratio {2}"
 msgstr "屏幕：{0} × {1} 像素，像素比 {2}"
 
 #: app/src/app/menus.ts
+#: app/src/ScriptDialogs.tsx
 msgid "Scripts"
 msgstr "脚本"
 
@@ -13419,9 +13696,22 @@ msgstr "组名称"
 msgid "Set name:"
 msgstr "组名称："
 
+#: app/src/i18n/history.ts
+#: app/src/TimelinePanel.tsx
+msgid "Set Timeline Frame Rate"
+msgstr "设置时间轴帧速率"
+
+#: app/src/TimelinePanel.tsx
+msgid "Set Timeline Frame Rate…"
+msgstr "设置时间轴帧速率…"
+
 #: app/src/filters/GalleryStack.tsx
 msgid "Set To Background"
 msgstr "设置为背景"
+
+#: app/src/i18n/history.ts
+msgid "Set Work Area"
+msgstr "设置工作区域"
 
 #: app/src/shell/KeyboardDialog.tsx
 msgid "Set:"
@@ -13827,6 +14117,7 @@ msgstr "单行书写器"
 #: app/src/filters/LensTools.tsx
 #: app/src/filters/LiquifyDialog.tsx
 #: app/src/FocusAreaDialog.tsx
+#: app/src/RenderVideoDialog.tsx
 #: app/src/SelectAndMaskDialog.tsx
 #: app/src/shell/BrushPanels.tsx
 #: app/src/shell/OptionsBar.tsx
@@ -14365,6 +14656,14 @@ msgstr "星形缩进"
 msgid "Star ratio"
 msgstr "星形比例"
 
+#: app/src/AudioTrackRow.tsx
+msgid "Start (s):"
+msgstr "开始（秒）："
+
+#: app/src/TimelinePanel.tsx
+msgid "Start transition duration in seconds"
+msgstr "开始过渡的时长（秒）"
+
 #: app/src/BatchDialog.tsx
 msgid "Starting serial #"
 msgstr "起始序列号"
@@ -14429,6 +14728,10 @@ msgstr "色标颜色"
 #: app/src/BatchDialog.tsx
 msgid "Stop for Errors"
 msgstr "由于错误而停止"
+
+#: app/src/TimelinePanel.tsx
+msgid "Stop playback"
+msgstr "停止播放"
 
 #: app/src/ActionsPanel.tsx
 msgid "Stop recording"
@@ -14644,9 +14947,14 @@ msgstr "结构"
 #: app/src/MissingFonts.tsx
 #: app/src/shell/tools.ts
 #: app/src/shell/TransformBar.tsx
+#: app/src/TimelinePanel.tsx
 #: app/src/TypePanels.tsx
 msgid "Style"
 msgstr "样式"
+
+#: app/src/i18n/errors.ts
+msgid "Style keyframes are always Hold."
+msgstr "样式关键帧始终为“保持”。"
 
 #: app/src/LayerStyleDialog.tsx
 #: app/src/PresetPanels.tsx
@@ -15006,6 +15314,10 @@ msgstr "画板位于画布之外。"
 msgid "The BMP file would be larger than 4 GB."
 msgstr "BMP 文件将超过 4 GB。"
 
+#: app/src/AudioTrackRow.tsx
+msgid "The browser cannot decode the audio file “{file}”."
+msgstr "浏览器无法解码音频文件“{file}”。"
+
 #: app/src/i18n/errors.ts
 msgid "The browser cannot play this video file."
 msgstr "浏览器无法播放此视频文件。"
@@ -15034,6 +15346,10 @@ msgstr "内容未写回。"
 msgid "The data you are pasting has an embedded color profile that does not match the destination document."
 msgstr "粘贴的数据带有嵌入的颜色配置文件，与目标文档不匹配。"
 
+#: app/src/i18n/errors.ts
+msgid "The destination document is no longer open."
+msgstr "目标文档已不再打开。"
+
 #: app/src/ColorDialog.tsx
 msgid "The document “{askFile}” has an embedded color profile that does not match the current {askSpace} working space."
 msgstr "文档“{askFile}”嵌入的颜色配置文件与当前 {askSpace} 工作空间不匹配。"
@@ -15041,6 +15357,10 @@ msgstr "文档“{askFile}”嵌入的颜色配置文件与当前 {askSpace} 工
 #: app/src/i18n/errors.ts
 msgid "The document already has a frame animation."
 msgstr "文档已有帧动画。"
+
+#: app/src/i18n/errors.ts
+msgid "The document already has a video timeline."
+msgstr "文档已有视频时间轴。"
 
 #: app/src/App.tsx
 msgid "The document could not be printed: {reason}"
@@ -15057,6 +15377,14 @@ msgstr "文档没有帧动画。"
 #: app/src/VariablesDialogs.tsx
 msgid "The document has no layer to bind."
 msgstr "该文档没有可绑定的图层。"
+
+#: app/src/RenderVideoDialog.tsx
+msgid "The document has no timeline. Create a frame animation or add a video layer first."
+msgstr "文档没有时间轴。请先创建帧动画或添加视频图层。"
+
+#: app/src/i18n/errors.ts
+msgid "The document has no video timeline."
+msgstr "文档没有视频时间轴。"
 
 #: app/src/App.tsx
 msgid "The document is not open."
@@ -15077,6 +15405,10 @@ msgstr "下载的模型已损坏。请重试。"
 #: app/src/BatchDialog.tsx
 msgid "The droplet is saved as a .pbdroplet file. Open it in photobaer (File › Open, or drop it on the window together with images) to run the action on images."
 msgstr "快捷批处理会保存为 .pbdroplet 文件。在 photobaer 中打开它（文件 › 打开，或将其与图像一起拖放到窗口中），即可对图像运行该动作。"
+
+#: app/src/i18n/errors.ts
+msgid "The duration must be more than 0 and at most 3600 seconds."
+msgstr "时长必须大于 0 且不超过 3600 秒。"
 
 #: app/src/app/Dialogs.tsx
 msgid "The editing runs in this browser tab; photobaer-mcp runs on your computer and only connects the agent to the tab."
@@ -15143,6 +15475,10 @@ msgid "The frame delay must be between 0 and 3600 seconds."
 msgstr "帧延迟必须介于 0 到 3600 秒之间。"
 
 #: app/src/i18n/errors.ts
+msgid "The frame rate must be between 1 and 120 fps."
+msgstr "帧速率必须介于 1 到 120 fps 之间。"
+
+#: app/src/i18n/errors.ts
 msgid "The HDR file is damaged."
 msgstr "HDR 文件已损坏。"
 
@@ -15195,8 +15531,16 @@ msgid "the Intensity of 32-bit shape and type colors is not stored in PSD"
 msgstr "32 位形状和文字颜色的强度不会存储在 PSD 中"
 
 #: app/src/i18n/errors.ts
+msgid "The layer has no layer style."
+msgstr "该图层没有图层样式。"
+
+#: app/src/i18n/errors.ts
 msgid "The layer has no pixels."
 msgstr "该图层没有像素。"
+
+#: app/src/i18n/errors.ts
+msgid "The layer has no track in the timeline."
+msgstr "该图层在时间轴中没有轨道。"
 
 #: app/src/app/presetManager.ts
 msgid "The library is limited to {max} presets."
@@ -15312,6 +15656,10 @@ msgstr "已存储的工具预设库不是有效的 JSON。"
 msgid "The scaled replacement image is too large."
 msgstr "缩放后的替换图像太大。"
 
+#: app/src/ScriptDialogs.tsx
+msgid "The script asks for a file."
+msgstr "脚本请求一个文件。"
+
 #: app/src/app/presetManager.ts
 msgid "The section holds too many presets ({max} at most)."
 msgstr "该部分的预设过多（最多 {max} 个）。"
@@ -15368,6 +15716,10 @@ msgstr "图块式 EXR 文件头没有图块尺寸。"
 msgid "The transform was cancelled."
 msgstr "变换已取消。"
 
+#: app/src/i18n/errors.ts
+msgid "The transition duration must be more than 0 seconds."
+msgstr "过渡时长必须大于 0 秒。"
+
 #: app/src/DocumentDialogs.tsx
 msgid "The trap can be at most {MAX_TRAP} pixels wide."
 msgstr "陷印宽度最多为 {MAX_TRAP} 像素。"
@@ -15387,6 +15739,10 @@ msgstr "视频图层已不在文档中。"
 #: app/src/i18n/errors.ts
 msgid "The warped image exceeds the rendering limit."
 msgstr "变形后的图像超出了渲染限制。"
+
+#: app/src/i18n/errors.ts
+msgid "The work area must lie inside the duration and end after it starts."
+msgstr "工作区域必须位于时长范围内，且结束时间晚于开始时间。"
 
 #: app/src/FileDialogs.tsx
 msgid "The XMP is not well-formed. Correct it before you leave Raw Data."
@@ -15425,6 +15781,10 @@ msgid "There is no previous Indexed Color palette."
 msgstr "没有先前的索引颜色调板。"
 
 #: app/src/i18n/errors.ts
+msgid "There is no such keyframe."
+msgstr "没有这个关键帧。"
+
+#: app/src/i18n/errors.ts
 msgid "There is no work path to save."
 msgstr "没有可存储的工作路径。"
 
@@ -15451,6 +15811,18 @@ msgstr "细"
 #: app/src/app/Dialogs.tsx
 msgid "This browser also has WebMCP enabled, so in-browser agents can use the same tools on this tab."
 msgstr "此浏览器还启用了 WebMCP，因此浏览器内的代理可以在此标签页上使用相同的工具。"
+
+#: app/src/RenderVideoDialog.tsx
+msgid "This browser cannot encode audio for this format. The video was saved without sound."
+msgstr "此浏览器无法为该格式编码音频。视频已保存，但没有声音。"
+
+#: app/src/RenderVideoDialog.tsx
+msgid "This browser cannot encode video (WebCodecs is missing). Use a current Chrome or Edge."
+msgstr "此浏览器无法编码视频（缺少 WebCodecs）。请使用最新版本的 Chrome 或 Edge。"
+
+#: app/src/RenderVideoDialog.tsx
+msgid "This browser cannot encode WebM or MP4 video at this size."
+msgstr "此浏览器无法编码此尺寸的 WebM 或 MP4 视频。"
 
 #: app/src/App.tsx
 msgid "This browser cannot link files, so the file was placed embedded."
@@ -15610,6 +15982,10 @@ msgstr "倾斜偏移"
 #: app/src/TimelinePanel.tsx
 msgid "Timeline"
 msgstr "时间轴"
+
+#: app/src/TimelinePanel.tsx
+msgid "Timeline panel menu"
+msgstr "时间轴面板菜单"
 
 #: app/src/adjustments.ts
 #: app/src/filters/labels.ts
@@ -15870,6 +16246,14 @@ msgstr "变换结果太大"
 msgid "Transform Selection"
 msgstr "变换选区"
 
+#: app/src/TimelinePanel.tsx
+msgid "Transition at end"
+msgstr "结尾过渡"
+
+#: app/src/TimelinePanel.tsx
+msgid "Transition at start"
+msgstr "开头过渡"
+
 #: app/src/FileDialogs.tsx
 msgid "Transmission Reference"
 msgstr "传输参考"
@@ -15957,6 +16341,10 @@ msgstr "裁切掉"
 #: app/src/PdfDialog.tsx
 msgid "Trim Box"
 msgstr "裁切框"
+
+#: app/src/i18n/history.ts
+msgid "Trim Clip"
+msgstr "修剪剪辑"
 
 #: app/src/ExportDialogs.tsx
 msgid "Trim to layer pixels"
@@ -16154,6 +16542,10 @@ msgstr "未知的工具选项：{key}"
 msgid "Unknown tool preset."
 msgstr "未知的工具预设。"
 
+#: app/src/i18n/errors.ts
+msgid "Unknown transition."
+msgstr "未知的过渡。"
+
 #: app/src/PropertiesPanel.tsx
 msgid "Unlink corner radii"
 msgstr "取消链接圆角半径"
@@ -16200,6 +16592,14 @@ msgstr "请先解锁该组，再将其转换为画板。"
 msgid "unmapped"
 msgstr "未映射"
 
+#: app/src/AudioTrackRow.tsx
+msgid "Unmute Audio Track"
+msgstr "取消音频轨道静音"
+
+#: app/src/AudioTrackRow.tsx
+msgid "Unmute Clip"
+msgstr "取消剪辑静音"
+
 #: app/src/MissingFonts.tsx
 msgid "Unresolved fonts keep their current rendering until the text is edited. Original font names are kept; choose permanent replacements now or later from the Type menu."
 msgstr "未解析的字体在编辑文本之前保持当前的渲染效果。原始字体名称会保留；您可以现在或稍后从“文字”菜单中选择永久替换字体。"
@@ -16220,6 +16620,7 @@ msgstr "未标记（视为 {assumed}）"
 msgid "Untagged {mode}"
 msgstr "未标记的 {mode}"
 
+#: app/src/DuplicateLayerDialog.tsx
 #: app/src/NewDocumentDialog.tsx
 msgid "Untitled"
 msgstr "未标题"
@@ -16593,6 +16994,10 @@ msgstr "仅可见图层"
 msgid "Vivid Light"
 msgstr "亮光"
 
+#: app/src/AudioTrackRow.tsx
+msgid "Volume:"
+msgstr "音量："
+
 #: app/src/ExportDialogs.tsx
 #: app/src/PropertiesPanel.tsx
 #: app/src/ScriptDialogs.tsx
@@ -16817,6 +17222,7 @@ msgstr "宽锐化"
 #: app/src/filters/labels.ts
 #: app/src/NewDocumentDialog.tsx
 #: app/src/PropertiesPanel.tsx
+#: app/src/RenderVideoDialog.tsx
 #: app/src/shell/tools.ts
 msgid "Width"
 msgstr "宽度"
@@ -16873,6 +17279,19 @@ msgstr "单词长度超过"
 #: app/src/CheckSpellingDialog.tsx
 msgid "Words you add in Check Spelling appear here."
 msgstr "在拼写检查中添加的单词会显示在此处。"
+
+#: app/src/RenderVideoDialog.tsx
+#: app/src/TimelinePanel.tsx
+msgid "Work Area"
+msgstr "工作区域"
+
+#: app/src/TimelinePanel.tsx
+msgid "Work area end"
+msgstr "工作区域结尾"
+
+#: app/src/TimelinePanel.tsx
+msgid "Work area start"
+msgstr "工作区域开头"
 
 #: app/src/App.tsx
 #: app/src/PathsPanel.tsx

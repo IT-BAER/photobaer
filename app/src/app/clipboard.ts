@@ -8,6 +8,8 @@ type Clip = { w: number; h: number; data: ArrayBuffer; icc?: Uint8Array };
 // The Paste Profile Mismatch question (set by the app): convert, keep the numbers, or null to cancel.
 let askPasteProfile: (source: string, doc: string) => Promise<'convert' | 'keep' | null> = async () => 'convert';
 export function setPasteProfileQuestion(ask: typeof askPasteProfile) { askPasteProfile = ask; }
+// The same question for layers imported from another document.
+export const askLayerProfile = (source: string, doc: string) => askPasteProfile(source, doc);
 export type PasteMode = 'paste' | 'inPlace' | 'into' | 'outside';
 
 // Edit > Copy / Copy Merged / Cut, then the copied pixels as PNG on the system clipboard. The write starts

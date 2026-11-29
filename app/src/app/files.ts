@@ -19,7 +19,7 @@ const OPEN_TYPES = [{
     'image/png': ['.png'], 'image/jpeg': ['.jpg', '.jpeg'], 'image/webp': ['.webp'], 'image/gif': ['.gif'], 'image/bmp': ['.bmp'], 'image/avif': ['.avif'],
     'image/vnd.adobe.photoshop': ['.psd', '.psb'], 'image/x-exr': ['.exr'], 'image/vnd.radiance': ['.hdr'], 'image/svg+xml': ['.svg'], 'image/x-icon': ['.ico'], 'application/pdf': ['.pdf'],
     'application/x-photobaer-droplet': ['.pbdroplet'],
-    'image/x-adobe-dng': ['.dng'], 'image/x-canon-cr2': ['.cr2'], 'image/x-nikon-nef': ['.nef'], 'image/x-sony-arw': ['.arw'], 'image/x-pentax-pef': ['.pef'], 'image/x-olympus-orf': ['.orf'],
+    'image/x-adobe-dng': ['.dng'], 'image/x-canon-cr2': ['.cr2'], 'image/x-nikon-nef': ['.nef'], 'image/x-sony-arw': ['.arw'], 'image/x-pentax-pef': ['.pef'], 'image/x-olympus-orf': ['.orf'], 'image/x-fuji-raf': ['.raf'], 'image/x-panasonic-rw2': ['.rw2'], 'image/x-canon-cr3': ['.cr3'],
   },
 }];
 const SAVE_TYPES = [
@@ -40,7 +40,7 @@ const saveFormat = (name: string): SaveFormat | null => {
   return x === 'tif' ? 'tiff' : (x as SaveFormat | undefined) ?? null;
 };
 // Camera raws open through the develop dialog.
-const isRaw = (name: string) => /\.(dng|cr2|nef|arw|pef|orf)$/i.test(name);
+const isRaw = (name: string) => /\.(dng|cr2|cr3|nef|arw|pef|orf|raf|rw2)$/i.test(name);
 const baseName = (name: string) => name.replace(/\.[^.]+$/, '');
 
 // Ctrl+S writes back only to a .psd that opened without warnings (D3); Edit Contents

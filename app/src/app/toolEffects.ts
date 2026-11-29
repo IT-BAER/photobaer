@@ -352,7 +352,9 @@ export function useMoveTool(c: MoveToolCtx) {
     const afterBegin = (d: DocInfo, p: Plan) => show(d, p.alt ? () => ({ id: movedId(d, p), target: 'pixels' }) : undefined);
 
     function aim(g: Drag) {
-      const r = constrainedSnap(g.moving, g.tx, g.ty, Math.round(g.pos[0] - g.origin[0]), Math.round(g.pos[1] - g.origin[1]), g.lock, v!.view.zoom, g.shift, ...g.grid);
+      const dx = Math.round(g.pos[0] - g.origin[0]), dy = Math.round(g.pos[1] - g.origin[1]);
+      // Snapping starts with pointer movement: a click next to a snap target moves nothing.
+      const r = dx || dy ? constrainedSnap(g.moving, g.tx, g.ty, dx, dy, g.lock, v!.view.zoom, g.shift, ...g.grid) : { dx: 0, dy: 0, lock: { x: null, y: null } };
       g.lock = r.lock;
       g.want = [Math.round(r.dx), Math.round(r.dy)];
       const d = docRef.current!;
@@ -518,6 +520,18 @@ export function useMoveTool(c: MoveToolCtx) {
       pump(g);
     }
 
+    // Hovering builds the active layer's float in the worker once per document version and view, so a press
+    // starts without building it (layer moves only: a selection or a targeted mask may move other pixels).
+    let prepared = '', preparing = false;
+    v.onHover = () => {
+      const a = activeRef.current, d = docRef.current, view = v.visibleRect(), scale = v.view.zoom * v.dpr;
+      if (drag || queued || preparing || !a || !d || a.target !== 'pixels' || d.selection || !view) return;
+      const key = JSON.stringify([d.docId, d.version, a.id, scale, view]);
+      if (key === prepared) return;
+      prepared = key;
+      preparing = true;
+      client.call('moveFloatPrepare', a.id, scale, view).catch(() => {}).finally(() => { preparing = false; });
+    };
     v.onPointer = e => {
       if (e.type === 'down') {
         if ((drag && !drag.end) || queued) return;
@@ -563,6 +577,7 @@ export function useMoveTool(c: MoveToolCtx) {
     };
     return () => {
       v.onPointer = () => {};
+      v.onHover = null;
       window.removeEventListener('keydown', onKey);
       moveKeysRef.current = null;
       queued?.g.free();

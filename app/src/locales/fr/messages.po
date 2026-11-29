@@ -294,6 +294,7 @@ msgid "{n, plural, one {# shape} other {# shapes}}"
 msgstr "{n, plural, one {# forme} other {# formes}}"
 
 #: app/src/DocumentDialogs.tsx
+#: app/src/DuplicateLayerDialog.tsx
 msgid "{n} copy"
 msgstr "{n} copie"
 
@@ -408,6 +409,14 @@ msgstr "{profileName} (enregistré en tant que sRGB IEC61966-2.1)"
 msgid "{px} px = {logical} {units}"
 msgstr "{px} px = {logical} {units}"
 
+#: app/src/RenderVideoDialog.tsx
+msgid "{r} fps"
+msgstr "{r} i/s"
+
+#: app/src/TimelinePanel.tsx
+msgid "{rate} fps"
+msgstr "{rate} i/s"
+
 #: app/src/app/measureTools.tsx
 msgid "{samplerCount} of {MAX_SAMPLERS}"
 msgstr "{samplerCount} sur {MAX_SAMPLERS}"
@@ -415,6 +424,10 @@ msgstr "{samplerCount} sur {MAX_SAMPLERS}"
 #: app/src/TimelinePanel.tsx
 msgid "{seconds} sec."
 msgstr "{seconds} s"
+
+#: app/src/RenderVideoDialog.tsx
+msgid "{seconds} seconds"
+msgstr "{seconds} secondes"
 
 #: app/src/ExportDialogs.tsx
 msgid "{size1} · {dims} · {pct}% of the uncompressed image"
@@ -799,6 +812,10 @@ msgstr "Ajouter {effectName}"
 msgid "Add Anchor Point"
 msgstr "Ajout de point d’ancrage"
 
+#: app/src/AudioTrackRow.tsx
+msgid "Add Audio"
+msgstr "Ajouter de l’audio"
+
 #: app/src/FocusAreaDialog.tsx
 msgid "Add Brush"
 msgstr "Pinceau d’ajout"
@@ -814,6 +831,14 @@ msgstr "Ajouter la couleur de premier plan"
 #: app/src/app/measureTools.tsx
 msgid "Add guides inside the canvas first."
 msgstr "Ajoute d’abord des repères à l’intérieur de la zone de travail."
+
+#: app/src/i18n/history.ts
+msgid "Add Keyframe"
+msgstr "Ajouter une image clé"
+
+#: app/src/TimelinePanel.tsx
+msgid "Add keyframe at playhead"
+msgstr "Ajouter une image clé à la tête de lecture"
 
 #: app/src/app/shortcutList.ts
 msgid "Add Layer Above to Selection"
@@ -869,6 +894,10 @@ msgstr "Ajouter à la sélection"
 #: app/src/filters/LiquifyDialog.tsx
 msgid "Add to Selection"
 msgstr "Ajouter à la sélection"
+
+#: app/src/i18n/history.ts
+msgid "Add Transition"
+msgstr "Ajouter une transition"
 
 #: app/src/shell/GradientEditor.tsx
 msgid "Add transparency"
@@ -1009,6 +1038,10 @@ msgstr "Tout en capitales"
 #: app/src/app/helpers.ts
 msgid "All changes saved locally"
 msgstr "Toutes les modifications sont enregistrées localement"
+
+#: app/src/RenderVideoDialog.tsx
+msgid "All Frames"
+msgstr "Toutes les images"
 
 #: app/src/app/menus.ts
 #: app/src/filters/LiquifyDialog.tsx
@@ -1445,6 +1478,7 @@ msgid "As Is"
 msgstr "Tel quel"
 
 #: app/src/DocumentDialogs.tsx
+#: app/src/DuplicateLayerDialog.tsx
 msgid "As:"
 msgstr "Sous le nom :"
 
@@ -1480,6 +1514,18 @@ msgstr "Au maximum 1000 images de remplacement peuvent être chargées."
 #: app/src/ScriptDialogs.tsx
 msgid "Attempt to Automatically Align Source Images"
 msgstr "Tenter d’aligner automatiquement les images source"
+
+#: app/src/RenderVideoDialog.tsx
+msgid "Audio"
+msgstr "Audio"
+
+#: app/src/AudioTrackRow.tsx
+msgid "Audio Track"
+msgstr "Piste audio"
+
+#: app/src/AudioTrackRow.tsx
+msgid "Audio Track Volume"
+msgstr "Volume de la piste audio"
 
 #: app/src/app/measureTools.tsx
 #: app/src/FileDialogs.tsx
@@ -2456,6 +2502,7 @@ msgstr "Filtre Camera Raw…"
 #: app/src/ChannelsPanel.tsx
 #: app/src/ColorDialog.tsx
 #: app/src/DocumentDialogs.tsx
+#: app/src/DuplicateLayerDialog.tsx
 #: app/src/ExportDialogs.tsx
 #: app/src/FileDialogs.tsx
 #: app/src/filters/FilterDialog.tsx
@@ -2468,6 +2515,7 @@ msgstr "Filtre Camera Raw…"
 #: app/src/ModeDialog.tsx
 #: app/src/PdfDialog.tsx
 #: app/src/RawDialog.tsx
+#: app/src/RenderVideoDialog.tsx
 #: app/src/ScriptDialogs.tsx
 #: app/src/SelectAndMaskDialog.tsx
 #: app/src/shell/ColorPicker.tsx
@@ -2478,6 +2526,7 @@ msgstr "Filtre Camera Raw…"
 #: app/src/shell/PreferencesDialog.tsx
 #: app/src/shell/TransformBar.tsx
 #: app/src/SvgDialog.tsx
+#: app/src/TimelinePanel.tsx
 #: app/src/TypePanels.tsx
 #: app/src/VariablesDialogs.tsx
 #: app/src/WorkspaceDialog.tsx
@@ -2926,6 +2975,10 @@ msgstr "Clique avec l’outil Note pour ajouter une note."
 msgid "Clicking a shape arms the Custom Shape tool."
 msgstr "Un clic sur une forme active l’outil Forme personnalisée."
 
+#: app/src/TimelinePanel.tsx
+msgid "Clip {name}"
+msgstr "Clip {name}"
+
 #: app/src/VariablesDialogs.tsx
 msgid "Clip to Bounding Box"
 msgstr "Écrêter selon le cadre de sélection"
@@ -3073,6 +3126,10 @@ msgstr "Réduire {name}"
 #: app/src/shell/DockSection.tsx
 msgid "Collapse {title}"
 msgstr "Réduire {title}"
+
+#: app/src/TimelinePanel.tsx
+msgid "Collapse track"
+msgstr "Réduire la piste"
 
 #: app/src/HelpDialogs.tsx
 msgid "Collecting…"
@@ -3867,6 +3924,11 @@ msgstr "Créer un objet dynamique après le chargement des calques"
 msgid "Create Texture"
 msgstr "Créer une texture"
 
+#: app/src/i18n/history.ts
+#: app/src/TimelinePanel.tsx
+msgid "Create Video Timeline"
+msgstr "Créer un montage vidéo"
+
 #: app/src/app/typeMenu.ts
 #: app/src/i18n/history.ts
 msgid "Create Work Path"
@@ -3939,6 +4001,10 @@ msgstr "Rognage…"
 #: app/src/ModeDialog.tsx
 msgid "Cross"
 msgstr "Croix"
+
+#: app/src/TimelinePanel.tsx
+msgid "Cross Fade"
+msgstr "Fondu enchaîné"
 
 #. placeholder {0}: yesNo(!!env.crossOriginIsolated)
 #: app/src/app/systemInfo.ts
@@ -4050,6 +4116,7 @@ msgstr "Courbes"
 #: app/src/filters/LensTools.tsx
 #: app/src/levelsCurves.ts
 #: app/src/ModeDialog.tsx
+#: app/src/RenderVideoDialog.tsx
 #: app/src/shell/TransformBar.tsx
 msgid "Custom"
 msgstr "Personnalisé"
@@ -4454,6 +4521,10 @@ msgstr "Supprimer la couche"
 msgid "Delete Channel"
 msgstr "Suppression de la couche"
 
+#: app/src/AudioTrackRow.tsx
+msgid "Delete Clip"
+msgstr "Supprimer le clip"
+
 #: app/src/i18n/history.ts
 msgid "Delete Color Sampler"
 msgstr "Suppression de l’échantillonneur de couleur"
@@ -4478,6 +4549,14 @@ msgstr "Suppression du repère"
 #: app/src/i18n/history.ts
 msgid "Delete Hidden Layers"
 msgstr "Suppression des calques masqués"
+
+#: app/src/TimelinePanel.tsx
+msgid "Delete keyframe"
+msgstr "Supprimer l’image clé"
+
+#: app/src/i18n/history.ts
+msgid "Delete Keyframe"
+msgstr "Supprimer l’image clé"
 
 #: app/src/App.tsx
 #: app/src/LayersPanel.tsx
@@ -4561,6 +4640,10 @@ msgid "Delete the selected step, action or set"
 msgstr "Supprimer l’étape, l’action ou le jeu sélectionné"
 
 #: app/src/i18n/history.ts
+msgid "Delete Transition"
+msgstr "Supprimer la transition"
+
+#: app/src/i18n/history.ts
 msgid "Delete Vector Mask"
 msgstr "Suppression du masque vectoriel"
 
@@ -4632,6 +4715,7 @@ msgid "Despeckle"
 msgstr "Flou intérieur"
 
 #: app/src/BatchDialog.tsx
+#: app/src/DuplicateLayerDialog.tsx
 #: app/src/ExportDialogs.tsx
 #: app/src/i18n/choices.ts
 msgid "Destination"
@@ -4747,6 +4831,10 @@ msgstr "Équilibre de direction"
 #: app/src/App.tsx
 msgid "Disable Filter Mask"
 msgstr "Désactiver le masque de filtre"
+
+#: app/src/i18n/history.ts
+msgid "Disable Keyframes"
+msgstr "Désactiver les images clés"
 
 #: app/src/app/menus.ts
 #: app/src/i18n/history.ts
@@ -4864,6 +4952,10 @@ msgstr "Limites du document"
 msgid "Document Dimensions"
 msgstr "Dimensions du document"
 
+#: app/src/RenderVideoDialog.tsx
+msgid "Document Frame Rate ({docFps} fps)"
+msgstr "Cadence d’images du document ({docFps} i/s)"
+
 #: app/src/ActionDialogs.tsx
 msgid "Document Has Layers"
 msgstr "Le document contient des calques"
@@ -4915,6 +5007,19 @@ msgstr "NOM DU DOCUMENT"
 msgid "Document Profile"
 msgstr "Profil du document"
 
+#: app/src/i18n/history.ts
+#: app/src/TimelinePanel.tsx
+msgid "Document Settings"
+msgstr "Paramètres du document"
+
+#: app/src/TimelinePanel.tsx
+msgid "Document Settings…"
+msgstr "Paramètres du document…"
+
+#: app/src/RenderVideoDialog.tsx
+msgid "Document Size ({w} x {h})"
+msgstr "Taille du document ({w} x {h})"
+
 #: app/src/app/statusInfo.ts
 msgid "Document Sizes"
 msgstr "Tailles du document"
@@ -4922,6 +5027,10 @@ msgstr "Tailles du document"
 #: app/src/FileDialogs.tsx
 msgid "Document Title"
 msgstr "Titre du document"
+
+#: app/src/DuplicateLayerDialog.tsx
+msgid "Document:"
+msgstr "Document :"
 
 #: app/src/app/helpers.ts
 #: app/src/i18n/history.ts
@@ -5085,6 +5194,10 @@ msgstr "Dupliquer la couche"
 msgid "Duplicate Channel"
 msgstr "Duplication de la couche"
 
+#: app/src/DuplicateLayerDialog.tsx
+msgid "Duplicate Group"
+msgstr "Dupliquer le groupe"
+
 #: app/src/DocumentDialogs.tsx
 msgid "Duplicate Image"
 msgstr "Dupliquer l’image"
@@ -5094,9 +5207,14 @@ msgid "Duplicate layer"
 msgstr "Dupliquer le calque"
 
 #: app/src/app/menus.ts
+#: app/src/DuplicateLayerDialog.tsx
 #: app/src/i18n/history.ts
 msgid "Duplicate Layer"
 msgstr "Dupliquer le calque"
+
+#: app/src/DuplicateLayerDialog.tsx
+msgid "Duplicate Layers"
+msgstr "Dupliquer les calques"
 
 #: app/src/DocumentDialogs.tsx
 msgid "Duplicate Merged Layers Only"
@@ -5106,7 +5224,12 @@ msgstr "Dupliquer uniquement les calques fusionnés"
 msgid "Duplicate Path Component"
 msgstr "Duplication de la composante de tracé"
 
+#: app/src/DuplicateLayerDialog.tsx
+msgid "Duplicate: {count} layers"
+msgstr "Dupliquer : {count} calques"
+
 #: app/src/DocumentDialogs.tsx
+#: app/src/DuplicateLayerDialog.tsx
 msgid "Duplicate: {source}"
 msgstr "Dupliquer : {source}"
 
@@ -5125,6 +5248,10 @@ msgstr "Duplication en cours…"
 #: app/src/filters/GalleryStack.tsx
 msgid "Duplication"
 msgstr "Duplication"
+
+#: app/src/TimelinePanel.tsx
+msgid "Duration (seconds)"
+msgstr "Durée (secondes)"
 
 #: app/src/filters/labels.ts
 msgid "Dust & Scratches"
@@ -5337,6 +5464,14 @@ msgstr "Activer toutes les étapes"
 msgid "Enable Filter Mask"
 msgstr "Activer le masque de filtre"
 
+#: app/src/TimelinePanel.tsx
+msgid "Enable keyframe animation for {name}"
+msgstr "Activer l’animation par images clés pour {name}"
+
+#: app/src/i18n/history.ts
+msgid "Enable Keyframes"
+msgstr "Activer les images clés"
+
 #: app/src/app/menus.ts
 #: app/src/i18n/history.ts
 msgid "Enable Layer Mask"
@@ -5370,6 +5505,10 @@ msgstr "Vitesse du point final (fin)"
 #: app/src/filters/labels.ts
 msgid "End Point Speed (start)"
 msgstr "Vitesse du point final (début)"
+
+#: app/src/TimelinePanel.tsx
+msgid "End transition duration in seconds"
+msgstr "Durée de la transition de fin en secondes"
 
 #: app/src/levelsCurves.ts
 msgid "Enhance Brightness and Contrast"
@@ -5522,6 +5661,10 @@ msgstr "Dilater la sélection"
 #: app/src/ActionsPanel.tsx
 msgid "Expand set"
 msgstr "Développer le jeu"
+
+#: app/src/TimelinePanel.tsx
+msgid "Expand track"
+msgstr "Développer la piste"
 
 #: app/src/app/menus.ts
 msgid "Expand…"
@@ -5748,6 +5891,7 @@ msgstr "Facteur"
 
 #: app/src/adjustments.ts
 #: app/src/shell/BrushPanels.tsx
+#: app/src/TimelinePanel.tsx
 msgid "Fade"
 msgstr "Atténuer"
 
@@ -5760,6 +5904,10 @@ msgstr "Atténuation"
 msgid "Fade {step}"
 msgstr "Atténuer {step}"
 
+#: app/src/AudioTrackRow.tsx
+msgid "Fade In (s):"
+msgstr "Fondu d’entrée (s) :"
+
 #: app/src/i18n/errors.ts
 msgid "Fade needs a pixel layer."
 msgstr "Atténuer nécessite un calque de pixels."
@@ -5768,9 +5916,21 @@ msgstr "Atténuer nécessite un calque de pixels."
 msgid "Fade opacity must be in 0..=100"
 msgstr "L’opacité d’atténuation doit être comprise entre 0 et 100"
 
+#: app/src/AudioTrackRow.tsx
+msgid "Fade Out (s):"
+msgstr "Fondu de sortie (s) :"
+
 #: app/src/shell/BrushPanels.tsx
 msgid "Fade Steps"
 msgstr "Étapes d’atténuation"
+
+#: app/src/TimelinePanel.tsx
+msgid "Fade With Black"
+msgstr "Fondu avec du noir"
+
+#: app/src/TimelinePanel.tsx
+msgid "Fade With White"
+msgstr "Fondu avec du blanc"
 
 #: app/src/app/menus.ts
 msgid "Fade…"
@@ -6385,6 +6545,10 @@ msgstr "Infini"
 msgid "Format"
 msgstr "Format"
 
+#: app/src/RenderVideoDialog.tsx
+msgid "Format:"
+msgstr "Format :"
+
 #: app/src/FindReplaceDialog.tsx
 #: app/src/shell/DeformSession.tsx
 msgid "Forward"
@@ -6412,6 +6576,10 @@ msgstr "Fragment"
 msgid "Frame"
 msgstr "Cadre"
 
+#: app/src/RenderVideoDialog.tsx
+msgid "Frame {frame} of {frames}"
+msgstr "Image {frame} sur {frames}"
+
 #: app/src/i18n/errors.ts
 msgid "frame animations are not stored in PSD; the current frame is saved"
 msgstr "les animations image par image ne sont pas enregistrées dans le PSD ; l’image actuelle est enregistrée"
@@ -6432,6 +6600,14 @@ msgstr "Délai de l’image en secondes"
 #: app/src/i18n/history.ts
 msgid "Frame from Layers"
 msgstr "Cadre à partir des calques"
+
+#: app/src/TimelinePanel.tsx
+msgid "Frame Rate"
+msgstr "Cadence d’images"
+
+#: app/src/RenderVideoDialog.tsx
+msgid "Frame Rate:"
+msgstr "Cadence d’images :"
 
 #: app/src/filters/labels.ts
 msgid "Frame Width"
@@ -7044,6 +7220,7 @@ msgstr "Hébreu"
 #: app/src/filters/labels.ts
 #: app/src/filters/RenderEditors.tsx
 #: app/src/NewDocumentDialog.tsx
+#: app/src/RenderVideoDialog.tsx
 msgid "Height"
 msgstr "Hauteur"
 
@@ -7249,6 +7426,10 @@ msgstr "Historique"
 #: app/src/shell/tools.ts
 msgid "History Brush"
 msgstr "Pinceau d’historique"
+
+#: app/src/TimelinePanel.tsx
+msgid "Hold"
+msgstr "Maintenir"
 
 #: app/src/app/Dialogs.tsx
 #: app/src/app/typeMenu.ts
@@ -7532,13 +7713,25 @@ msgstr "Importé depuis {fileName} : {parts}"
 msgid "Impressionist"
 msgstr "Impressionniste"
 
+#: app/src/AudioTrackRow.tsx
+msgid "In (s):"
+msgstr "Entrée (s) :"
+
 #: app/src/ScriptDialogs.tsx
 msgid "In a folder each type goes into a subfolder named JPEG, PSD, TIFF or PNG."
 msgstr "Dans un dossier, chaque type est placé dans un sous-dossier nommé JPEG, PSD, TIFF ou PNG."
 
+#: app/src/RenderVideoDialog.tsx
+msgid "In and Out (seconds)"
+msgstr "Entrée et sortie (secondes)"
+
 #: app/src/filters/LiquifyDialog.tsx
 msgid "In Front"
 msgstr "Devant"
+
+#: app/src/RenderVideoDialog.tsx
+msgid "In point"
+msgstr "Point d’entrée"
 
 #: app/src/FocusAreaDialog.tsx
 msgid "In-Focus Range"
@@ -7767,6 +7960,7 @@ msgstr "RVB standard Internet"
 #: app/src/filters/GalleryStack.tsx
 #: app/src/PropertiesPanel.tsx
 #: app/src/shell/GradientEditor.tsx
+#: app/src/TimelinePanel.tsx
 msgid "Interpolation"
 msgstr "Interpolation"
 
@@ -7976,6 +8170,22 @@ msgstr "Raccourcis clavier et menus"
 #: app/src/app/menus.ts
 msgid "Keyboard Shortcuts…"
 msgstr "Raccourcis clavier…"
+
+#: app/src/TimelinePanel.tsx
+msgid "Keyframe"
+msgstr "Image clé"
+
+#: app/src/TimelinePanel.tsx
+msgid "Keyframe at {at}"
+msgstr "Image clé à {at}"
+
+#: app/src/i18n/history.ts
+msgid "Keyframe Interpolation"
+msgstr "Interpolation des images clés"
+
+#: app/src/i18n/errors.ts
+msgid "Keyframing is off for this property."
+msgstr "Les images clés sont désactivées pour cette propriété."
 
 #: app/src/FileDialogs.tsx
 msgid "Keywords"
@@ -8536,6 +8746,7 @@ msgstr "Trait"
 #: app/src/layerStyle.ts
 #: app/src/LayerStyleDialog.tsx
 #: app/src/shell/GradientEditor.tsx
+#: app/src/TimelinePanel.tsx
 msgid "Linear"
 msgstr "Linéaire"
 
@@ -9568,6 +9779,10 @@ msgid "Move Artboard"
 msgstr "Déplacer le plan de travail"
 
 #: app/src/i18n/history.ts
+msgid "Move Clip"
+msgstr "Déplacer le clip"
+
+#: app/src/i18n/history.ts
 msgid "Move Copy"
 msgstr "Copie par déplacement"
 
@@ -9579,6 +9794,10 @@ msgstr "Déplacer vers le bas"
 #: app/src/i18n/history.ts
 msgid "Move Guide"
 msgstr "Déplacer le repère"
+
+#: app/src/i18n/history.ts
+msgid "Move Keyframe"
+msgstr "Déplacer l’image clé"
 
 #: app/src/i18n/history.ts
 msgid "Move Layer Style"
@@ -9643,6 +9862,14 @@ msgstr "Plusieurs flammes, variées"
 msgid "Multiply"
 msgstr "Produit"
 
+#: app/src/AudioTrackRow.tsx
+msgid "Mute Audio Track"
+msgstr "Désactiver le son de la piste audio"
+
+#: app/src/AudioTrackRow.tsx
+msgid "Mute Clip"
+msgstr "Désactiver le son du clip"
+
 #: app/src/ActionDialogs.tsx
 #: app/src/ActionsPanel.tsx
 #: app/src/app/Dialogs.tsx
@@ -9650,6 +9877,7 @@ msgstr "Produit"
 #: app/src/ChannelsPanel.tsx
 #: app/src/filters/labels.ts
 #: app/src/NewDocumentDialog.tsx
+#: app/src/ScriptDialogs.tsx
 #: app/src/VariablesDialogs.tsx
 #: app/src/WorkspaceDialog.tsx
 msgid "Name"
@@ -9660,7 +9888,9 @@ msgctxt "layer filter"
 msgid "Name"
 msgstr "Nom"
 
+#: app/src/DuplicateLayerDialog.tsx
 #: app/src/PresetManagerDialog.tsx
+#: app/src/RenderVideoDialog.tsx
 msgid "Name:"
 msgstr "Nom :"
 
@@ -9716,6 +9946,7 @@ msgstr "Neutres M"
 msgid "Neutrals Y"
 msgstr "Neutres J"
 
+#: app/src/DuplicateLayerDialog.tsx
 #: app/src/i18n/choices.ts
 #: app/src/shell/ColorPicker.tsx
 #: app/src/ToolPresetsPanel.tsx
@@ -9767,8 +9998,13 @@ msgid "New Fill Layer"
 msgstr "Nouveau calque de remplissage"
 
 #: app/src/i18n/history.ts
+msgctxt "animation frame"
 msgid "New Frame"
-msgstr "Nouveau cadre"
+msgstr "Nouvelle image"
+
+#: app/src/i18n/history.ts
+msgid "New Frame Layer"
+msgstr "Nouveau calque de cadre"
 
 #: app/src/App.tsx
 #: app/src/LayersPanel.tsx
@@ -10198,6 +10434,7 @@ msgstr "les dégradés de bruit ont été importés sous forme de dégradé du n
 #: app/src/shell/PreferencesDialog.tsx
 #: app/src/shell/TransformBar.tsx
 #: app/src/shell/typecommands.ts
+#: app/src/TimelinePanel.tsx
 #: app/src/TypePanels.tsx
 #: app/src/VariablesDialogs.tsx
 msgid "None"
@@ -10374,6 +10611,7 @@ msgstr "Peinture à l’huile"
 #: app/src/CheckSpellingDialog.tsx
 #: app/src/ColorDialog.tsx
 #: app/src/DocumentDialogs.tsx
+#: app/src/DuplicateLayerDialog.tsx
 #: app/src/ExportDialogs.tsx
 #: app/src/FileDialogs.tsx
 #: app/src/filters/FilterDialog.tsx
@@ -10394,6 +10632,7 @@ msgstr "Peinture à l’huile"
 #: app/src/shell/KeyboardDialog.tsx
 #: app/src/shell/PreferencesDialog.tsx
 #: app/src/SvgDialog.tsx
+#: app/src/TimelinePanel.tsx
 #: app/src/TypePanels.tsx
 #: app/src/VariablesDialogs.tsx
 msgid "OK"
@@ -10457,6 +10696,10 @@ msgid "Only pixel layers and smart objects can become frames."
 msgstr "Seuls les calques de pixels et les objets dynamiques peuvent devenir des images."
 
 #: app/src/i18n/errors.ts
+msgid "Only pixel layers without a position lock can be keyframed for position."
+msgstr "Seuls les calques de pixels sans verrouillage de la position peuvent avoir des images clés de position."
+
+#: app/src/i18n/errors.ts
 msgid "only the first pattern overlay is stored in PSD"
 msgstr "seule la première incrustation de motif est enregistrée dans le PSD"
 
@@ -10477,6 +10720,7 @@ msgstr "Seuls les fichiers HDR de haut en bas et de gauche à droite (-Y h +X w)
 #: app/src/shell/BrushPanels.tsx
 #: app/src/shell/GradientEditor.tsx
 #: app/src/shell/tools.ts
+#: app/src/TimelinePanel.tsx
 msgid "Opacity"
 msgstr "Opacité"
 
@@ -10514,6 +10758,7 @@ msgid "Open Recent"
 msgstr "Ouvrir un fichier récent"
 
 #: app/src/app/menus.ts
+#: app/src/ScriptDialogs.tsx
 msgid "Open…"
 msgstr "Ouvrir…"
 
@@ -10624,9 +10869,17 @@ msgstr "Autres touches"
 msgid "Other…"
 msgstr "Autre…"
 
+#: app/src/AudioTrackRow.tsx
+msgid "Out (s):"
+msgstr "Sortie (s) :"
+
 #: app/src/filters/GalleryStack.tsx
 msgid "Out From Center"
 msgstr "Du centre vers l’extérieur"
+
+#: app/src/RenderVideoDialog.tsx
+msgid "Out point"
+msgstr "Point de sortie"
 
 #: app/src/LayerStyleDialog.tsx
 msgid "Outer Bevel"
@@ -11361,6 +11614,7 @@ msgid "Platform: {platform}"
 msgstr "Plateforme : {platform}"
 
 #: app/src/BatchDialog.tsx
+#: app/src/TimelinePanel.tsx
 msgid "Play"
 msgstr "Lire"
 
@@ -11451,6 +11705,7 @@ msgstr "Mode Portrait"
 
 #: app/src/app/Dialogs.tsx
 #: app/src/LayerStyleDialog.tsx
+#: app/src/TimelinePanel.tsx
 msgid "Position"
 msgstr "Position"
 
@@ -11814,6 +12069,10 @@ msgstr "Quadrichromie"
 msgid "Quality"
 msgstr "Qualité"
 
+#: app/src/RenderVideoDialog.tsx
+msgid "Quality:"
+msgstr "Qualité :"
+
 #: app/src/PropertiesPanel.tsx
 msgid "Quick Actions"
 msgstr "Actions rapides"
@@ -11873,6 +12132,7 @@ msgstr "Formes aléatoires"
 #: app/src/app/Dialogs.tsx
 #: app/src/app/helpers.ts
 #: app/src/LayerStyleDialog.tsx
+#: app/src/RenderVideoDialog.tsx
 #: app/src/ScriptDialogs.tsx
 #: app/src/shell/tools.ts
 msgid "Range"
@@ -12221,6 +12481,10 @@ msgstr "Supprimer la distorsion"
 msgid "Remove JPEG Artifact"
 msgstr "Supprimer les artefacts JPEG"
 
+#: app/src/TimelinePanel.tsx
+msgid "Remove keyframe at playhead"
+msgstr "Supprimer l’image clé à la tête de lecture"
+
 #: app/src/shell/TransformBar.tsx
 msgid "Remove split"
 msgstr "Supprimer la division"
@@ -12272,8 +12536,18 @@ msgid "Rename…"
 msgstr "Renommer…"
 
 #: app/src/filters/schema.ts
+#: app/src/RenderVideoDialog.tsx
 msgid "Render"
 msgstr "Rendu"
+
+#: app/src/RenderVideoDialog.tsx
+msgid "Render Video"
+msgstr "Rendu vidéo"
+
+#: app/src/app/menus.ts
+#: app/src/AudioTrackRow.tsx
+msgid "Render Video…"
+msgstr "Rendu vidéo…"
 
 #: app/src/ColorDialog.tsx
 #: app/src/FileDialogs.tsx
@@ -12842,6 +13116,7 @@ msgstr "Saturation et luminosité"
 #: app/src/BatchDialog.tsx
 #: app/src/ExportDialogs.tsx
 #: app/src/LayerStyleDialog.tsx
+#: app/src/ScriptDialogs.tsx
 #: app/src/WorkspaceDialog.tsx
 msgid "Save"
 msgstr "Enregistrer"
@@ -12875,6 +13150,7 @@ msgid "Save as TIFF"
 msgstr "Enregistrer au format TIFF"
 
 #: app/src/app/menus.ts
+#: app/src/ScriptDialogs.tsx
 msgid "Save As…"
 msgstr "Enregistrer sous…"
 
@@ -13070,6 +13346,7 @@ msgid "Screen: {0} × {1} px, pixel ratio {2}"
 msgstr "Écran : {0} × {1} px, rapport de pixels {2}"
 
 #: app/src/app/menus.ts
+#: app/src/ScriptDialogs.tsx
 msgid "Scripts"
 msgstr "Scripts"
 
@@ -13422,9 +13699,22 @@ msgstr "Nom du jeu"
 msgid "Set name:"
 msgstr "Nom du jeu :"
 
+#: app/src/i18n/history.ts
+#: app/src/TimelinePanel.tsx
+msgid "Set Timeline Frame Rate"
+msgstr "Définir la cadence d’images du montage"
+
+#: app/src/TimelinePanel.tsx
+msgid "Set Timeline Frame Rate…"
+msgstr "Définir la cadence d’images du montage…"
+
 #: app/src/filters/GalleryStack.tsx
 msgid "Set To Background"
 msgstr "Définir comme arrière-plan"
+
+#: app/src/i18n/history.ts
+msgid "Set Work Area"
+msgstr "Définir la zone de travail"
 
 #: app/src/shell/KeyboardDialog.tsx
 msgid "Set:"
@@ -13830,6 +14120,7 @@ msgstr "Composition sur une seule ligne"
 #: app/src/filters/LensTools.tsx
 #: app/src/filters/LiquifyDialog.tsx
 #: app/src/FocusAreaDialog.tsx
+#: app/src/RenderVideoDialog.tsx
 #: app/src/SelectAndMaskDialog.tsx
 #: app/src/shell/BrushPanels.tsx
 #: app/src/shell/OptionsBar.tsx
@@ -14368,6 +14659,14 @@ msgstr "Retrait de l’étoile"
 msgid "Star ratio"
 msgstr "Proportion de l’étoile"
 
+#: app/src/AudioTrackRow.tsx
+msgid "Start (s):"
+msgstr "Début (s) :"
+
+#: app/src/TimelinePanel.tsx
+msgid "Start transition duration in seconds"
+msgstr "Durée de la transition de début en secondes"
+
 #: app/src/BatchDialog.tsx
 msgid "Starting serial #"
 msgstr "Numéro de série de départ"
@@ -14432,6 +14731,10 @@ msgstr "Couleur de l’arrêt"
 #: app/src/BatchDialog.tsx
 msgid "Stop for Errors"
 msgstr "Arrêter en cas d’erreur"
+
+#: app/src/TimelinePanel.tsx
+msgid "Stop playback"
+msgstr "Arrêter la lecture"
 
 #: app/src/ActionsPanel.tsx
 msgid "Stop recording"
@@ -14647,9 +14950,14 @@ msgstr "Structure"
 #: app/src/MissingFonts.tsx
 #: app/src/shell/tools.ts
 #: app/src/shell/TransformBar.tsx
+#: app/src/TimelinePanel.tsx
 #: app/src/TypePanels.tsx
 msgid "Style"
 msgstr "Style"
+
+#: app/src/i18n/errors.ts
+msgid "Style keyframes are always Hold."
+msgstr "Les images clés de style sont toujours en mode « Maintenir »."
 
 #: app/src/LayerStyleDialog.tsx
 #: app/src/PresetPanels.tsx
@@ -15009,6 +15317,10 @@ msgstr "Le plan de travail est en dehors de la zone de travail."
 msgid "The BMP file would be larger than 4 GB."
 msgstr "Le fichier BMP dépasserait 4 Go."
 
+#: app/src/AudioTrackRow.tsx
+msgid "The browser cannot decode the audio file “{file}”."
+msgstr "Le navigateur ne peut pas décoder le fichier audio « {file} »."
+
 #: app/src/i18n/errors.ts
 msgid "The browser cannot play this video file."
 msgstr "Le navigateur ne peut pas lire ce fichier vidéo."
@@ -15037,6 +15349,10 @@ msgstr "Le contenu n’a pas été réécrit."
 msgid "The data you are pasting has an embedded color profile that does not match the destination document."
 msgstr "Les données collées comportent un profil colorimétrique incorporé qui ne correspond pas au document de destination."
 
+#: app/src/i18n/errors.ts
+msgid "The destination document is no longer open."
+msgstr "Le document de destination n’est plus ouvert."
+
 #: app/src/ColorDialog.tsx
 msgid "The document “{askFile}” has an embedded color profile that does not match the current {askSpace} working space."
 msgstr "Le document « {askFile} » possède un profil de couleur incorporé qui ne correspond pas à l’espace de travail {askSpace} actuel."
@@ -15044,6 +15360,10 @@ msgstr "Le document « {askFile} » possède un profil de couleur incorporé q
 #: app/src/i18n/errors.ts
 msgid "The document already has a frame animation."
 msgstr "Le document contient déjà une animation image par image."
+
+#: app/src/i18n/errors.ts
+msgid "The document already has a video timeline."
+msgstr "Le document a déjà un montage vidéo."
 
 #: app/src/App.tsx
 msgid "The document could not be printed: {reason}"
@@ -15060,6 +15380,14 @@ msgstr "Le document ne contient aucune animation image par image."
 #: app/src/VariablesDialogs.tsx
 msgid "The document has no layer to bind."
 msgstr "Le document n’a aucun calque à lier."
+
+#: app/src/RenderVideoDialog.tsx
+msgid "The document has no timeline. Create a frame animation or add a video layer first."
+msgstr "Le document n’a pas de montage. Crée d’abord une animation image par image ou ajoute un calque vidéo."
+
+#: app/src/i18n/errors.ts
+msgid "The document has no video timeline."
+msgstr "Le document n’a pas de montage vidéo."
 
 #: app/src/App.tsx
 msgid "The document is not open."
@@ -15080,6 +15408,10 @@ msgstr "Le modèle téléchargé est endommagé. Réessaie."
 #: app/src/BatchDialog.tsx
 msgid "The droplet is saved as a .pbdroplet file. Open it in photobaer (File › Open, or drop it on the window together with images) to run the action on images."
 msgstr "Le droplet est enregistré dans un fichier .pbdroplet. Ouvre-le dans photobaer (Fichier › Ouvrir, ou dépose-le sur la fenêtre avec des images) pour exécuter l’action sur des images."
+
+#: app/src/i18n/errors.ts
+msgid "The duration must be more than 0 and at most 3600 seconds."
+msgstr "La durée doit être supérieure à 0 et ne pas dépasser 3 600 secondes."
 
 #: app/src/app/Dialogs.tsx
 msgid "The editing runs in this browser tab; photobaer-mcp runs on your computer and only connects the agent to the tab."
@@ -15146,6 +15478,10 @@ msgid "The frame delay must be between 0 and 3600 seconds."
 msgstr "Le délai de l’image doit être compris entre 0 et 3 600 secondes."
 
 #: app/src/i18n/errors.ts
+msgid "The frame rate must be between 1 and 120 fps."
+msgstr "La cadence d’images doit être comprise entre 1 et 120 i/s."
+
+#: app/src/i18n/errors.ts
 msgid "The HDR file is damaged."
 msgstr "Le fichier HDR est endommagé."
 
@@ -15198,8 +15534,16 @@ msgid "the Intensity of 32-bit shape and type colors is not stored in PSD"
 msgstr "l’intensité des couleurs de formes et de texte 32 bits n’est pas enregistrée dans le PSD"
 
 #: app/src/i18n/errors.ts
+msgid "The layer has no layer style."
+msgstr "Le calque n’a pas de style de calque."
+
+#: app/src/i18n/errors.ts
 msgid "The layer has no pixels."
 msgstr "Le calque ne contient aucun pixel."
+
+#: app/src/i18n/errors.ts
+msgid "The layer has no track in the timeline."
+msgstr "Le calque n’a pas de piste dans le montage."
 
 #: app/src/app/presetManager.ts
 msgid "The library is limited to {max} presets."
@@ -15315,6 +15659,10 @@ msgstr "La bibliothèque de paramètres prédéfinis d’outils enregistrée n�
 msgid "The scaled replacement image is too large."
 msgstr "L’image de remplacement mise à l’échelle est trop grande."
 
+#: app/src/ScriptDialogs.tsx
+msgid "The script asks for a file."
+msgstr "Le script demande un fichier."
+
 #: app/src/app/presetManager.ts
 msgid "The section holds too many presets ({max} at most)."
 msgstr "La section contient trop de paramètres prédéfinis ({max} au maximum)."
@@ -15371,6 +15719,10 @@ msgstr "L’en-tête EXR en tuiles n’indique aucune taille de tuile."
 msgid "The transform was cancelled."
 msgstr "La transformation a été annulée."
 
+#: app/src/i18n/errors.ts
+msgid "The transition duration must be more than 0 seconds."
+msgstr "La durée de la transition doit être supérieure à 0 seconde."
+
 #: app/src/DocumentDialogs.tsx
 msgid "The trap can be at most {MAX_TRAP} pixels wide."
 msgstr "Le recouvrement ne peut pas dépasser {MAX_TRAP} pixels de large."
@@ -15390,6 +15742,10 @@ msgstr "Le calque vidéo n’est plus dans le document."
 #: app/src/i18n/errors.ts
 msgid "The warped image exceeds the rendering limit."
 msgstr "L’image déformée dépasse la limite de rendu."
+
+#: app/src/i18n/errors.ts
+msgid "The work area must lie inside the duration and end after it starts."
+msgstr "La zone de travail doit se situer dans la durée et se terminer après son début."
 
 #: app/src/FileDialogs.tsx
 msgid "The XMP is not well-formed. Correct it before you leave Raw Data."
@@ -15428,6 +15784,10 @@ msgid "There is no previous Indexed Color palette."
 msgstr "Il n’existe aucune palette de couleurs indexées précédente."
 
 #: app/src/i18n/errors.ts
+msgid "There is no such keyframe."
+msgstr "Cette image clé n’existe pas."
+
+#: app/src/i18n/errors.ts
 msgid "There is no work path to save."
 msgstr "Il n’y a aucun tracé de travail à enregistrer."
 
@@ -15454,6 +15814,18 @@ msgstr "Fin"
 #: app/src/app/Dialogs.tsx
 msgid "This browser also has WebMCP enabled, so in-browser agents can use the same tools on this tab."
 msgstr "Ce navigateur a également WebMCP activé : les agents du navigateur peuvent donc utiliser les mêmes outils sur cet onglet."
+
+#: app/src/RenderVideoDialog.tsx
+msgid "This browser cannot encode audio for this format. The video was saved without sound."
+msgstr "Ce navigateur ne peut pas encoder l’audio pour ce format. La vidéo a été enregistrée sans son."
+
+#: app/src/RenderVideoDialog.tsx
+msgid "This browser cannot encode video (WebCodecs is missing). Use a current Chrome or Edge."
+msgstr "Ce navigateur ne peut pas encoder de vidéo (WebCodecs est absent). Utilise une version récente de Chrome ou d’Edge."
+
+#: app/src/RenderVideoDialog.tsx
+msgid "This browser cannot encode WebM or MP4 video at this size."
+msgstr "Ce navigateur ne peut pas encoder de vidéo WebM ou MP4 à cette taille."
 
 #: app/src/App.tsx
 msgid "This browser cannot link files, so the file was placed embedded."
@@ -15613,6 +15985,10 @@ msgstr "Bascule-Décentrement"
 #: app/src/TimelinePanel.tsx
 msgid "Timeline"
 msgstr "Montage"
+
+#: app/src/TimelinePanel.tsx
+msgid "Timeline panel menu"
+msgstr "Menu du panneau Montage"
 
 #: app/src/adjustments.ts
 #: app/src/filters/labels.ts
@@ -15873,6 +16249,14 @@ msgstr "le résultat de la transformation est trop grand"
 msgid "Transform Selection"
 msgstr "Transformation de la sélection"
 
+#: app/src/TimelinePanel.tsx
+msgid "Transition at end"
+msgstr "Transition à la fin"
+
+#: app/src/TimelinePanel.tsx
+msgid "Transition at start"
+msgstr "Transition au début"
+
 #: app/src/FileDialogs.tsx
 msgid "Transmission Reference"
 msgstr "Référence de transmission"
@@ -15960,6 +16344,10 @@ msgstr "Rogner"
 #: app/src/PdfDialog.tsx
 msgid "Trim Box"
 msgstr "Zone de rognage"
+
+#: app/src/i18n/history.ts
+msgid "Trim Clip"
+msgstr "Découper le clip"
 
 #: app/src/ExportDialogs.tsx
 msgid "Trim to layer pixels"
@@ -16157,6 +16545,10 @@ msgstr "Option d’outil inconnue : {key}"
 msgid "Unknown tool preset."
 msgstr "Paramètre prédéfini d’outil inconnu."
 
+#: app/src/i18n/errors.ts
+msgid "Unknown transition."
+msgstr "Transition inconnue."
+
 #: app/src/PropertiesPanel.tsx
 msgid "Unlink corner radii"
 msgstr "Dissocier les rayons des coins"
@@ -16203,6 +16595,14 @@ msgstr "Déverrouille le groupe avant de le convertir en plan de travail."
 msgid "unmapped"
 msgstr "non mappé"
 
+#: app/src/AudioTrackRow.tsx
+msgid "Unmute Audio Track"
+msgstr "Réactiver le son de la piste audio"
+
+#: app/src/AudioTrackRow.tsx
+msgid "Unmute Clip"
+msgstr "Réactiver le son du clip"
+
 #: app/src/MissingFonts.tsx
 msgid "Unresolved fonts keep their current rendering until the text is edited. Original font names are kept; choose permanent replacements now or later from the Type menu."
 msgstr "Les polices non résolues conservent leur rendu actuel jusqu’à la modification du texte. Les noms de police d’origine sont conservés ; choisis des remplacements définitifs maintenant ou plus tard depuis le menu Texte."
@@ -16223,6 +16623,7 @@ msgstr "Sans balise (traité comme {assumed})"
 msgid "Untagged {mode}"
 msgstr "{mode} sans balise"
 
+#: app/src/DuplicateLayerDialog.tsx
 #: app/src/NewDocumentDialog.tsx
 msgid "Untitled"
 msgstr "Sans titre"
@@ -16596,6 +16997,10 @@ msgstr "Calques visibles uniquement"
 msgid "Vivid Light"
 msgstr "Lumière vive"
 
+#: app/src/AudioTrackRow.tsx
+msgid "Volume:"
+msgstr "Volume :"
+
 #: app/src/ExportDialogs.tsx
 #: app/src/PropertiesPanel.tsx
 #: app/src/ScriptDialogs.tsx
@@ -16820,6 +17225,7 @@ msgstr "Large net"
 #: app/src/filters/labels.ts
 #: app/src/NewDocumentDialog.tsx
 #: app/src/PropertiesPanel.tsx
+#: app/src/RenderVideoDialog.tsx
 #: app/src/shell/tools.ts
 msgid "Width"
 msgstr "Largeur"
@@ -16876,6 +17282,19 @@ msgstr "Mots de plus de"
 #: app/src/CheckSpellingDialog.tsx
 msgid "Words you add in Check Spelling appear here."
 msgstr "Les mots que vous ajoutez dans Vérifier l’orthographe apparaissent ici."
+
+#: app/src/RenderVideoDialog.tsx
+#: app/src/TimelinePanel.tsx
+msgid "Work Area"
+msgstr "Zone de travail"
+
+#: app/src/TimelinePanel.tsx
+msgid "Work area end"
+msgstr "Fin de la zone de travail"
+
+#: app/src/TimelinePanel.tsx
+msgid "Work area start"
+msgstr "Début de la zone de travail"
 
 #: app/src/App.tsx
 #: app/src/PathsPanel.tsx

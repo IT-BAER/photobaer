@@ -82,6 +82,6 @@ test('addRecent keeps the list when a stored handle cannot compare', async () =>
 });
 
 test('isRaw takes the camera raw extensions the develop dialog opens', () => {
-  for (const x of ['dng', 'CR2', 'nef', 'arw', 'pef', 'orf']) assert.equal(isRaw(`photo.${x}`), true);
-  for (const x of ['tif', 'cr3', 'raf', 'jpg', 'dng.png']) assert.equal(isRaw(`photo.${x}`), false);
+  for (const x of ['dng', 'CR2', 'cr3', 'nef', 'arw', 'pef', 'orf', 'RAF', 'rw2']) assert.equal(isRaw(`photo.${x}`), true);
+  for (const x of ['tif', 'jpg', 'dng.png']) assert.equal(isRaw(`photo.${x}`), false);
 });

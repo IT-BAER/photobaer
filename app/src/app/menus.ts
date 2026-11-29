@@ -18,6 +18,7 @@ import type { DocInfo, LayerNode, SmartFilterInfo, SmartInfo } from '../worker/t
 import type { SnapSettings } from '../shell/snapping.ts';
 import type { ArtboardMode, AutomateKind, DefineKind } from './Dialogs.tsx';
 import { exportPrefs, FORMAT_LABEL, type FilesKind } from '../ExportDialogs.tsx';
+import { openRenderVideo } from '../RenderVideoDialog.tsx';
 export type ExportKind = 'as' | 'web' | 'prefs' | FilesKind;
 import { ALIGN_ITEMS, itemId, STACK_MODES, selectCreated, tl, type FillContentForm, type Item, type MODIFY_OPS, type Run } from './helpers.ts';
 import { combineItems, rasterizeItems, vectorMaskItems } from './vectorCommands.ts';
@@ -272,6 +273,7 @@ export function buildMenus(c: MenuCtx) {
           { ...tl(msg`Layer Comps to Files…`), run: () => openExport('comps'), off: !has || !doc?.layerComps.length },
           { ...tl(msg`Data Sets as Files…`), sep: true, run: () => openExport('datasets'), off: !has },
           { ...tl(msg`Paths to SVG…`), sep: true, run: pathsToSvg, off: !doc?.paths.length },
+          { ...tl(msg`Render Video…`), sep: true, run: () => { setMenu(null); if (doc) openRenderVideo(doc); }, off: !doc },
         ],
       },
       {

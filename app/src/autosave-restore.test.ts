@@ -23,7 +23,7 @@ function call(op: string, ...args: unknown[]) {
   g.onmessage!({ data: { id, op, args } });
   return p;
 }
-type Info = { key: string; width: number; name: string; dirty: boolean; undoLabel: string | null; docs: { key: string; name: string; active: boolean; dirty: boolean }[] };
+type Info = { key: string; width: number; name: string; dirty: boolean; undoLabel: string | null; timeline: { frames: number[] | null; current: number; loop: number }; docs: { key: string; name: string; active: boolean; dirty: boolean }[] };
 
 function saved(key: string, name: string, w: number, dirty: boolean) {
   const e = new Engine(w, 8, 8);
@@ -32,7 +32,8 @@ function saved(key: string, name: string, w: number, dirty: boolean) {
 }
 
 test('init restores every saved tab in order, the active one, names and dirty flags, and skips a broken one', async () => {
-  const a = saved('ka', 'A', 16, true), b = saved('kb', 'B', 24, false), c = saved('kc', 'C', 32, false), d = saved('kd', 'D', 40, true), e = saved('ke', 'E', 48, false);
+  const anim = { frames: [{ delay: 0.5, layers: { 1: { visible: true, opacity: 1, dx: 0, dy: 0 } } }, { delay: 1, layers: { 1: { visible: true, opacity: 0.5, dx: 0, dy: 0 } } }], current: 0, loop: 3, boxes: {} };
+  const a = saved('ka', 'A', 16, true), b = { ...saved('kb', 'B', 24, false), anim }, c = saved('kc', 'C', 32, false), d = saved('kd', 'D', 40, true), e = saved('ke', 'E', 48, false);
   const auto = await Autosave.fromRoot(root as unknown as FileSystemDirectoryHandle);
   // C is unreadable for the engine although its tile files are all present.
   const broken = { ...c, manifest: JSON.stringify({ ...JSON.parse(c.manifest), width: 'x' }) };
@@ -46,6 +47,7 @@ test('init restores every saved tab in order, the active one, names and dirty fl
   assert.deepEqual(r.docs.map(x => [x.key, x.name, x.dirty, x.active]), [['ka', 'A', true, false], ['kb', 'B', false, true], ['kd', 'D', true, false]]);
   assert.equal(r.key, 'kb');
   assert.equal(r.width, 24);
+  assert.deepEqual(r.timeline, { ...r.timeline, frames: [0.5, 1], current: 0, loop: 3 }, 'the frame animation is restored');
   assert.ok(events.some(x => x.state === 'error' && x.detail?.includes('C') && x.detail.includes('E')), 'the skipped documents are reported');
   const ra = (await call('switchDoc', 'ka')).result as Info;
   assert.deepEqual([ra.width, ra.dirty], [16, true]);

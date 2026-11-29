@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { addFrame, createAnimation, deleteFrame, frameOps, frameTime, nextAfterDelete, setDelay, setLoop, syncAnimation, timecode, videoPlacement, type LayerLook } from './timeline.ts';
+import { addFrame, createAnimation, deleteFrame, frameAt, frameOps, framesTiming, frameTime, nextAfterDelete, setDelay, setLoop, syncAnimation, timecode, videoPlacement, type LayerLook } from './timeline.ts';
 
 const looks = (): LayerLook[] => [
   { id: 1, visible: true, opacity: 1, box: [0, 0, 100, 100], movable: false },
@@ -63,4 +63,13 @@ test('video time maps to frame starts inside the clip', () => {
   assert.equal(timecode(61.5, 30), '0:01:01:15');
   assert.deepEqual(videoPlacement(1920, 1080, 960, 960), { x: 0, y: 210, w: 960, h: 540 });
   assert.deepEqual(videoPlacement(100, 50, 200, 200), { x: 50, y: 75, w: 100, h: 50 });
+});
+
+test('frame timing: duration is the sum of the delays, the frame rate fits every delay, frameAt finds the frame at a time', () => {
+  assert.deepEqual(framesTiming([0.5, 0.2, 0]), { duration: 0.7, fps: 10 });
+  assert.deepEqual(framesTiming([1, 1]), { duration: 2, fps: 1 });
+  assert.deepEqual(framesTiming([0, 0]), { duration: 0, fps: 30 });
+  const d = [0.5, 0, 0.2];
+  assert.deepEqual([0, 0.49, 0.5, 0.69, 0.7, 5].map(t => frameAt(d, t)), [0, 0, 2, 2, 2, 2]);
+  assert.equal(frameAt([0, 0], 1), 1);
 });

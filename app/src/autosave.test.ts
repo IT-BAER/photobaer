@@ -168,3 +168,18 @@ test('documents that did not restore stay listed and keep their folders across l
   assert.deepEqual(last?.docs.map(d => d.key), ['kc']);
   assert.deepEqual(last?.skipped, ['B']);
 });
+
+test('a frame animation is saved with its document, restored, and kept for a document that did not restore', async () => {
+  const root = new FakeDir();
+  const s = await open(root);
+  const anim = { frames: [{ delay: 0.1, layers: { 1: { visible: true, opacity: 1, dx: 0, dy: 0 } } }, { delay: 2, layers: { 1: { visible: false, opacity: 0.5, dx: 3, dy: -1 } } }], current: 1, loop: 3, boxes: { 1: null } };
+  assert.equal(await s.save([{ ...doc('ka', 'A', manifest(1), bytes(1)), anim }, doc('kb', 'B', manifest(2), bytes(2))], 'ka', yes), true);
+  const t = await open(root);
+  const r = await t.load();
+  assert.deepEqual(r?.docs.map(d => d.anim), [anim, undefined]);
+  // An animation-only change rewrites the session; a kept document keeps its animation.
+  t.keep(r!.docs[0]);
+  assert.equal(await t.save([{ ...doc('kb', 'B', manifest(2), bytes(2)), anim: { ...anim, loop: 0 } }], 'kb', yes), true);
+  const again = await (await open(root)).load();
+  assert.deepEqual(again?.docs.map(d => [d.key, d.anim?.loop]), [['kb', 0], ['ka', 3]]);
+});

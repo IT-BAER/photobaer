@@ -1,16 +1,18 @@
-import init, { Engine, Fonts, HdrMerge, convert_color, filter_schema, type ImageTiles, fit_path, icc_builtins, icc_describe, live_path, puppet_geometry, set_blend_gamma, transform_pixel_limit, vanishing_connected, vanishing_render, type Liquify } from './engine-pkg/photobaer_engine.js';
+import init, { Engine, Fonts, HdrMerge, convert_color, filter_schema, type ImageTiles, fit_path, icc_builtins, icc_describe, live_path, package_bounds, puppet_geometry, set_blend_gamma, transform_pixel_limit, vanishing_connected, vanishing_render, type Liquify } from './engine-pkg/photobaer_engine.js';
 import { RawImage } from './engine-pkg/photobaer_engine.js';
 import { isRaw } from './app/files.ts';
 import { FontStore } from './fonts/store.ts';
 import { History, type Snapshots } from './history.ts';
-import { addFrame, createAnimation, deleteFrame, frameOps, nextAfterDelete, setDelay, setLoop, syncAnimation, type Animation, type FrameOp, type LayerLook } from './app/timeline.ts';
+import { addFrame, createAnimation, deleteFrame, frameAt, frameOps, framesTiming, nextAfterDelete, setDelay, setLoop, syncAnimation, VIDEO_FPS, type Animation, type FrameOp, type LayerLook } from './app/timeline.ts';
+import * as vtl from './app/videoTimeline.ts';
 import { Autosave } from './autosave.ts';
+import { parseAnimation } from './psd/animation.ts';
 import { tileIds } from './project.ts';
 import { importPsd, exportPsd, compositeRgba, grayIcc, isPsdBytes, psdIcc } from './psd.ts';
 import { getHandle, putHandle } from './links.ts';
 import { denormalize, isIdentity } from './transform/matrix.ts';
 import type { Density, Geometry, Grid, Rig } from './transform/puppet.ts';
-import { defaultBlending, effectRows, patternRefs, type Blending, type LayerStyle } from './layerStyle.ts';
+import { defaultBlending, effectRows, emptyStyle, patternRefs, type Blending, type LayerStyle } from './layerStyle.ts';
 import type { PatternRecord } from './brushes/preset.ts';
 import { DESTRUCTIVE_KINDS } from './adjustments.ts';
 import { layerCss, pngSvg, shapeSvg } from './app/svgcss.ts';
@@ -36,6 +38,7 @@ import {
 } from './app/variables.ts';
 import { spliceText } from './app/findReplace.ts';
 import { linkedIds } from './app/layerLinks.ts';
+import type { LayerPackage } from './app/layerDrag.ts';
 import { assetDefaults, assetFile, assetSize, assetSpecs } from './app/webExport.ts';
 import { TILE, levelFor } from './view.ts';
 import { STACK_STATS, stackStatistics, type StackStat } from './statistics.ts';
@@ -78,24 +81,30 @@ let vp: { data: Uint8Array; w: number; h: number; scale: number } | null = null;
 // whole-layer images when moveFloat returned only the view's; `reveal` shows the layers an open float
 // hides and returns the call that hides them again. `level`: the view's level of a split float (moveFloatAhead).
 // `linked`: the layers linked to the target, moved along; `maskOnly`: an unlinked mask moved on its own.
-let moveSession: {
+type MoveSession = {
   liveBase: number; targetId: number; duplicated: boolean; lastDx: number; lastDy: number; pixels: boolean; floating: boolean; level?: number;
-  linked?: number[]; maskOnly?: boolean; hole?: number[];
+  linked?: number[]; maskOnly?: boolean; hole?: number[]; version0?: number;
   patch?: (moved: Box | null, above: Box | null) => { moved: ReturnType<typeof liftPreview> | null; above: ReturnType<typeof liftPreview> | null };
   base?: () => { moved: ReturnType<typeof shiftedRegion>; above: ReturnType<typeof shiftedRegion> };
   reveal?: () => () => void;
-} | null = null;
+};
+let moveSession: MoveSession | null = null;
 // Runs `f` on the document as it is without an open layer float (Navigator, Histogram).
 function unfloated<T>(e: Engine, f: () => T): T {
   const s = moveSession, hide = s?.floating && e === eng ? s.reveal?.() : undefined;
   try { return f(); } finally { hide?.(); }
 }
+// A float built while the Move tool idles (moveFloatPrepare), for the press that follows on the same document version.
+// A plan's `apply` hides what its images show and opens the float on a move session.
+let floatPrep: { e: Engine; version: number; id: number; key: string; plan: NonNullable<ReturnType<typeof floatPlan>> } | null = null;
+const floatKey = (scale: number, view: Box | null) => JSON.stringify([scale, view]);
 // moveFloat for a top-level layer the plain float cannot show: the moved layer with its effects and the
 // visible layers above come back as display images at the view's level, and the document shows what is
 // below until the next step. Null when the images over that would not look the same: non-normal blends,
 // adjustments, clipping onto the layer, Blend If, knockout, or a shadow or outer glow whose blend mixes
 // with what is below (exact alone only as normal, black multiply or white screen).
-function moveSplit(e: Engine, s: NonNullable<typeof moveSession>, tree: LayerNode[], i: number, scale: number, view: Box | null) {
+// `restore`: the layers show as before once the images are built (a prepared float).
+function splitPlan(e: Engine, tree: LayerNode[], i: number, scale: number, view: Box | null, restore: boolean) {
   const n = tree[i], above = tree.slice(i + 1), plainIf = JSON.stringify(defaultBlending().blend_if);
   const exact = (e: { present: boolean; enabled: boolean; blend: string }, c: number[] | null) =>
     !e.present || !e.enabled || e.blend === 'normal' || (e.blend === 'multiply' && !!c?.every(v => v === 0)) || (e.blend === 'screen' && !!c?.every(v => v === 255));
@@ -143,24 +152,59 @@ function moveSplit(e: Engine, s: NonNullable<typeof moveSession>, tree: LayerNod
     throw err;
   }
   const { moved, above: top } = r;
-  if (!moved) { show(shown); return null; }
-  if (pending) s.base = () => { try { return images(null, false); } finally { show(below); } };
-  s.patch = (mr, ar) => {
-    const m = mr && intersect(reach, mr), a = up.length && ar ? intersect([0, 0, W, H], ar) : null;
-    try {
-      if (m) show([n.id]);
-      const movedPatch = m && shiftedRegion(e, ids, level, m);
-      if (a) show(up);
-      return { moved: movedPatch, above: a && displayRegion(e, level, a) };
-    } finally {
-      show(below);
+  if (!moved || restore) show(shown);
+  if (!moved) return null;
+  return { apply: (s: MoveSession) => {
+    if (restore) show(below);
+    if (pending) s.base = () => { try { return images(null, false); } finally { show(below); } };
+    s.patch = (mr, ar) => {
+      const m = mr && intersect(reach, mr), a = up.length && ar ? intersect([0, 0, W, H], ar) : null;
+      try {
+        if (m) show([n.id]);
+        const movedPatch = m && shiftedRegion(e, ids, level, m);
+        if (a) show(up);
+        return { moved: movedPatch, above: a && displayRegion(e, level, a) };
+      } finally {
+        show(below);
+      }
+    };
+    s.reveal = () => { show(shown); return () => show(below); };
+    s.level = level;
+    s.floating = true;
+    version++;
+    return { ...info()!, layers: tree, over: null, ...moved, above: top && { over: null, ...top }, pending };
+  } };
+}
+// The float plan for moving layer `id` (or its selected pixels) at `scale` over `view`, or null when no
+// float image can show it; see moveFloat.
+function floatPlan(e: Engine, id: number, pixels: boolean, duplicated: boolean, scale: number, view: Box | null, restore: boolean) {
+  const tree = JSON.parse(e.layers_json()) as LayerNode[];
+  const i = tree.findIndex(n => n.id === id), n = tree[i];
+  if (!n || !n.visible) return null;
+  if (n.kind !== 'pixel' || n.blend !== 'normal' || n.opacity !== 1 || n.fill !== 1 || n.clipping || n.mask || n.vector_mask || n.style || visibleTopDown(tree.slice(i + 1)).length) {
+    return pixels ? null : splitPlan(e, tree, i, scale, view, restore);
+  }
+  const sel = pixels ? (JSON.parse(e.channels_json()) as { selection: { bounds: Box | null } | null }).selection?.bounds ?? null : null;
+  const found = pixels ? intersect(sel, e.layer_bounds(id) as Box | null) : e.layer_bounds(id) as Box | null;
+  if (!found) return null;
+  const sharp = Math.min(1, scale), f = Math.min(sharp, Math.sqrt((1 << 21) / (found[2] * found[3])));
+  const { image, data } = liftPreview(e, id, Array.from(found) as Box, pixels, Math.max(64, Math.ceil(Math.max(found[2], found[3]) * f)));
+  const near = view && f < 0.9 * sharp ? intersect(found, [view[0] - view[2] / 2, view[1] - view[3] / 2, view[2] * 2, view[3] * 2]) : null;
+  const over = near && liftPreview(e, id, near.map(Math.round) as Box, pixels, Math.ceil(Math.max(near[2], near[3]) * sharp));
+  return { apply: (s: MoveSession) => {
+    if (pixels) { if (!duplicated) clearOrFill(e, id, 'pixels', s.hole); }
+    else {
+      e.set_props(id, JSON.stringify({ visible: false }));
+      s.reveal = () => { e.set_props(id, JSON.stringify({ visible: true })); return () => e.set_props(id, JSON.stringify({ visible: false })); };
     }
-  };
-  s.reveal = () => { show(shown); return () => show(below); };
-  s.level = level;
-  s.floating = true;
-  version++;
-  return { ...info()!, layers: tree, over: null, ...moved, above: top && { over: null, ...top }, pending };
+    if (!pixels && near) s.patch = mr => {
+      const b = intersect(found, mr);
+      return { moved: b && liftPreview(e, id, b.map(Math.round) as Box, false, Math.ceil(Math.max(b[2], b[3]) * sharp)), above: null };
+    };
+    s.floating = true;
+    version++;
+    return { ...info()!, image, data, over, above: null, pending: false };
+  } };
 }
 // Free transform / Transform Selection / Warp session: one open history step. `hidden` is the document
 // with the source removed (the UI previews it), `refined` the matrix or warp mesh JSON last rendered for
@@ -200,13 +244,23 @@ const anims = new WeakMap<Engine, Animation>();
 const animSnaps = new WeakMap<Engine, Map<number, Animation | undefined>>();
 // Video layers (session only): the clip length and the time its pixels show, per layer id.
 const videos = new WeakMap<Engine, Map<number, { name: string; duration: number; time: number }>>();
+// Window > Timeline video mode per engine (exclusive with the frame animation), kept in snapshots the same way.
+const vtls = new WeakMap<Engine, vtl.VideoTimeline>();
+const vtlSnaps = new WeakMap<Engine, Map<number, vtl.VideoTimeline | undefined>>();
 const snapsOf = (get: () => Engine): Snapshots => {
   const map = (e: Engine) => { let m = animSnaps.get(e); if (!m) animSnaps.set(e, m = new Map()); return m; };
+  const vmap = (e: Engine) => { let m = vtlSnaps.get(e); if (!m) vtlSnaps.set(e, m = new Map()); return m; };
   return {
-    snapshot: () => { const e = get(), id = e.snapshot(); map(e).set(id, anims.get(e)); return id; },
-    restore: id => { const e = get(); e.restore(id); const a = map(e).get(id); if (a) anims.set(e, a); else anims.delete(e); },
-    drop: id => { const e = get(); e.drop_snapshot(id); map(e).delete(id); },
-    settle: () => { const e = get(); e.settle_smart(); const a = anims.get(e); if (a) anims.set(e, syncAnimation(a, looksOf(e))); },
+    snapshot: () => { const e = get(), id = e.snapshot(); map(e).set(id, anims.get(e)); vmap(e).set(id, vtls.get(e)); return id; },
+    restore: id => {
+      const e = get(); e.restore(id); const a = map(e).get(id); if (a) anims.set(e, a); else anims.delete(e);
+      const v = vmap(e).get(id); if (v) vtls.set(e, v); else vtls.delete(e);
+    },
+    drop: id => { const e = get(); e.drop_snapshot(id); map(e).delete(id); vmap(e).delete(id); },
+    settle: () => {
+      const e = get(); e.settle_smart(); const a = anims.get(e); if (a) anims.set(e, syncAnimation(a, looksOf(e)));
+      const v = vtls.get(e); if (v) vtls.set(e, vtl.syncTimeline(v, trackLooks(e)));
+    },
   };
 };
 const historyOf = (e: Engine) => new History(snapsOf(() => e));
@@ -248,6 +302,89 @@ async function eachFrame<T>(e: Engine, a: Animation, fn: (c: Engine) => Promise<
   return out;
 }
 const liveVideos = (e: Engine) => [...videos.get(e) ?? []].filter(([id]) => findNode(e, id));
+// Track properties of every top-level layer; position keys only on pixel layers without a position lock.
+function trackLooks(e: Engine): vtl.TrackLook[] {
+  const vids = videos.get(e);
+  return (JSON.parse(e.layers_json()) as LayerNode[]).map(n => {
+    const movable = n.kind === 'pixel' && !n.background && !n.locks.position, b = movable ? e.layer_bounds(n.id) as Int32Array | null : null;
+    return { id: n.id, visible: n.visible, opacity: n.opacity, style: n.style ? n.style.enabled : null, movable, box: b && Array.from(b) as LayerLook['box'], length: vids?.get(n.id)?.duration ?? null };
+  });
+}
+function setStyleOn(e: Engine, id: number, on: boolean) {
+  const s = findNode(e, id)?.style;
+  if (s) e.set_style(id, JSON.stringify({ ...s, enabled: on }));
+}
+// Puts the keyed values at `t` on the document; returns the tracks with the positions they now show.
+function applyKeyed(e: Engine, vt: vtl.VideoTimeline, t: number): vtl.Track[] {
+  const looks = new Map(trackLooks(e).map(l => [l.id, l])), keyed = new Map(vtl.keyedAt(vt, t).map(k => [k.id, k]));
+  return vt.tracks.map(tr => {
+    const l = looks.get(tr.id), k = keyed.get(tr.id);
+    if (!l || !k) return tr;
+    if (k.opacity !== undefined && Math.abs(k.opacity - l.opacity) > 1e-4) e.set_props(tr.id, JSON.stringify({ opacity: k.opacity }));
+    if (k.style !== undefined && l.style !== null && k.style !== l.style) setStyleOn(e, tr.id, k.style);
+    if (!k.pos || !l.movable || (k.pos[0] === tr.pos[0] && k.pos[1] === tr.pos[1])) return tr;
+    e.offset_layer(tr.id, k.pos[0] - tr.pos[0], k.pos[1] - tr.pos[1]);
+    const b = e.layer_bounds(tr.id) as Int32Array | null;
+    return { ...tr, pos: k.pos, box: b && Array.from(b) as LayerLook['box'] };
+  });
+}
+// Video layer pixels for timeline time `t`: canvas-sized RGBA per layer id (the main thread decodes the clips).
+function putFrames(e: Engine, vt: vtl.VideoTimeline, t: number, frames: Record<number, Uint8Array> | undefined) {
+  const m = videos.get(e);
+  for (const [k, px] of Object.entries(frames ?? {})) {
+    const id = Number(k), v = m?.get(id), tr = vt.tracks.find(x => x.id === id);
+    if (!v || !findNode(e, id)) continue;
+    putRgba(e, id, e.width(), e.height(), px);
+    v.time = tr ? t - vtl.origin(tr) : t;
+  }
+}
+// Makes `vt` the document's timeline, the document showing its keyed values at `vt.time`.
+function commitTimeline(e: Engine, vt: vtl.VideoTimeline, frames?: Record<number, Uint8Array>) {
+  const tracks = applyKeyed(e, vt, vt.time);
+  putFrames(e, vt, vt.time, frames);
+  vtls.set(e, { ...vt, tracks });
+}
+// timelineShowAt in video mode, on top of the play snapshot: keyed values, clip ranges, transitions, video frames.
+function showVideoAt(e: Engine, vt: vtl.VideoTimeline, t: number, frames: Record<number, Uint8Array> | undefined) {
+  applyKeyed(e, vt, t);
+  const nodes = new Map((JSON.parse(e.layers_json()) as LayerNode[]).map(n => [n.id, n]));
+  for (const tr of vt.tracks) {
+    const n = nodes.get(tr.id);
+    if (!n) continue;
+    if (!vtl.inClip(tr, t)) { if (n.visible) e.set_props(tr.id, JSON.stringify({ visible: false })); continue; }
+    const { alpha, tint } = vtl.transitionAt(tr, t);
+    if (alpha < 1) e.set_props(tr.id, JSON.stringify({ opacity: n.opacity * alpha }));
+    if (tint) {
+      const base = n.style?.enabled ? n.style : emptyStyle(), c = tint.color;
+      const overlay = { present: true, enabled: true, blend: 'normal', opacity: tint.amount, color: [c, c, c] as [number, number, number] };
+      e.set_style(tr.id, JSON.stringify({ ...base, enabled: true, color_overlays: [overlay, ...base.color_overlays] }));
+    }
+  }
+  putFrames(e, vt, t, frames);
+}
+function vtOf(e: Engine) {
+  const v = vtls.get(e);
+  if (!v) throw new Error('The document has no video timeline.');
+  return v;
+}
+// The document value a new keyframe of `prop` takes.
+function keyValue(e: Engine, vt: vtl.VideoTimeline, id: number, prop: vtl.KeyProp): vtl.KeyValue<vtl.KeyProp> {
+  const l = trackLooks(e).find(x => x.id === id), tr = vt.tracks.find(x => x.id === id);
+  if (!l || !tr) throw new Error('The layer has no track in the timeline.');
+  if (prop === 'position') {
+    if (!l.movable) throw new Error('Only pixel layers without a position lock can be keyframed for position.');
+    return tr.pos;
+  }
+  if (prop === 'opacity') return l.opacity;
+  if (l.style === null) throw new Error('The layer has no layer style.');
+  return l.style;
+}
+// One history step that replaces the video timeline; the document follows its keyed values at the playhead.
+function timelineStep(label: string, f: (v: vtl.VideoTimeline, e: Engine) => vtl.VideoTimeline) {
+  const e = need(), v = vtOf(e);
+  history.run(label, () => commitTimeline(e, f(v, e)));
+  return changed();
+}
 // Play shows frames on top of a snapshot of the selected frame; playStop puts it back.
 let playSnap: { e: Engine; snap: number } | null = null;
 // Edit Contents sessions (D6): each open source document's parent, innermost last. `id` is the smart object
@@ -366,7 +503,7 @@ function info(): DocInfo | null {
     channels: ch.channels,
     patterns: ch.patterns,
     layerComps: ch.layer_comps.map(c => ({ id: c.id, name: c.name, layerCount: c.layer_count })),
-    timeline: { frames: anims.get(eng)?.frames.map(f => f.delay) ?? null, current: anims.get(eng)?.current ?? 0, loop: anims.get(eng)?.loop ?? 0, videos: liveVideos(eng).map(([id, v]) => ({ id, ...v })) },
+    timeline: { frames: anims.get(eng)?.frames.map(f => f.delay) ?? null, current: anims.get(eng)?.current ?? 0, loop: anims.get(eng)?.loop ?? 0, videos: liveVideos(eng).map(([id, v]) => ({ id, ...v })), video: vtls.get(eng) ?? null },
     globalLight: ch.global_light,
     parents: parents.map(p => p.name),
     key: docs[active].key,
@@ -557,8 +694,7 @@ function adopt(e: Engine, n: string, key?: string) {
 
 // The PSD (or PSB) file of `e` with its color profile and File Info.
 function psdFile(e: Engine, psb = false): { blob: Blob; warnings: string[] } {
-  const { bytes, warnings } = exportPsd(e, { psb });
-  if ((anims.get(e)?.frames.length ?? 0) > 1) warnings.push('frame animations are not stored in PSD; the current frame is saved');
+  const { bytes, warnings } = exportPsd(e, { psb, animation: anims.get(e) });
   if (liveVideos(e).length) warnings.push('video layers are saved as pixel layers of the current frame');
   const icc = psdIcc(e), i = docInfo(e);
   let b: Uint8Array = icc.length ? psdWithIcc(bytes, icc) : bytes;
@@ -869,7 +1005,7 @@ async function runSave() {
   const tabs = docs.map((_, i) => {
     const e = outerEng(i);
     // Hold a snapshot so every tile in this manifest stays readable while the async writes run.
-    return { e, snap: e.snapshot(), doc: { key: docs[i].key, name: tabName(i), dirty: isDirty(i), manifest: e.manifest(), tile: (t: number) => e.tile_bytes(BigInt(t)) } };
+    return { e, snap: e.snapshot(), doc: { key: docs[i].key, name: tabName(i), dirty: isDirty(i), manifest: e.manifest(), anim: anims.get(e), tile: (t: number) => e.tile_bytes(BigInt(t)) } };
   });
   const open = (e: Engine) => docs.some((_, i) => outerEng(i) === e);
   try {
@@ -1099,8 +1235,10 @@ async function decodeFile(file: File, develop?: Record<string, number>): Promise
     return { e, name: base, warnings: [] };
   }
   if (lower.endsWith('.psd') || lower.endsWith('.psb')) {
-    const { engine, warnings, sources } = importPsd(new Uint8Array(await file.arrayBuffer()), { psb: lower.endsWith('.psb') });
+    const { engine, warnings, sources, animation } = importPsd(new Uint8Array(await file.arrayBuffer()), { psb: lower.endsWith('.psb') });
     await loadSources(engine, sources, m => { if (!warnings.includes(m)) warnings.push(m); });
+    // The layers show the current frame; syncing records its bounds and drops ids the open did not keep.
+    if (animation) anims.set(engine, syncAnimation(animation, looksOf(engine)));
     return { e: engine, name: base, warnings };
   }
   if (lower.endsWith('.exr')) return { e: exrEngine(await decodeExrParts(new Uint8Array(await file.arrayBuffer()))), name: base, warnings: [] };
@@ -1154,7 +1292,10 @@ const api = {
           try {
             const tiles = new Map<number, Uint8Array>();
             for (const id of tileIds(d.manifest)) tiles.set(id, await d.tile(id));
-            adopt(loadEngine(d.manifest, id => tiles.get(id)!), d.name, d.key);
+            const e = loadEngine(d.manifest, id => tiles.get(id)!), a = d.anim === undefined ? null : parseAnimation(d.anim);
+            if (d.anim !== undefined && !a) console.error('autosave restore dropped a malformed frame animation', d.name);
+            if (a) anims.set(e, syncAnimation(a, looksOf(e)));
+            adopt(e, d.name, d.key);
             saved = d.dirty ? {} : history.top;
           } catch (err) {
             console.error('autosave restore failed', d.name, err);
@@ -2174,6 +2315,66 @@ const api = {
     return { ...changed(), created };
   },
 
+  // Layers `ids` of tab `doc` (default: the active one) with their subtrees as a package for importLayers,
+  // with the union of their content bounds and the profile their numbers mean. The document is unchanged.
+  exportLayers(ids: number[], doc?: string): LayerPackage {
+    const i = doc === undefined ? active : docs.findIndex(d => d.key === doc);
+    if (i < 0) throw new Error('The source document is no longer open.');
+    const e = i === active ? need() : docs[i].eng;
+    const bytes = e.export_nodes(Uint32Array.from(ids));
+    const b = package_bounds(bytes) as Int32Array | null;
+    const icc = JSON.parse(e.profile_json()) ? e.pixels_profile_icc() : null;
+    return { bytes, bounds: b ? Array.from(b) as Box : null, profile: icc ? iccName(icc) : null, width: e.width(), height: e.height(), depth: e.depth(), vector: e.vector_json() };
+  },
+
+  // Layer > Duplicate Layer to another document and layers dragged between tabs: `pkg` into tab `doc` (default: the
+  // active one) as one "Duplicate Layer" step there, at `index` in group `parent` (default: the top of the document),
+  // moved by (dx, dy); `name` renames a single imported layer. `colorPolicy` absent follows the Color Settings like Paste,
+  // which may return `ask` (nothing imported).
+  importLayers(pkg: LayerPackage, opts: { doc?: string; parent?: number; index?: number; dx?: number; dy?: number; name?: string; colorPolicy?: 'convert' | 'keep' }) {
+    const i = opts.doc === undefined ? active : docs.findIndex(d => d.key === opts.doc);
+    if (i < 0) throw new Error('The destination document is no longer open.');
+    const e = i === active ? need() : docs[i].eng, h = i === active ? history : docs[i].history;
+    const s = colorSettings;
+    const to = JSON.parse(e.profile_json()) ? iccName(e.pixels_profile_icc()) : null;
+    const gray = !!(JSON.parse(e.vector_json()) as { gray?: boolean }).gray;
+    const a = opts.colorPolicy ?? (s ? pasteAction(s, pkg.profile, to, true, gray ? 'gray' : 'rgb') : pkg.profile && to && pkg.profile !== to ? 'convert' : 'keep');
+    if (a === 'ask') return { ...info()!, created: [] as number[], ask: { source: pkg.profile!, doc: to! } };
+    const json = JSON.stringify({
+      parent: opts.parent ?? 0, index: opts.index, dx: Math.round(opts.dx ?? 0), dy: Math.round(opts.dy ?? 0), keep: a === 'keep',
+      intent: s?.intent, blackPointCompensation: s?.bpc ?? false,
+    });
+    let created: number[] = [];
+    h.run('Duplicate Layer', () => {
+      created = Array.from(e.import_nodes(pkg.bytes, json));
+      if (opts.name?.trim() && created.length === 1) e.set_props(created[0], JSON.stringify({ name: opts.name.trim() }));
+    });
+    if (i === active) return { ...changed(), created };
+    docs[i].version++;
+    scheduleSave(1000);
+    return { ...info()!, created };
+  },
+
+  // The Duplicate Layer dialog: `ids` of tab `source` (default: the active one) into tab `dest` (at `parent`/`index`), or
+  // with 'new' into a new document named `docName` of the source's size, depth, mode and profile holding only them
+  // (no history step there). `name` (As) renames a single layer.
+  duplicateLayersTo(ids: number[], dest: string, opts: { source?: string; name?: string; docName?: string; parent?: number; index?: number; colorPolicy?: 'convert' | 'keep' } = {}) {
+    const pkg = api.exportLayers(ids, opts.source);
+    if (dest !== 'new') return api.importLayers(pkg, { doc: dest, parent: opts.parent, index: opts.index, name: opts.name, colorPolicy: opts.colorPolicy });
+    const e = new Engine(pkg.width, pkg.height, pkg.depth);
+    try {
+      const v = JSON.parse(pkg.vector) as Record<string, unknown>;
+      e.set_document_vector(JSON.stringify({ ...JSON.parse(e.vector_json()), resolution: v.resolution, gray: v.gray, mode: v.mode, profile: v.profile }));
+      const created = Array.from(e.import_nodes(pkg.bytes, JSON.stringify({ keep: true })));
+      e.delete_node(BACKGROUND);
+      if (opts.name?.trim() && created.length === 1) e.set_props(created[0], JSON.stringify({ name: opts.name.trim() }));
+      return { ...adopt(e, opts.docName?.trim() || 'Untitled'), created };
+    } catch (err) {
+      e.free();
+      throw err;
+    }
+  },
+
   moveNode(id: number, parent: number, index: number) {
     const e = need();
     history.run('Layer Order', () => e.move_node(id, parent, index));
@@ -2876,7 +3077,7 @@ const api = {
   // node first when asked), `moveLayerStep` previews a cumulative offset from the session's start,
   // `moveLayerCommit`/`moveLayerCancel` close it. A zero net offset with no duplicate makes no step.
   moveLayerBegin(id: number, duplicate: boolean, label: string, maskTarget = false) {
-    const e = need();
+    const e = need(), version0 = version;
     history.begin(label);
     const tree0 = JSON.parse(e.layers_json()) as LayerNode[], node = flatNodes(tree0).find(n => n.id === id);
     const maskOnly = maskTarget && !duplicate && node?.mask?.linked === false;
@@ -2890,7 +3091,7 @@ const api = {
       walk(JSON.parse(e.layers_json()) as LayerNode[]);
       if (used.has(base)) { let i = 2; while (used.has(`${base} ${i}`)) i++; e.set_props(targetId, JSON.stringify({ name: `${base} ${i}` })); }
     }
-    moveSession = { liveBase: e.snapshot(), targetId, duplicated: duplicate, lastDx: 0, lastDy: 0, pixels: false, floating: false, linked, maskOnly };
+    moveSession = { liveBase: e.snapshot(), targetId, duplicated: duplicate, lastDx: 0, lastDy: 0, pixels: false, floating: false, linked, maskOnly, version0 };
     return { ...changed(), activeId: targetId };
   },
 
@@ -2979,33 +3180,27 @@ const api = {
   // (the view's device scale), at most 1. The image is capped at 2 MP; when that makes it softer
   // than `scale`, `over` is a sharp image of the visible rect `view` plus half a view around it.
   moveFloat(scale = 1, view: Box | null = null) {
-    const e = need(), s = moveSession;
+    const e = need(), s = moveSession, pre = floatPrep;
+    floatPrep = null;
     if (!s || s.lastDx || s.lastDy || s.linked?.length || s.maskOnly) return null;
+    const hit = pre && !s.pixels && !s.duplicated && pre.e === e && pre.version === s.version0 && pre.id === s.targetId && pre.key === floatKey(scale, view);
+    const plan = hit ? pre.plan : floatPlan(e, s.targetId, s.pixels, s.duplicated, scale, view, false);
+    return plan ? plan.apply(s) : null;
+  },
+
+  // While the Move tool idles over the canvas: builds the float moveFloat would return for a plain move of
+  // layer `id` and keeps it until the document changes, so the press starts without building it. Runs only
+  // with no session, stroke, preview or playback open and changes nothing; true when a float is ready.
+  moveFloatPrepare(id: number, scale = 1, view: Box | null = null) {
+    const e = eng, key = floatKey(scale, view);
+    if (!e || moveSession || typeSession || transformSession || strokeOpen || previewOpen || playSnap) return false;
+    if (floatPrep?.e === e && floatPrep.version === version && floatPrep.id === id && floatPrep.key === key) return true;
+    floatPrep = null;
     const tree = JSON.parse(e.layers_json()) as LayerNode[];
-    const i = tree.findIndex(n => n.id === s.targetId), n = tree[i];
-    if (!n || !n.visible) return null;
-    if (n.kind !== 'pixel' || n.blend !== 'normal' || n.opacity !== 1 || n.fill !== 1 || n.clipping || n.mask || n.vector_mask || n.style || visibleTopDown(tree.slice(i + 1)).length) {
-      return s.pixels ? null : moveSplit(e, s, tree, i, scale, view);
-    }
-    const sel = s.pixels ? (JSON.parse(e.channels_json()) as { selection: { bounds: Box | null } | null }).selection?.bounds ?? null : null;
-    const found = s.pixels ? intersect(sel, e.layer_bounds(s.targetId) as Box | null) : e.layer_bounds(s.targetId) as Box | null;
-    if (!found) return null;
-    const sharp = Math.min(1, scale), f = Math.min(sharp, Math.sqrt((1 << 21) / (found[2] * found[3])));
-    const { image, data } = liftPreview(e, s.targetId, Array.from(found) as Box, s.pixels, Math.max(64, Math.ceil(Math.max(found[2], found[3]) * f)));
-    const near = view && f < 0.9 * sharp ? intersect(found, [view[0] - view[2] / 2, view[1] - view[3] / 2, view[2] * 2, view[3] * 2]) : null;
-    const over = near && liftPreview(e, s.targetId, near.map(Math.round) as Box, s.pixels, Math.ceil(Math.max(near[2], near[3]) * sharp));
-    if (s.pixels) { if (!s.duplicated) clearOrFill(e, s.targetId, 'pixels', s.hole); }
-    else {
-      e.set_props(s.targetId, JSON.stringify({ visible: false }));
-      s.reveal = () => { e.set_props(s.targetId, JSON.stringify({ visible: true })); return () => e.set_props(s.targetId, JSON.stringify({ visible: false })); };
-    }
-    if (!s.pixels && near) s.patch = mr => {
-      const b = intersect(found, mr);
-      return { moved: b && liftPreview(e, s.targetId, b.map(Math.round) as Box, false, Math.ceil(Math.max(b[2], b[3]) * sharp)), above: null };
-    };
-    s.floating = true;
-    version++;
-    return { ...info()!, image, data, over, above: null, pending: false };
+    if (linkedIds(tree, [id]).some(l => l !== id && !flatNodes(tree).find(n => n.id === l)?.locks.position)) return false;
+    const plan = floatPlan(e, id, false, false, scale, view, true);
+    if (plan) floatPrep = { e, version, id, key, plan };
+    return !!plan;
   },
 
   // Sharp images of the open float over doc rects `moved` (the moved pixels where they started) and
@@ -3573,7 +3768,7 @@ const api = {
   createFrameAnimation() {
     const e = need();
     if (anims.has(e)) throw new Error('The document already has a frame animation.');
-    history.run('Create Frame Animation', () => anims.set(e, createAnimation(looksOf(e))));
+    history.run('Create Frame Animation', () => { vtls.delete(e); anims.set(e, createAnimation(looksOf(e))); });
     return changed();
   },
   newAnimationFrame() {
@@ -3626,10 +3821,16 @@ const api = {
   newVideoLayer(above: number, name: string, duration: number, rgba: Uint8Array) {
     const e = need();
     let created = 0;
-    history.run('New Video Layer', () => { created = e.add_layer(name, above); putRgba(e, created, e.width(), e.height(), rgba); });
     let m = videos.get(e);
     if (!m) videos.set(e, m = new Map());
-    m.set(created, { name, duration, time: 0 });
+    const vids = m;
+    history.run('New Video Layer', () => {
+      created = e.add_layer(name, above);
+      putRgba(e, created, e.width(), e.height(), rgba);
+      vids.set(created, { name, duration, time: 0 });
+      // A document without a timeline gets a video timeline; the new layer's track joins on settle.
+      if (!anims.has(e) && !vtls.has(e)) vtls.set(e, vtl.createTimeline(trackLooks(e).filter(l => l.id !== created)));
+    });
     return { ...changed(), created };
   },
   // Moving the playhead: the video layer shows the frame at `time`; not a history step.
@@ -3640,6 +3841,80 @@ const api = {
     v.time = time;
     version++;
     return info()!;
+  },
+
+  // Video mode. Times are seconds; `frames` are canvas-sized RGBA video frames per video layer id for that time.
+  timelineInfo(): { mode: 'frames' | 'video' | null; duration: number; fps: number; workStart: number; workEnd: number } {
+    const e = need(), v = vtls.get(e), a = anims.get(e);
+    if (v) return { mode: 'video', duration: v.duration, fps: v.fps, workStart: v.workStart, workEnd: v.workEnd };
+    if (!a) return { mode: null, duration: 0, fps: VIDEO_FPS, workStart: 0, workEnd: 0 };
+    const { duration, fps } = framesTiming(a.frames.map(f => f.delay));
+    return { mode: 'frames', duration, fps, workStart: 0, workEnd: duration };
+  },
+  // The document at time `t` outside the history (playback, export); any edit first puts the playhead's look back.
+  timelineShowAt(t: number, frames?: Record<number, Uint8Array>) {
+    const e = need(), v = vtls.get(e), a = anims.get(e);
+    if (!v && !a) return info()!;
+    if (playSnap?.e !== e) { playStop(); playSnap = { e, snap: e.snapshot() }; } else e.restore(playSnap.snap);
+    if (v) showVideoAt(e, v, t, frames);
+    else applyOps(e, frameOps(a!, frameAt(a!.frames.map(f => f.delay), t), looksOf(e)));
+    version++;
+    return info()!;
+  },
+  // The source time of each video layer whose clip covers `t`: decode these frames for timelineShowAt's `frames`.
+  timelineVideoTimes(t: number): { id: number; time: number }[] {
+    const e = need(), v = vtls.get(e);
+    if (!v) return [];
+    const top = new Map<number, number>();
+    for (const n of JSON.parse(e.layers_json()) as LayerNode[]) for (const m of flatNodes([n])) top.set(m.id, n.id);
+    return liveVideos(e).flatMap(([id]) => {
+      const tr = v.tracks.find(x => x.id === top.get(id));
+      return tr && vtl.inClip(tr, t) ? [{ id, time: t - vtl.origin(tr) }] : [];
+    });
+  },
+  createVideoTimeline() {
+    const e = need();
+    if (vtls.has(e)) throw new Error('The document already has a video timeline.');
+    history.run('Create Video Timeline', () => { anims.delete(e); vtls.set(e, vtl.createTimeline(trackLooks(e))); });
+    return changed();
+  },
+  // Moves the playhead: the document shows the keyed values at `t`. Not a history step; snapshots keep the time.
+  setTimelineTime(t: number, frames?: Record<number, Uint8Array>) {
+    const e = need(), v = vtOf(e);
+    commitTimeline(e, { ...v, time: Math.min(v.duration, Math.max(0, Math.round(t * v.fps) / v.fps)) }, frames);
+    return changed();
+  },
+  // Document Settings, or Set Timeline Frame Rate when only `fps` is given.
+  setTimelineSettings(s: { duration?: number; fps?: number }) {
+    return timelineStep(s.duration === undefined ? 'Set Timeline Frame Rate' : 'Document Settings', v => vtl.setTimelineSettings(v, s));
+  },
+  setWorkArea(start: number, end: number) {
+    return timelineStep('Set Work Area', v => vtl.setWorkArea(v, start, end));
+  },
+  moveClip(id: number, start: number) {
+    return timelineStep('Move Clip', v => vtl.moveClip(v, id, start));
+  },
+  // Drags the clip's `in` (left) or `out` (right) edge to timeline time `t`.
+  trimClip(id: number, edge: 'in' | 'out', t: number) {
+    return timelineStep('Trim Clip', v => (edge === 'in' ? vtl.trimIn(v, id, t) : vtl.trimOut(v, id, t)));
+  },
+  setKeyframing(id: number, prop: vtl.KeyProp, on: boolean) {
+    return timelineStep(on ? 'Enable Keyframes' : 'Disable Keyframes', (v, e) => vtl.setKeyframing(v, id, prop, on ? keyValue(e, v, id, prop) : null));
+  },
+  addKeyframe(id: number, prop: vtl.KeyProp) {
+    return timelineStep('Add Keyframe', (v, e) => vtl.addKeyframe(v, id, prop, keyValue(e, v, id, prop)));
+  },
+  removeKeyframe(id: number, prop: vtl.KeyProp, index: number) {
+    return timelineStep('Delete Keyframe', v => vtl.removeKeyframe(v, id, prop, index));
+  },
+  moveKeyframe(id: number, prop: vtl.KeyProp, index: number, t: number) {
+    return timelineStep('Move Keyframe', v => vtl.moveKeyframe(v, id, prop, index, t));
+  },
+  setKeyframeInterpolation(id: number, prop: vtl.KeyProp, index: number, interp: vtl.Interp) {
+    return timelineStep('Keyframe Interpolation', v => vtl.setInterpolation(v, id, prop, index, interp));
+  },
+  setTransition(id: number, edge: 'in' | 'out', x: vtl.Transition | null) {
+    return timelineStep(x ? 'Add Transition' : 'Delete Transition', v => vtl.setTransition(v, id, edge, x));
   },
 
   layerThumbs(ids: number[], size: number) {
@@ -4303,6 +4578,8 @@ const api = {
   async exportAsset(o: ExportOptions) {
     const e = need(), a = anims.get(e);
     if (o.format !== 'gif' || !a || a.frames.length < 2 || o.layer !== undefined || o.layers || o.artboard !== undefined || o.comp !== undefined || o.trim) return exportAsset(e, o);
+    // Exports the shown time while timelineShowAt shows one (PLAY_OPS); an animated GIF starts from the selected frame.
+    playStop();
     const parts = await eachFrame(e, a, async c => { const r = await exportAsset(c, o); return { ...r, bytes: new Uint8Array(await r.blob.arrayBuffer()) }; });
     const gif = joinGifs(parts.map(p => p.bytes), a.frames.map(f => f.delay), a.loop);
     return { blob: new Blob([gif], { type: 'image/gif' }), width: parts[0].width, height: parts[0].height };
@@ -4439,7 +4716,7 @@ const api = {
   newFrame(rect: { x: number; y: number; w: number; h: number }, shape: 'rectangle' | 'ellipse', above: number, content = false) {
     const e = need();
     let created = 0;
-    history.run('New Frame', () => {
+    history.run('New Frame Layer', () => {
       created = e.add_group(nextName('Frame'), above);
       e.set_vector_mask(created, JSON.stringify({ path: framePath(rect, shape), enabled: true, linked: true, inverted: false, density: 1, feather: 0 }));
       if (content) e.move_node(above, created, 0);
@@ -4722,11 +4999,13 @@ const TYPE_OPS = new Set<keyof Api>(['layersBounds', 'typeBegin', 'typeUpdate', 
 const TRANSFORM_OPS = new Set<keyof Api>(['layersBounds', 'transformRefine', 'transformUnrefine', 'transformCommit', 'transformCancel', 'transformWarp', 'sample', 'snapTargets', 'movingBounds', 'selectionAt', 'patternPixels']);
 
 // Play shows a frame on top of a snapshot; any op but these reads stops it first, so no edit lands on a played frame.
-const PLAY_OPS = new Set<keyof Api>(['playFrame', 'playStop', 'frameThumbs', 'layerThumbs', 'navigatorThumb', 'histogram', 'sample', 'layersBounds']);
+const PLAY_OPS = new Set<keyof Api>(['playFrame', 'playStop', 'timelineShowAt', 'timelineInfo', 'timelineVideoTimes', 'exportAsset', 'frameThumbs', 'layerThumbs', 'navigatorThumb', 'histogram', 'sample', 'layersBounds']);
 
 // Before `op`: commits or cancels the sessions it may not run inside.
 function settle(op: string) {
   const o = op as keyof Api;
+  // A float prepare checks for open sessions itself and does nothing then.
+  if (o === 'moveFloatPrepare') return;
   if (playSnap && !PLAY_OPS.has(o)) playStop();
   // Any other op queued while a stroke is open first commits it, so undo/save never see a half stroke.
   if (strokeOpen && !STROKE_OPS.has(o) && eng) { eng.stroke_end(); strokeOpen = false; history.commit(); changed(); }

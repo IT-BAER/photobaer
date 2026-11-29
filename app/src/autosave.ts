@@ -1,8 +1,10 @@
 import { tileIds } from './project.ts';
+import type { Animation } from './app/timeline.ts';
 
 // OPFS layout: autosave/session-0.json, session-1.json (alternating, highest valid seq wins), each listing every open
 // document in tab order, and autosave/docs/<key>/<tileId>. Tile files are immutable (copy-on-write ids), so only new tiles are written.
-interface SessionDoc { key: string; name: string; manifest: string; dirty: boolean }
+// `anim`: the Window > Timeline frame animation, unchecked JSON on load.
+interface SessionDoc { key: string; name: string; manifest: string; dirty: boolean; anim?: Animation }
 interface Session { seq: number; active: string; docs: SessionDoc[] }
 interface SyncHandle { truncate(n: number): void; write(d: Uint8Array, o: { at: number }): number; flush(): void; close(): void }
 
@@ -102,7 +104,7 @@ export class Autosave {
       this.#committed = new Map([...docs.map(x => x.d), ...this.#lost].map(d => [d.key, d.manifest]));
       return {
         active: s.active, skipped,
-        docs: docs.map(({ d, dir }) => ({ key: d.key, name: d.name, manifest: d.manifest, dirty: !!d.dirty, tile: async id => new Uint8Array(await (await (await dir.getFileHandle(String(id))).getFile()).arrayBuffer()) })),
+        docs: docs.map(({ d, dir }) => ({ key: d.key, name: d.name, manifest: d.manifest, dirty: !!d.dirty, anim: d.anim, tile: async id => new Uint8Array(await (await (await dir.getFileHandle(String(id))).getFile()).arrayBuffer()) })),
       };
     }
     return null;
@@ -113,7 +115,7 @@ export class Autosave {
 
   // Keeps a loaded document the worker could not open (corrupt data, out of memory) like an incomplete one.
   keep(d: SessionDoc) {
-    this.#lost.push({ key: d.key, name: d.name, manifest: d.manifest, dirty: d.dirty });
+    this.#lost.push({ key: d.key, name: d.name, manifest: d.manifest, dirty: d.dirty, anim: d.anim });
   }
 
   // Commits a session listing `docs` in tab order; only documents whose manifest changed since the last commit
@@ -133,7 +135,7 @@ export class Autosave {
     }
     if (!alive()) return false;
     const seq = ++this.#seq;
-    const listed = [...docs.map(({ key, name, manifest, dirty }) => ({ key, name, manifest, dirty })), ...this.#lost];
+    const listed = [...docs.map(({ key, name, manifest, dirty, anim }) => ({ key, name, manifest, dirty, anim })), ...this.#lost];
     await writeFile(this.#root, `session-${seq % 2}.json`, new TextEncoder().encode(JSON.stringify({ seq, active, docs: listed } satisfies Session)));
     this.#committed = new Map(listed.map(d => [d.key, d.manifest]));
     // Garbage, only after the commit: tiles the committed manifests no longer reference, and folders of closed documents.

@@ -112,7 +112,7 @@ test('an edit during Play first stops it, so the edit lands in the selected fram
   assert.equal(top(d).opacity, 1);
 });
 
-test('PSD keeps the current frame and a video layer as pixels, with warnings', async () => {
+test('PSD keeps the frame animation, and a video layer as pixels with a warning', async () => {
   const d0 = await fresh();
   const { created: id } = await call<DocInfo & { created: number }>('newVideoLayer', d0.layers[0].id, 'Clip', 2, square(0, 0, [255, 0, 0]));
   let d = await call('videoFrame', id, 1, square(8, 8, [0, 0, 255]));
@@ -121,11 +121,150 @@ test('PSD keeps the current frame and a video layer as pixels, with warnings', a
   await call('newAnimationFrame');
   d = await call('setProps', id, { opacity: 0.25 });
   const { blob, warnings } = await call<{ blob: Blob; warnings: string[] }>('savePsd');
-  assert.deepEqual(warnings.filter(w => /frame|video/.test(w)), ['frame animations are not stored in PSD; the current frame is saved', 'video layers are saved as pixel layers of the current frame']);
+  assert.deepEqual(warnings.filter(w => /frame|video/.test(w)), ['video layers are saved as pixel layers of the current frame']);
   d = await call('openFile', new File([blob], 'anim.psd'));
-  assert.equal(d.timeline.frames, null);
+  assert.deepEqual([d.timeline.frames, d.timeline.current], [[0, 0], 1]);
   assert.deepEqual(d.timeline.videos, []);
   assert.deepEqual([top(d).kind, Math.round(top(d).opacity * 255)], ['pixel', 64]);
   assert.deepEqual(await call('sample', 9, 9, 1, top(d).id), [0, 0, 255, 255]);
   assert.deepEqual(await call('sample', 1, 1, 1, top(d).id), [0, 0, 0, 0]);
+  // The reopened frame 1 has the opacity the layer had before frame 2 changed it.
+  d = await call('selectFrame', 0);
+  assert.equal(top(d).opacity, 1);
+});
+
+type Info = { mode: 'frames' | 'video' | null; duration: number; fps: number; workStart: number; workEnd: number };
+const trackOf = (d: DocInfo, id: number) => d.timeline.video!.tracks.find(t => t.id === id)!;
+const near = (a: number, b: number) => assert.ok(Math.abs(a - b) < 0.01, `${a} != ${b}`);
+const red = (p: number[]) => p[0] === 255 && p[1] < 255;
+
+test('video timeline: keyframed position and opacity show through timelineShowAt; clips, transitions, undo', async () => {
+  const d0 = await fresh();
+  assert.deepEqual(await call<Info>('timelineInfo'), { mode: null, duration: 0, fps: 30, workStart: 0, workEnd: 0 });
+  const { created: id } = await call<DocInfo & { created: number }>('newVideoLayer', d0.layers[0].id, 'Clip', 4, square(0, 0, [255, 0, 0]));
+  assert.deepEqual(await call<Info>('timelineInfo'), { mode: 'video', duration: 5, fps: 30, workStart: 0, workEnd: 5 });
+  await call('setKeyframing', id, 'position', true);
+  let d = await call('setKeyframing', id, 'opacity', true);
+  assert.deepEqual(trackOf(d, id).keys.opacity, [{ t: 0, v: 1, interp: 'linear' }]);
+  // Edits with the playhead at 2 s become keys there.
+  d = await call('setTimelineTime', 2);
+  assert.equal(d.timeline.video!.time, 2);
+  await call('moveLayerBegin', id, false, 'Move');
+  await call('moveLayerStep', 8, 0);
+  await call('moveLayerCommit');
+  d = await call('setProps', id, { opacity: 0.5 });
+  assert.deepEqual(trackOf(d, id).keys.position!.map(k => [k.t, k.v]), [[0, [0, 0]], [2, [8, 0]]]);
+  assert.deepEqual(trackOf(d, id).keys.opacity!.map(k => k.t), [0, 2]);
+  const labels = d.history.labels.length;
+  // Three times: the first key, halfway (interpolated), after the last key.
+  d = await call('timelineShowAt', 0);
+  near(top(d).opacity, 1);
+  assert.ok(red(await call('sample', 1, 1, 1, null)));
+  d = await call('timelineShowAt', 1);
+  near(top(d).opacity, 0.75);
+  assert.ok(red(await call('sample', 5, 1, 1, null)));
+  assert.deepEqual(await call('sample', 1, 1, 1, null), [255, 255, 255, 255]);
+  d = await call('timelineShowAt', 3);
+  near(top(d).opacity, 0.5);
+  assert.ok(red(await call('sample', 9, 1, 1, null)));
+  assert.deepEqual(await call('sample', 5, 1, 1, null), [255, 255, 255, 255]);
+  assert.equal(d.history.labels.length, labels);
+  // Past the clip end the layer is hidden; a fade in multiplies the keyed opacity.
+  d = await call('timelineShowAt', 4.5);
+  assert.equal(top(d).visible, false);
+  await call('setTransition', id, 'in', { kind: 'fade', duration: 1 });
+  d = await call('timelineShowAt', 0.5);
+  near(top(d).opacity, 0.875 * 0.5);
+  // A normal edit puts the document back to the playhead's keyed look first.
+  d = await call('setProps', id, { name: 'Moved' });
+  assert.deepEqual([top(d).name, top(d).visible], ['Moved', true]);
+  near(top(d).opacity, 0.5);
+  assert.ok(red(await call('sample', 9, 1, 1, null)));
+  // Clip move and trim, then undo walks the timeline back.
+  d = await call('moveClip', id, 1);
+  assert.equal(trackOf(d, id).start, 1);
+  d = await call('trimClip', id, 'out', 3);
+  assert.equal(trackOf(d, id).out, 2);
+  d = await call('undo');
+  assert.equal(trackOf(d, id).out, 4);
+  d = await call('undo');
+  assert.equal(trackOf(d, id).start, 0);
+  d = await call('undo');
+  d = await call('undo');
+  assert.equal(trackOf(d, id).fadeIn, null);
+  d = await call('undo');
+  assert.deepEqual([trackOf(d, id).keys.opacity!.length, top(d).opacity], [1, 1]);
+  d = await call('redo');
+  assert.deepEqual([trackOf(d, id).keys.opacity!.length, top(d).opacity], [2, 0.5]);
+});
+
+test('keyframe ops: add at the playhead, drag, Hold, delete; the document follows the keyed value', async () => {
+  const d0 = await fresh();
+  const { created: id } = await call<DocInfo & { created: number }>('newVideoLayer', d0.layers[0].id, 'Clip', 4, square(0, 0, [255, 0, 0]));
+  await call('setKeyframing', id, 'opacity', true);
+  await call('setTimelineTime', 2);
+  await call('setProps', id, { opacity: 0.2 });
+  let d = await call('setTimelineTime', 1);
+  near(top(d).opacity, 0.6);
+  d = await call('setKeyframeInterpolation', id, 'opacity', 0, 'hold');
+  near(top(d).opacity, 1);
+  d = await call('addKeyframe', id, 'opacity');
+  assert.deepEqual(trackOf(d, id).keys.opacity!.map(k => k.t), [0, 1, 2]);
+  d = await call('moveKeyframe', id, 'opacity', 2, 0.5);
+  assert.deepEqual(trackOf(d, id).keys.opacity!.map(k => [k.t, k.v]), [[0, 1], [0.5, 0.2], [1, 1]]);
+  d = await call('removeKeyframe', id, 'opacity', 2);
+  near(top(d).opacity, 0.2);
+  d = await call('setKeyframing', id, 'opacity', false);
+  assert.equal(trackOf(d, id).keys.opacity, null);
+  near(top(d).opacity, 0.2);
+  await call('setTimelineSettings', { duration: 3, fps: 25 });
+  assert.deepEqual(await call<Info>('timelineInfo'), { mode: 'video', duration: 3, fps: 25, workStart: 0, workEnd: 3 });
+  await call('setWorkArea', 0.6, 2);
+  assert.deepEqual(await call<Info>('timelineInfo'), { mode: 'video', duration: 3, fps: 25, workStart: 0.6, workEnd: 2 });
+});
+
+test('Fade With Black and Fade With White cover the clip with the color while showing', async () => {
+  const d0 = await fresh();
+  const { created: id } = await call<DocInfo & { created: number }>('newVideoLayer', d0.layers[0].id, 'Clip', 4, square(0, 0, [255, 0, 0]));
+  await call('setTransition', id, 'out', { kind: 'fadeBlack', duration: 2 });
+  await call('timelineShowAt', 3.5);
+  const dark = await call<number[]>('sample', 1, 1, 1, null);
+  assert.ok(dark[0] < 128 && dark[1] < 64, String(dark));
+  // A renderer decodes these source times, and an export reads the shown time.
+  assert.deepEqual(await call('timelineVideoTimes', 3.5), [{ id, time: 3.5 }]);
+  assert.deepEqual(await call('timelineVideoTimes', 4.5), []);
+  await call('exportAsset', { format: 'bmp', quality: 1, scale: 1, colors: 256, dither: 'none', icc: false });
+  assert.deepEqual(await call('sample', 1, 1, 1, null), dark);
+  await call('setTransition', id, 'in', { kind: 'fadeWhite', duration: 2 });
+  await call('timelineShowAt', 0.5);
+  const light = await call<number[]>('sample', 1, 1, 1, null);
+  assert.ok(light[0] === 255 && light[1] > 128, String(light));
+  const d = await call('setProps', id, { name: 'Clip 2' });
+  assert.equal(top(d).style, null);
+  assert.deepEqual(await call('sample', 1, 1, 1, null), [255, 0, 0, 255]);
+});
+
+test('frame mode: timelineInfo from the delays, timelineShowAt shows the frame at a time outside the history', async () => {
+  const d0 = await fresh();
+  const { created: id } = await call<DocInfo & { created: number }>('addLayer', d0.layers[0].id);
+  await call('createFrameAnimation');
+  await call('newAnimationFrame');
+  await call('setProps', id, { visible: false });
+  await call('setFrameDelay', [0], 0.5);
+  let d = await call('setFrameDelay', [1], 0.2);
+  assert.deepEqual(await call<Info>('timelineInfo'), { mode: 'frames', duration: 0.7, fps: 10, workStart: 0, workEnd: 0.7 });
+  const labels = d.history.labels.length;
+  d = await call('timelineShowAt', 0.2);
+  assert.equal(top(d).visible, true);
+  d = await call('timelineShowAt', 0.6);
+  assert.equal(top(d).visible, false);
+  d = await call('timelineShowAt', 0.1);
+  assert.equal(d.history.labels.length, labels);
+  d = await call('setProps', id, { opacity: 0.5 });
+  assert.deepEqual([top(d).visible, d.timeline.current], [false, 1]);
+  // Converting to a video timeline replaces the frame animation in one step; undo brings it back.
+  d = await call('createVideoTimeline');
+  assert.deepEqual([d.timeline.frames, d.timeline.video?.tracks.length], [null, 2]);
+  d = await call('undo');
+  assert.deepEqual([d.timeline.frames, d.timeline.video], [[0.5, 0.2], null]);
 });

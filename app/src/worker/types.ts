@@ -1,6 +1,7 @@
 import type { ActionStep } from '../actions.ts';
 import type { Annotations } from '../app/measure.ts';
 import type { ViewState } from '../app/proof.ts';
+import type { VideoTimeline } from '../app/videoTimeline.ts';
 import type { Blending, LayerStyle } from '../layerStyle.ts';
 import type { Live, ShapeStroke } from '../shell/shapetools.ts';
 import type { TextJson } from '../psd/text.ts';
@@ -169,7 +170,7 @@ export interface DocInfo {
   layerComps: { id: number; name: string; layerCount: number }[];
   // Window > Timeline: frame delays in seconds (null: no frame animation), the selected frame, the loop count
   // (0 Forever) and the session's video layers with the time they show.
-  timeline: { frames: number[] | null; current: number; loop: number; videos: { id: number; name: string; duration: number; time: number }[] };
+  timeline: { frames: number[] | null; current: number; loop: number; videos: { id: number; name: string; duration: number; time: number }[]; video: VideoTimeline | null };
   globalLight: GlobalLight;
   // Edit Contents (D6): the names of the documents this one is nested in, outermost first.
   parents: string[];

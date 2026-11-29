@@ -91,6 +91,27 @@ export function setLoop(a: Animation, loop: number): Animation {
   return { ...a, loop };
 }
 
+const cs = (delay: number) => Math.round(delay * 100);
+const gcd = (a: number, b: number): number => (b ? gcd(b, a % b) : a);
+
+/** Play length (sum of the delays, in centisecond steps like GIF) and the frame rate whose frames land on every
+ * frame change; 30 fps when no frame has a delay. */
+export function framesTiming(delays: number[]): { duration: number; fps: number } {
+  const steps = delays.map(cs).filter(d => d > 0);
+  return { duration: steps.reduce((s, d) => s + d, 0) / 100, fps: steps.length ? 100 / steps.reduce(gcd) : VIDEO_FPS };
+}
+
+/** The frame shown at `t` seconds of playback: No Delay frames are skipped, past the end it is the last frame. */
+export function frameAt(delays: number[], t: number): number {
+  let end = 0;
+  const at = Math.round(t * 100);
+  for (let i = 0; i < delays.length; i++) {
+    end += cs(delays[i]);
+    if (cs(delays[i]) > 0 && at < end) return i;
+  }
+  return delays.length - 1;
+}
+
 // ---------- video layers ----------
 
 /** Frames per second of the video timeline: the browser does not report a video's frame rate. */

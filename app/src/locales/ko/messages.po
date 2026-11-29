@@ -292,6 +292,7 @@ msgid "{n, plural, one {# shape} other {# shapes}}"
 msgstr "{n, plural, other {모양 #개}}"
 
 #: app/src/DocumentDialogs.tsx
+#: app/src/DuplicateLayerDialog.tsx
 msgid "{n} copy"
 msgstr "{n} 복사"
 
@@ -405,12 +406,24 @@ msgstr "{profileName}(sRGB IEC61966-2.1로 저장됨)"
 msgid "{px} px = {logical} {units}"
 msgstr "{px} px = {logical} {units}"
 
+#: app/src/RenderVideoDialog.tsx
+msgid "{r} fps"
+msgstr "{r} fps"
+
+#: app/src/TimelinePanel.tsx
+msgid "{rate} fps"
+msgstr "{rate} fps"
+
 #: app/src/app/measureTools.tsx
 msgid "{samplerCount} of {MAX_SAMPLERS}"
 msgstr "{samplerCount}/{MAX_SAMPLERS}"
 
 #: app/src/TimelinePanel.tsx
 msgid "{seconds} sec."
+msgstr "{seconds}초"
+
+#: app/src/RenderVideoDialog.tsx
+msgid "{seconds} seconds"
 msgstr "{seconds}초"
 
 #: app/src/ExportDialogs.tsx
@@ -796,6 +809,10 @@ msgstr "{effectName} 추가"
 msgid "Add Anchor Point"
 msgstr "기준점 추가"
 
+#: app/src/AudioTrackRow.tsx
+msgid "Add Audio"
+msgstr "오디오 추가"
+
 #: app/src/FocusAreaDialog.tsx
 msgid "Add Brush"
 msgstr "추가 브러시"
@@ -811,6 +828,14 @@ msgstr "전경색 추가"
 #: app/src/app/measureTools.tsx
 msgid "Add guides inside the canvas first."
 msgstr "먼저 캔버스 안에 안내선을 추가하십시오."
+
+#: app/src/i18n/history.ts
+msgid "Add Keyframe"
+msgstr "키프레임 추가"
+
+#: app/src/TimelinePanel.tsx
+msgid "Add keyframe at playhead"
+msgstr "재생 헤드 위치에 키프레임 추가"
 
 #: app/src/app/shortcutList.ts
 msgid "Add Layer Above to Selection"
@@ -866,6 +891,10 @@ msgstr "선택 영역에 추가"
 #: app/src/filters/LiquifyDialog.tsx
 msgid "Add to Selection"
 msgstr "선택 영역에 추가"
+
+#: app/src/i18n/history.ts
+msgid "Add Transition"
+msgstr "전환 추가"
 
 #: app/src/shell/GradientEditor.tsx
 msgid "Add transparency"
@@ -1006,6 +1035,10 @@ msgstr "모두 대문자"
 #: app/src/app/helpers.ts
 msgid "All changes saved locally"
 msgstr "모든 변경 사항이 로컬에 저장됨"
+
+#: app/src/RenderVideoDialog.tsx
+msgid "All Frames"
+msgstr "모든 프레임"
 
 #: app/src/app/menus.ts
 #: app/src/filters/LiquifyDialog.tsx
@@ -1442,6 +1475,7 @@ msgid "As Is"
 msgstr "있는 그대로"
 
 #: app/src/DocumentDialogs.tsx
+#: app/src/DuplicateLayerDialog.tsx
 msgid "As:"
 msgstr "이름:"
 
@@ -1477,6 +1511,18 @@ msgstr "대체 이미지는 최대 1000개까지 불러올 수 있습니다."
 #: app/src/ScriptDialogs.tsx
 msgid "Attempt to Automatically Align Source Images"
 msgstr "소스 이미지 자동 정렬 시도"
+
+#: app/src/RenderVideoDialog.tsx
+msgid "Audio"
+msgstr "오디오"
+
+#: app/src/AudioTrackRow.tsx
+msgid "Audio Track"
+msgstr "오디오 트랙"
+
+#: app/src/AudioTrackRow.tsx
+msgid "Audio Track Volume"
+msgstr "오디오 트랙 볼륨"
 
 #: app/src/app/measureTools.tsx
 #: app/src/FileDialogs.tsx
@@ -2453,6 +2499,7 @@ msgstr "Camera Raw 필터…"
 #: app/src/ChannelsPanel.tsx
 #: app/src/ColorDialog.tsx
 #: app/src/DocumentDialogs.tsx
+#: app/src/DuplicateLayerDialog.tsx
 #: app/src/ExportDialogs.tsx
 #: app/src/FileDialogs.tsx
 #: app/src/filters/FilterDialog.tsx
@@ -2465,6 +2512,7 @@ msgstr "Camera Raw 필터…"
 #: app/src/ModeDialog.tsx
 #: app/src/PdfDialog.tsx
 #: app/src/RawDialog.tsx
+#: app/src/RenderVideoDialog.tsx
 #: app/src/ScriptDialogs.tsx
 #: app/src/SelectAndMaskDialog.tsx
 #: app/src/shell/ColorPicker.tsx
@@ -2475,6 +2523,7 @@ msgstr "Camera Raw 필터…"
 #: app/src/shell/PreferencesDialog.tsx
 #: app/src/shell/TransformBar.tsx
 #: app/src/SvgDialog.tsx
+#: app/src/TimelinePanel.tsx
 #: app/src/TypePanels.tsx
 #: app/src/VariablesDialogs.tsx
 #: app/src/WorkspaceDialog.tsx
@@ -2923,6 +2972,10 @@ msgstr "메모 도구로 클릭하여 메모를 추가하십시오."
 msgid "Clicking a shape arms the Custom Shape tool."
 msgstr "모양을 클릭하면 사용자 지정 모양 도구가 준비됩니다."
 
+#: app/src/TimelinePanel.tsx
+msgid "Clip {name}"
+msgstr "클립 {name}"
+
 #: app/src/VariablesDialogs.tsx
 msgid "Clip to Bounding Box"
 msgstr "경계 상자에 클리핑"
@@ -3070,6 +3123,10 @@ msgstr "{name} 축소"
 #: app/src/shell/DockSection.tsx
 msgid "Collapse {title}"
 msgstr "{title} 축소"
+
+#: app/src/TimelinePanel.tsx
+msgid "Collapse track"
+msgstr "트랙 축소"
 
 #: app/src/HelpDialogs.tsx
 msgid "Collecting…"
@@ -3864,6 +3921,11 @@ msgstr "레이어를 불러온 후 고급 개체 만들기"
 msgid "Create Texture"
 msgstr "텍스처 만들기"
 
+#: app/src/i18n/history.ts
+#: app/src/TimelinePanel.tsx
+msgid "Create Video Timeline"
+msgstr "비디오 타임라인 만들기"
+
 #: app/src/app/typeMenu.ts
 #: app/src/i18n/history.ts
 msgid "Create Work Path"
@@ -3936,6 +3998,10 @@ msgstr "자르는 중…"
 #: app/src/ModeDialog.tsx
 msgid "Cross"
 msgstr "십자"
+
+#: app/src/TimelinePanel.tsx
+msgid "Cross Fade"
+msgstr "크로스 페이드"
 
 #. placeholder {0}: yesNo(!!env.crossOriginIsolated)
 #: app/src/app/systemInfo.ts
@@ -4047,6 +4113,7 @@ msgstr "곡선"
 #: app/src/filters/LensTools.tsx
 #: app/src/levelsCurves.ts
 #: app/src/ModeDialog.tsx
+#: app/src/RenderVideoDialog.tsx
 #: app/src/shell/TransformBar.tsx
 msgid "Custom"
 msgstr "사용자 정의"
@@ -4451,6 +4518,10 @@ msgstr "채널 삭제"
 msgid "Delete Channel"
 msgstr "채널 삭제"
 
+#: app/src/AudioTrackRow.tsx
+msgid "Delete Clip"
+msgstr "클립 삭제"
+
 #: app/src/i18n/history.ts
 msgid "Delete Color Sampler"
 msgstr "색상 샘플러 삭제"
@@ -4475,6 +4546,14 @@ msgstr "안내선 삭제"
 #: app/src/i18n/history.ts
 msgid "Delete Hidden Layers"
 msgstr "숨겨진 레이어 삭제"
+
+#: app/src/TimelinePanel.tsx
+msgid "Delete keyframe"
+msgstr "키프레임 삭제"
+
+#: app/src/i18n/history.ts
+msgid "Delete Keyframe"
+msgstr "키프레임 삭제"
 
 #: app/src/App.tsx
 #: app/src/LayersPanel.tsx
@@ -4558,6 +4637,10 @@ msgid "Delete the selected step, action or set"
 msgstr "선택한 단계, 액션 또는 세트 삭제"
 
 #: app/src/i18n/history.ts
+msgid "Delete Transition"
+msgstr "전환 삭제"
+
+#: app/src/i18n/history.ts
 msgid "Delete Vector Mask"
 msgstr "벡터 마스크 삭제"
 
@@ -4629,6 +4712,7 @@ msgid "Despeckle"
 msgstr "반점 제거"
 
 #: app/src/BatchDialog.tsx
+#: app/src/DuplicateLayerDialog.tsx
 #: app/src/ExportDialogs.tsx
 #: app/src/i18n/choices.ts
 msgid "Destination"
@@ -4744,6 +4828,10 @@ msgstr "방향 균형"
 #: app/src/App.tsx
 msgid "Disable Filter Mask"
 msgstr "필터 마스크 사용 안 함"
+
+#: app/src/i18n/history.ts
+msgid "Disable Keyframes"
+msgstr "키프레임 비활성화"
 
 #: app/src/app/menus.ts
 #: app/src/i18n/history.ts
@@ -4861,6 +4949,10 @@ msgstr "문서 경계"
 msgid "Document Dimensions"
 msgstr "문서 치수"
 
+#: app/src/RenderVideoDialog.tsx
+msgid "Document Frame Rate ({docFps} fps)"
+msgstr "문서 프레임 속도 ({docFps} fps)"
+
 #: app/src/ActionDialogs.tsx
 msgid "Document Has Layers"
 msgstr "문서에 레이어가 있음"
@@ -4912,6 +5004,19 @@ msgstr "문서 이름"
 msgid "Document Profile"
 msgstr "문서 프로필"
 
+#: app/src/i18n/history.ts
+#: app/src/TimelinePanel.tsx
+msgid "Document Settings"
+msgstr "문서 설정"
+
+#: app/src/TimelinePanel.tsx
+msgid "Document Settings…"
+msgstr "문서 설정…"
+
+#: app/src/RenderVideoDialog.tsx
+msgid "Document Size ({w} x {h})"
+msgstr "문서 크기 ({w} x {h})"
+
 #: app/src/app/statusInfo.ts
 msgid "Document Sizes"
 msgstr "문서 크기"
@@ -4919,6 +5024,10 @@ msgstr "문서 크기"
 #: app/src/FileDialogs.tsx
 msgid "Document Title"
 msgstr "문서 제목"
+
+#: app/src/DuplicateLayerDialog.tsx
+msgid "Document:"
+msgstr "문서:"
 
 #: app/src/app/helpers.ts
 #: app/src/i18n/history.ts
@@ -5082,6 +5191,10 @@ msgstr "채널 복제"
 msgid "Duplicate Channel"
 msgstr "채널 복제"
 
+#: app/src/DuplicateLayerDialog.tsx
+msgid "Duplicate Group"
+msgstr "그룹 복제"
+
 #: app/src/DocumentDialogs.tsx
 msgid "Duplicate Image"
 msgstr "이미지 복제"
@@ -5091,8 +5204,13 @@ msgid "Duplicate layer"
 msgstr "레이어 복제"
 
 #: app/src/app/menus.ts
+#: app/src/DuplicateLayerDialog.tsx
 #: app/src/i18n/history.ts
 msgid "Duplicate Layer"
+msgstr "레이어 복제"
+
+#: app/src/DuplicateLayerDialog.tsx
+msgid "Duplicate Layers"
 msgstr "레이어 복제"
 
 #: app/src/DocumentDialogs.tsx
@@ -5103,7 +5221,12 @@ msgstr "병합된 레이어만 복제"
 msgid "Duplicate Path Component"
 msgstr "패스 구성 요소 복제"
 
+#: app/src/DuplicateLayerDialog.tsx
+msgid "Duplicate: {count} layers"
+msgstr "복제: 레이어 {count}개"
+
 #: app/src/DocumentDialogs.tsx
+#: app/src/DuplicateLayerDialog.tsx
 msgid "Duplicate: {source}"
 msgstr "복제: {source}"
 
@@ -5122,6 +5245,10 @@ msgstr "복제 중…"
 #: app/src/filters/GalleryStack.tsx
 msgid "Duplication"
 msgstr "복제"
+
+#: app/src/TimelinePanel.tsx
+msgid "Duration (seconds)"
+msgstr "길이(초)"
 
 #: app/src/filters/labels.ts
 msgid "Dust & Scratches"
@@ -5334,6 +5461,14 @@ msgstr "모든 단계 사용"
 msgid "Enable Filter Mask"
 msgstr "필터 마스크 사용"
 
+#: app/src/TimelinePanel.tsx
+msgid "Enable keyframe animation for {name}"
+msgstr "{name}의 키프레임 애니메이션 사용"
+
+#: app/src/i18n/history.ts
+msgid "Enable Keyframes"
+msgstr "키프레임 활성화"
+
 #: app/src/app/menus.ts
 #: app/src/i18n/history.ts
 msgid "Enable Layer Mask"
@@ -5367,6 +5502,10 @@ msgstr "끝점 속도(끝)"
 #: app/src/filters/labels.ts
 msgid "End Point Speed (start)"
 msgstr "끝점 속도(시작)"
+
+#: app/src/TimelinePanel.tsx
+msgid "End transition duration in seconds"
+msgstr "끝 전환 길이(초)"
 
 #: app/src/levelsCurves.ts
 msgid "Enhance Brightness and Contrast"
@@ -5519,6 +5658,10 @@ msgstr "선택 영역 확대"
 #: app/src/ActionsPanel.tsx
 msgid "Expand set"
 msgstr "세트 확장"
+
+#: app/src/TimelinePanel.tsx
+msgid "Expand track"
+msgstr "트랙 확장"
 
 #: app/src/app/menus.ts
 msgid "Expand…"
@@ -5745,6 +5888,7 @@ msgstr "비율"
 
 #: app/src/adjustments.ts
 #: app/src/shell/BrushPanels.tsx
+#: app/src/TimelinePanel.tsx
 msgid "Fade"
 msgstr "희미하게 하기"
 
@@ -5757,6 +5901,10 @@ msgstr "희미하게 하기"
 msgid "Fade {step}"
 msgstr "{step} 희미하게 하기"
 
+#: app/src/AudioTrackRow.tsx
+msgid "Fade In (s):"
+msgstr "페이드 인(초):"
+
 #: app/src/i18n/errors.ts
 msgid "Fade needs a pixel layer."
 msgstr "희미하게 하기에는 픽셀 레이어가 필요합니다."
@@ -5765,9 +5913,21 @@ msgstr "희미하게 하기에는 픽셀 레이어가 필요합니다."
 msgid "Fade opacity must be in 0..=100"
 msgstr "희미하게 하기 불투명도는 0~100 사이여야 합니다."
 
+#: app/src/AudioTrackRow.tsx
+msgid "Fade Out (s):"
+msgstr "페이드 아웃(초):"
+
 #: app/src/shell/BrushPanels.tsx
 msgid "Fade Steps"
 msgstr "희미하게 하기 단계"
+
+#: app/src/TimelinePanel.tsx
+msgid "Fade With Black"
+msgstr "검정으로 페이드"
+
+#: app/src/TimelinePanel.tsx
+msgid "Fade With White"
+msgstr "흰색으로 페이드"
 
 #: app/src/app/menus.ts
 msgid "Fade…"
@@ -6382,6 +6542,10 @@ msgstr "무한"
 msgid "Format"
 msgstr "형식"
 
+#: app/src/RenderVideoDialog.tsx
+msgid "Format:"
+msgstr "형식:"
+
 #: app/src/FindReplaceDialog.tsx
 #: app/src/shell/DeformSession.tsx
 msgid "Forward"
@@ -6409,6 +6573,10 @@ msgstr "분열"
 msgid "Frame"
 msgstr "프레임"
 
+#: app/src/RenderVideoDialog.tsx
+msgid "Frame {frame} of {frames}"
+msgstr "프레임 {frame} / {frames}"
+
 #: app/src/i18n/errors.ts
 msgid "frame animations are not stored in PSD; the current frame is saved"
 msgstr "프레임 애니메이션은 PSD에 저장되지 않으며 현재 프레임이 저장됩니다"
@@ -6429,6 +6597,14 @@ msgstr "프레임 지연(초)"
 #: app/src/i18n/history.ts
 msgid "Frame from Layers"
 msgstr "레이어에서 프레임 만들기"
+
+#: app/src/TimelinePanel.tsx
+msgid "Frame Rate"
+msgstr "프레임 속도"
+
+#: app/src/RenderVideoDialog.tsx
+msgid "Frame Rate:"
+msgstr "프레임 속도:"
 
 #: app/src/filters/labels.ts
 msgid "Frame Width"
@@ -7041,6 +7217,7 @@ msgstr "히브리어"
 #: app/src/filters/labels.ts
 #: app/src/filters/RenderEditors.tsx
 #: app/src/NewDocumentDialog.tsx
+#: app/src/RenderVideoDialog.tsx
 msgid "Height"
 msgstr "높이"
 
@@ -7246,6 +7423,10 @@ msgstr "작업 내역"
 #: app/src/shell/tools.ts
 msgid "History Brush"
 msgstr "작업 내역 브러시"
+
+#: app/src/TimelinePanel.tsx
+msgid "Hold"
+msgstr "유지"
 
 #: app/src/app/Dialogs.tsx
 #: app/src/app/typeMenu.ts
@@ -7529,13 +7710,25 @@ msgstr "{fileName}에서 가져옴: {parts}"
 msgid "Impressionist"
 msgstr "인상주의"
 
+#: app/src/AudioTrackRow.tsx
+msgid "In (s):"
+msgstr "인 (초):"
+
 #: app/src/ScriptDialogs.tsx
 msgid "In a folder each type goes into a subfolder named JPEG, PSD, TIFF or PNG."
 msgstr "폴더에서는 각 유형이 JPEG, PSD, TIFF 또는 PNG라는 이름의 하위 폴더에 저장됩니다."
 
+#: app/src/RenderVideoDialog.tsx
+msgid "In and Out (seconds)"
+msgstr "시작점과 끝점(초)"
+
 #: app/src/filters/LiquifyDialog.tsx
 msgid "In Front"
 msgstr "앞"
+
+#: app/src/RenderVideoDialog.tsx
+msgid "In point"
+msgstr "시작점"
 
 #: app/src/FocusAreaDialog.tsx
 msgid "In-Focus Range"
@@ -7764,6 +7957,7 @@ msgstr "인터넷 표준 RGB"
 #: app/src/filters/GalleryStack.tsx
 #: app/src/PropertiesPanel.tsx
 #: app/src/shell/GradientEditor.tsx
+#: app/src/TimelinePanel.tsx
 msgid "Interpolation"
 msgstr "보간"
 
@@ -7973,6 +8167,22 @@ msgstr "키보드 단축키 및 메뉴"
 #: app/src/app/menus.ts
 msgid "Keyboard Shortcuts…"
 msgstr "키보드 단축키…"
+
+#: app/src/TimelinePanel.tsx
+msgid "Keyframe"
+msgstr "키프레임"
+
+#: app/src/TimelinePanel.tsx
+msgid "Keyframe at {at}"
+msgstr "{at}의 키프레임"
+
+#: app/src/i18n/history.ts
+msgid "Keyframe Interpolation"
+msgstr "키프레임 보간"
+
+#: app/src/i18n/errors.ts
+msgid "Keyframing is off for this property."
+msgstr "이 속성에는 키프레임이 꺼져 있습니다."
 
 #: app/src/FileDialogs.tsx
 msgid "Keywords"
@@ -8533,6 +8743,7 @@ msgstr "선"
 #: app/src/layerStyle.ts
 #: app/src/LayerStyleDialog.tsx
 #: app/src/shell/GradientEditor.tsx
+#: app/src/TimelinePanel.tsx
 msgid "Linear"
 msgstr "선형"
 
@@ -9565,6 +9776,10 @@ msgid "Move Artboard"
 msgstr "대지 이동"
 
 #: app/src/i18n/history.ts
+msgid "Move Clip"
+msgstr "클립 이동"
+
+#: app/src/i18n/history.ts
 msgid "Move Copy"
 msgstr "복사본 이동"
 
@@ -9576,6 +9791,10 @@ msgstr "아래로 이동"
 #: app/src/i18n/history.ts
 msgid "Move Guide"
 msgstr "안내선 이동"
+
+#: app/src/i18n/history.ts
+msgid "Move Keyframe"
+msgstr "키프레임 이동"
 
 #: app/src/i18n/history.ts
 msgid "Move Layer Style"
@@ -9640,6 +9859,14 @@ msgstr "여러 불꽃, 다양"
 msgid "Multiply"
 msgstr "곱하기"
 
+#: app/src/AudioTrackRow.tsx
+msgid "Mute Audio Track"
+msgstr "오디오 트랙 음소거"
+
+#: app/src/AudioTrackRow.tsx
+msgid "Mute Clip"
+msgstr "클립 음소거"
+
 #: app/src/ActionDialogs.tsx
 #: app/src/ActionsPanel.tsx
 #: app/src/app/Dialogs.tsx
@@ -9647,6 +9874,7 @@ msgstr "곱하기"
 #: app/src/ChannelsPanel.tsx
 #: app/src/filters/labels.ts
 #: app/src/NewDocumentDialog.tsx
+#: app/src/ScriptDialogs.tsx
 #: app/src/VariablesDialogs.tsx
 #: app/src/WorkspaceDialog.tsx
 msgid "Name"
@@ -9657,7 +9885,9 @@ msgctxt "layer filter"
 msgid "Name"
 msgstr "이름"
 
+#: app/src/DuplicateLayerDialog.tsx
 #: app/src/PresetManagerDialog.tsx
+#: app/src/RenderVideoDialog.tsx
 msgid "Name:"
 msgstr "이름:"
 
@@ -9713,6 +9943,7 @@ msgstr "중간 색상 계열 M"
 msgid "Neutrals Y"
 msgstr "중간 색상 계열 Y"
 
+#: app/src/DuplicateLayerDialog.tsx
 #: app/src/i18n/choices.ts
 #: app/src/shell/ColorPicker.tsx
 #: app/src/ToolPresetsPanel.tsx
@@ -9764,8 +9995,13 @@ msgid "New Fill Layer"
 msgstr "새 칠 레이어"
 
 #: app/src/i18n/history.ts
+msgctxt "animation frame"
 msgid "New Frame"
 msgstr "새 프레임"
+
+#: app/src/i18n/history.ts
+msgid "New Frame Layer"
+msgstr "새 프레임 레이어"
 
 #: app/src/App.tsx
 #: app/src/LayersPanel.tsx
@@ -10195,6 +10431,7 @@ msgstr "노이즈 그레이디언트는 검정에서 흰색으로의 그레이�
 #: app/src/shell/PreferencesDialog.tsx
 #: app/src/shell/TransformBar.tsx
 #: app/src/shell/typecommands.ts
+#: app/src/TimelinePanel.tsx
 #: app/src/TypePanels.tsx
 #: app/src/VariablesDialogs.tsx
 msgid "None"
@@ -10371,6 +10608,7 @@ msgstr "유화"
 #: app/src/CheckSpellingDialog.tsx
 #: app/src/ColorDialog.tsx
 #: app/src/DocumentDialogs.tsx
+#: app/src/DuplicateLayerDialog.tsx
 #: app/src/ExportDialogs.tsx
 #: app/src/FileDialogs.tsx
 #: app/src/filters/FilterDialog.tsx
@@ -10391,6 +10629,7 @@ msgstr "유화"
 #: app/src/shell/KeyboardDialog.tsx
 #: app/src/shell/PreferencesDialog.tsx
 #: app/src/SvgDialog.tsx
+#: app/src/TimelinePanel.tsx
 #: app/src/TypePanels.tsx
 #: app/src/VariablesDialogs.tsx
 msgid "OK"
@@ -10454,6 +10693,10 @@ msgid "Only pixel layers and smart objects can become frames."
 msgstr "픽셀 레이어와 고급 개체만 프레임이 될 수 있습니다."
 
 #: app/src/i18n/errors.ts
+msgid "Only pixel layers without a position lock can be keyframed for position."
+msgstr "위치가 잠겨 있지 않은 픽셀 레이어에만 위치 키프레임을 지정할 수 있습니다."
+
+#: app/src/i18n/errors.ts
 msgid "only the first pattern overlay is stored in PSD"
 msgstr "PSD에는 첫 번째 패턴 오버레이만 저장됩니다"
 
@@ -10474,6 +10717,7 @@ msgstr "위에서 아래, 왼쪽에서 오른쪽(-Y h +X w) 방향의 HDR 파일
 #: app/src/shell/BrushPanels.tsx
 #: app/src/shell/GradientEditor.tsx
 #: app/src/shell/tools.ts
+#: app/src/TimelinePanel.tsx
 msgid "Opacity"
 msgstr "불투명도"
 
@@ -10511,6 +10755,7 @@ msgid "Open Recent"
 msgstr "최근 파일 열기"
 
 #: app/src/app/menus.ts
+#: app/src/ScriptDialogs.tsx
 msgid "Open…"
 msgstr "열기…"
 
@@ -10621,9 +10866,17 @@ msgstr "기타 키"
 msgid "Other…"
 msgstr "기타…"
 
+#: app/src/AudioTrackRow.tsx
+msgid "Out (s):"
+msgstr "아웃 (초):"
+
 #: app/src/filters/GalleryStack.tsx
 msgid "Out From Center"
 msgstr "중심에서 바깥쪽으로"
+
+#: app/src/RenderVideoDialog.tsx
+msgid "Out point"
+msgstr "끝점"
 
 #: app/src/LayerStyleDialog.tsx
 msgid "Outer Bevel"
@@ -11358,6 +11611,7 @@ msgid "Platform: {platform}"
 msgstr "플랫폼: {platform}"
 
 #: app/src/BatchDialog.tsx
+#: app/src/TimelinePanel.tsx
 msgid "Play"
 msgstr "재생"
 
@@ -11448,6 +11702,7 @@ msgstr "인물 모드"
 
 #: app/src/app/Dialogs.tsx
 #: app/src/LayerStyleDialog.tsx
+#: app/src/TimelinePanel.tsx
 msgid "Position"
 msgstr "위치"
 
@@ -11811,6 +12066,10 @@ msgstr "사중톤"
 msgid "Quality"
 msgstr "품질"
 
+#: app/src/RenderVideoDialog.tsx
+msgid "Quality:"
+msgstr "품질:"
+
 #: app/src/PropertiesPanel.tsx
 msgid "Quick Actions"
 msgstr "빠른 작업"
@@ -11870,6 +12129,7 @@ msgstr "모양 임의화"
 #: app/src/app/Dialogs.tsx
 #: app/src/app/helpers.ts
 #: app/src/LayerStyleDialog.tsx
+#: app/src/RenderVideoDialog.tsx
 #: app/src/ScriptDialogs.tsx
 #: app/src/shell/tools.ts
 msgid "Range"
@@ -12218,6 +12478,10 @@ msgstr "왜곡 제거"
 msgid "Remove JPEG Artifact"
 msgstr "JPEG 아티팩트 제거"
 
+#: app/src/TimelinePanel.tsx
+msgid "Remove keyframe at playhead"
+msgstr "재생 헤드 위치의 키프레임 제거"
+
 #: app/src/shell/TransformBar.tsx
 msgid "Remove split"
 msgstr "분할 제거"
@@ -12269,8 +12533,18 @@ msgid "Rename…"
 msgstr "이름 바꾸기…"
 
 #: app/src/filters/schema.ts
+#: app/src/RenderVideoDialog.tsx
 msgid "Render"
 msgstr "렌더"
+
+#: app/src/RenderVideoDialog.tsx
+msgid "Render Video"
+msgstr "비디오 렌더링"
+
+#: app/src/app/menus.ts
+#: app/src/AudioTrackRow.tsx
+msgid "Render Video…"
+msgstr "비디오 렌더링…"
 
 #: app/src/ColorDialog.tsx
 #: app/src/FileDialogs.tsx
@@ -12839,6 +13113,7 @@ msgstr "채도 및 명도"
 #: app/src/BatchDialog.tsx
 #: app/src/ExportDialogs.tsx
 #: app/src/LayerStyleDialog.tsx
+#: app/src/ScriptDialogs.tsx
 #: app/src/WorkspaceDialog.tsx
 msgid "Save"
 msgstr "저장"
@@ -12872,6 +13147,7 @@ msgid "Save as TIFF"
 msgstr "TIFF로 저장"
 
 #: app/src/app/menus.ts
+#: app/src/ScriptDialogs.tsx
 msgid "Save As…"
 msgstr "다른 이름으로 저장…"
 
@@ -13067,6 +13343,7 @@ msgid "Screen: {0} × {1} px, pixel ratio {2}"
 msgstr "화면: {0} × {1} px, 픽셀 비율 {2}"
 
 #: app/src/app/menus.ts
+#: app/src/ScriptDialogs.tsx
 msgid "Scripts"
 msgstr "스크립트"
 
@@ -13419,9 +13696,22 @@ msgstr "세트 이름"
 msgid "Set name:"
 msgstr "세트 이름:"
 
+#: app/src/i18n/history.ts
+#: app/src/TimelinePanel.tsx
+msgid "Set Timeline Frame Rate"
+msgstr "타임라인 프레임 속도 설정"
+
+#: app/src/TimelinePanel.tsx
+msgid "Set Timeline Frame Rate…"
+msgstr "타임라인 프레임 속도 설정…"
+
 #: app/src/filters/GalleryStack.tsx
 msgid "Set To Background"
 msgstr "배경으로 설정"
+
+#: app/src/i18n/history.ts
+msgid "Set Work Area"
+msgstr "작업 영역 설정"
 
 #: app/src/shell/KeyboardDialog.tsx
 msgid "Set:"
@@ -13827,6 +14117,7 @@ msgstr "단일 행 컴포저"
 #: app/src/filters/LensTools.tsx
 #: app/src/filters/LiquifyDialog.tsx
 #: app/src/FocusAreaDialog.tsx
+#: app/src/RenderVideoDialog.tsx
 #: app/src/SelectAndMaskDialog.tsx
 #: app/src/shell/BrushPanels.tsx
 #: app/src/shell/OptionsBar.tsx
@@ -14365,6 +14656,14 @@ msgstr "별 들여쓰기"
 msgid "Star ratio"
 msgstr "별 비율"
 
+#: app/src/AudioTrackRow.tsx
+msgid "Start (s):"
+msgstr "시작 위치(초):"
+
+#: app/src/TimelinePanel.tsx
+msgid "Start transition duration in seconds"
+msgstr "시작 전환 길이(초)"
+
 #: app/src/BatchDialog.tsx
 msgid "Starting serial #"
 msgstr "시작 일련 번호"
@@ -14429,6 +14728,10 @@ msgstr "정지점 색상"
 #: app/src/BatchDialog.tsx
 msgid "Stop for Errors"
 msgstr "오류 시 중지"
+
+#: app/src/TimelinePanel.tsx
+msgid "Stop playback"
+msgstr "재생 중지"
 
 #: app/src/ActionsPanel.tsx
 msgid "Stop recording"
@@ -14644,9 +14947,14 @@ msgstr "구조"
 #: app/src/MissingFonts.tsx
 #: app/src/shell/tools.ts
 #: app/src/shell/TransformBar.tsx
+#: app/src/TimelinePanel.tsx
 #: app/src/TypePanels.tsx
 msgid "Style"
 msgstr "스타일"
+
+#: app/src/i18n/errors.ts
+msgid "Style keyframes are always Hold."
+msgstr "스타일 키프레임은 항상 ‘유지’입니다."
 
 #: app/src/LayerStyleDialog.tsx
 #: app/src/PresetPanels.tsx
@@ -15006,6 +15314,10 @@ msgstr "대지가 캔버스 밖에 있습니다."
 msgid "The BMP file would be larger than 4 GB."
 msgstr "BMP 파일이 4 GB를 초과하게 됩니다."
 
+#: app/src/AudioTrackRow.tsx
+msgid "The browser cannot decode the audio file “{file}”."
+msgstr "브라우저에서 오디오 파일 ‘{file}’을(를) 디코딩할 수 없습니다."
+
 #: app/src/i18n/errors.ts
 msgid "The browser cannot play this video file."
 msgstr "브라우저에서 이 비디오 파일을 재생할 수 없습니다."
@@ -15034,6 +15346,10 @@ msgstr "내용이 다시 기록되지 않았습니다."
 msgid "The data you are pasting has an embedded color profile that does not match the destination document."
 msgstr "붙여넣는 데이터에 대상 문서와 일치하지 않는 포함된 색상 프로필이 있습니다."
 
+#: app/src/i18n/errors.ts
+msgid "The destination document is no longer open."
+msgstr "대상 문서가 더 이상 열려 있지 않습니다."
+
 #: app/src/ColorDialog.tsx
 msgid "The document “{askFile}” has an embedded color profile that does not match the current {askSpace} working space."
 msgstr "문서 “{askFile}”에 포함된 색상 프로필이 현재 {askSpace} 작업 공간과 일치하지 않습니다."
@@ -15041,6 +15357,10 @@ msgstr "문서 “{askFile}”에 포함된 색상 프로필이 현재 {askSpace
 #: app/src/i18n/errors.ts
 msgid "The document already has a frame animation."
 msgstr "문서에 이미 프레임 애니메이션이 있습니다."
+
+#: app/src/i18n/errors.ts
+msgid "The document already has a video timeline."
+msgstr "문서에 이미 비디오 타임라인이 있습니다."
 
 #: app/src/App.tsx
 msgid "The document could not be printed: {reason}"
@@ -15057,6 +15377,14 @@ msgstr "문서에 프레임 애니메이션이 없습니다."
 #: app/src/VariablesDialogs.tsx
 msgid "The document has no layer to bind."
 msgstr "문서에 바인딩할 레이어가 없습니다."
+
+#: app/src/RenderVideoDialog.tsx
+msgid "The document has no timeline. Create a frame animation or add a video layer first."
+msgstr "문서에 타임라인이 없습니다. 먼저 프레임 애니메이션을 만들거나 비디오 레이어를 추가하십시오."
+
+#: app/src/i18n/errors.ts
+msgid "The document has no video timeline."
+msgstr "문서에 비디오 타임라인이 없습니다."
 
 #: app/src/App.tsx
 msgid "The document is not open."
@@ -15077,6 +15405,10 @@ msgstr "다운로드한 모델이 손상되었습니다. 다시 시도하십시�
 #: app/src/BatchDialog.tsx
 msgid "The droplet is saved as a .pbdroplet file. Open it in photobaer (File › Open, or drop it on the window together with images) to run the action on images."
 msgstr "드롭릿은 .pbdroplet 파일로 저장됩니다. photobaer에서 열면(파일 › 열기 또는 이미지와 함께 창에 놓기) 이미지에 액션을 실행할 수 있습니다."
+
+#: app/src/i18n/errors.ts
+msgid "The duration must be more than 0 and at most 3600 seconds."
+msgstr "길이는 0보다 크고 3600초 이하여야 합니다."
 
 #: app/src/app/Dialogs.tsx
 msgid "The editing runs in this browser tab; photobaer-mcp runs on your computer and only connects the agent to the tab."
@@ -15143,6 +15475,10 @@ msgid "The frame delay must be between 0 and 3600 seconds."
 msgstr "프레임 지연은 0초에서 3600초 사이여야 합니다."
 
 #: app/src/i18n/errors.ts
+msgid "The frame rate must be between 1 and 120 fps."
+msgstr "프레임 속도는 1~120fps 사이여야 합니다."
+
+#: app/src/i18n/errors.ts
 msgid "The HDR file is damaged."
 msgstr "HDR 파일이 손상되었습니다."
 
@@ -15195,8 +15531,16 @@ msgid "the Intensity of 32-bit shape and type colors is not stored in PSD"
 msgstr "32비트 셰이프 및 텍스트 색상의 강도는 PSD에 저장되지 않습니다"
 
 #: app/src/i18n/errors.ts
+msgid "The layer has no layer style."
+msgstr "레이어에 레이어 스타일이 없습니다."
+
+#: app/src/i18n/errors.ts
 msgid "The layer has no pixels."
 msgstr "레이어에 픽셀이 없습니다."
+
+#: app/src/i18n/errors.ts
+msgid "The layer has no track in the timeline."
+msgstr "레이어에 타임라인 트랙이 없습니다."
 
 #: app/src/app/presetManager.ts
 msgid "The library is limited to {max} presets."
@@ -15312,6 +15656,10 @@ msgstr "저장된 도구 사전 설정 라이브러리가 유효한 JSON이 아�
 msgid "The scaled replacement image is too large."
 msgstr "크기가 조정된 대체 이미지가 너무 큽니다."
 
+#: app/src/ScriptDialogs.tsx
+msgid "The script asks for a file."
+msgstr "스크립트에서 파일을 요청합니다."
+
 #: app/src/app/presetManager.ts
 msgid "The section holds too many presets ({max} at most)."
 msgstr "섹션에 사전 설정이 너무 많습니다(최대 {max}개)."
@@ -15368,6 +15716,10 @@ msgstr "타일형 EXR 헤더에 타일 크기가 없습니다."
 msgid "The transform was cancelled."
 msgstr "변형이 취소되었습니다."
 
+#: app/src/i18n/errors.ts
+msgid "The transition duration must be more than 0 seconds."
+msgstr "전환 길이는 0초보다 길어야 합니다."
+
 #: app/src/DocumentDialogs.tsx
 msgid "The trap can be at most {MAX_TRAP} pixels wide."
 msgstr "트랩은 최대 {MAX_TRAP} 픽셀 너비까지 가능합니다."
@@ -15387,6 +15739,10 @@ msgstr "비디오 레이어가 더 이상 문서에 없습니다."
 #: app/src/i18n/errors.ts
 msgid "The warped image exceeds the rendering limit."
 msgstr "뒤틀린 이미지가 렌더링 한도를 초과합니다."
+
+#: app/src/i18n/errors.ts
+msgid "The work area must lie inside the duration and end after it starts."
+msgstr "작업 영역은 길이 안에 있어야 하며 끝이 시작보다 뒤여야 합니다."
 
 #: app/src/FileDialogs.tsx
 msgid "The XMP is not well-formed. Correct it before you leave Raw Data."
@@ -15425,6 +15781,10 @@ msgid "There is no previous Indexed Color palette."
 msgstr "이전 인덱스 색상 팔레트가 없습니다."
 
 #: app/src/i18n/errors.ts
+msgid "There is no such keyframe."
+msgstr "해당 키프레임이 없습니다."
+
+#: app/src/i18n/errors.ts
 msgid "There is no work path to save."
 msgstr "저장할 작업 패스가 없습니다."
 
@@ -15451,6 +15811,18 @@ msgstr "가늘게"
 #: app/src/app/Dialogs.tsx
 msgid "This browser also has WebMCP enabled, so in-browser agents can use the same tools on this tab."
 msgstr "이 브라우저에서는 WebMCP도 활성화되어 있으므로 브라우저 내 에이전트가 이 탭에서 같은 도구를 사용할 수 있습니다."
+
+#: app/src/RenderVideoDialog.tsx
+msgid "This browser cannot encode audio for this format. The video was saved without sound."
+msgstr "이 브라우저는 이 형식의 오디오를 인코딩할 수 없습니다. 비디오가 소리 없이 저장되었습니다."
+
+#: app/src/RenderVideoDialog.tsx
+msgid "This browser cannot encode video (WebCodecs is missing). Use a current Chrome or Edge."
+msgstr "이 브라우저는 비디오를 인코딩할 수 없습니다(WebCodecs 없음). 최신 Chrome 또는 Edge를 사용하십시오."
+
+#: app/src/RenderVideoDialog.tsx
+msgid "This browser cannot encode WebM or MP4 video at this size."
+msgstr "이 브라우저는 이 크기의 WebM 또는 MP4 비디오를 인코딩할 수 없습니다."
 
 #: app/src/App.tsx
 msgid "This browser cannot link files, so the file was placed embedded."
@@ -15610,6 +15982,10 @@ msgstr "기울기-이동"
 #: app/src/TimelinePanel.tsx
 msgid "Timeline"
 msgstr "타임라인"
+
+#: app/src/TimelinePanel.tsx
+msgid "Timeline panel menu"
+msgstr "타임라인 패널 메뉴"
 
 #: app/src/adjustments.ts
 #: app/src/filters/labels.ts
@@ -15870,6 +16246,14 @@ msgstr "변환 결과가 너무 큽니다"
 msgid "Transform Selection"
 msgstr "선택 영역 변형"
 
+#: app/src/TimelinePanel.tsx
+msgid "Transition at end"
+msgstr "끝 전환"
+
+#: app/src/TimelinePanel.tsx
+msgid "Transition at start"
+msgstr "시작 전환"
+
 #: app/src/FileDialogs.tsx
 msgid "Transmission Reference"
 msgstr "전송 참조"
@@ -15957,6 +16341,10 @@ msgstr "재단할 영역"
 #: app/src/PdfDialog.tsx
 msgid "Trim Box"
 msgstr "재단 상자"
+
+#: app/src/i18n/history.ts
+msgid "Trim Clip"
+msgstr "클립 트림"
 
 #: app/src/ExportDialogs.tsx
 msgid "Trim to layer pixels"
@@ -16154,6 +16542,10 @@ msgstr "알 수 없는 도구 옵션: {key}"
 msgid "Unknown tool preset."
 msgstr "알 수 없는 도구 사전 설정입니다."
 
+#: app/src/i18n/errors.ts
+msgid "Unknown transition."
+msgstr "알 수 없는 전환입니다."
+
 #: app/src/PropertiesPanel.tsx
 msgid "Unlink corner radii"
 msgstr "모퉁이 반경 연결 해제"
@@ -16200,6 +16592,14 @@ msgstr "그룹을 대지로 변환하기 전에 그룹 잠금을 해제하십시
 msgid "unmapped"
 msgstr "매핑 안 됨"
 
+#: app/src/AudioTrackRow.tsx
+msgid "Unmute Audio Track"
+msgstr "오디오 트랙 음소거 해제"
+
+#: app/src/AudioTrackRow.tsx
+msgid "Unmute Clip"
+msgstr "클립 음소거 해제"
+
 #: app/src/MissingFonts.tsx
 msgid "Unresolved fonts keep their current rendering until the text is edited. Original font names are kept; choose permanent replacements now or later from the Type menu."
 msgstr "확인되지 않은 글꼴은 텍스트를 편집할 때까지 현재 렌더링이 유지됩니다. 원래 글꼴 이름은 유지됩니다. 지금 또는 나중에 문자 메뉴에서 영구 대체 글꼴을 선택하십시오."
@@ -16220,6 +16620,7 @@ msgstr "태그 없음({assumed}(으)로 처리)"
 msgid "Untagged {mode}"
 msgstr "태그가 없는 {mode}"
 
+#: app/src/DuplicateLayerDialog.tsx
 #: app/src/NewDocumentDialog.tsx
 msgid "Untitled"
 msgstr "제목 없음"
@@ -16593,6 +16994,10 @@ msgstr "보이는 레이어만"
 msgid "Vivid Light"
 msgstr "선명한 라이트"
 
+#: app/src/AudioTrackRow.tsx
+msgid "Volume:"
+msgstr "볼륨:"
+
 #: app/src/ExportDialogs.tsx
 #: app/src/PropertiesPanel.tsx
 #: app/src/ScriptDialogs.tsx
@@ -16817,6 +17222,7 @@ msgstr "넓게 선명"
 #: app/src/filters/labels.ts
 #: app/src/NewDocumentDialog.tsx
 #: app/src/PropertiesPanel.tsx
+#: app/src/RenderVideoDialog.tsx
 #: app/src/shell/tools.ts
 msgid "Width"
 msgstr "폭"
@@ -16873,6 +17279,19 @@ msgstr "다음보다 긴 단어"
 #: app/src/CheckSpellingDialog.tsx
 msgid "Words you add in Check Spelling appear here."
 msgstr "맞춤법 검사에서 추가한 단어가 여기에 표시됩니다."
+
+#: app/src/RenderVideoDialog.tsx
+#: app/src/TimelinePanel.tsx
+msgid "Work Area"
+msgstr "작업 영역"
+
+#: app/src/TimelinePanel.tsx
+msgid "Work area end"
+msgstr "작업 영역 끝"
+
+#: app/src/TimelinePanel.tsx
+msgid "Work area start"
+msgstr "작업 영역 시작"
 
 #: app/src/App.tsx
 #: app/src/PathsPanel.tsx

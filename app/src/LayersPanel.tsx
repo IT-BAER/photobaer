@@ -20,6 +20,7 @@ import { LAYERS_PANEL_MENU } from './app/contextMenus.ts';
 import { MENU_TINT } from './shell/KeyboardDialog.tsx';
 import { filterByName, filterIds, filterLayers, KIND_FILTERS, type KindFilter } from './app/layerFilter.ts';
 import { linkCall, linkChanges } from './app/layerLinks.ts';
+import { endLayerDrag, foreignDrag, LAYER_DRAG_TYPE, startLayerDrag } from './app/layerDrag.ts';
 
 export type Active = { id: number; target: 'pixels' | 'mask' };
 type SelectAfter = (d: DocInfo) => Active;
@@ -51,7 +52,12 @@ interface Props {
   isolated: number[] | null;
   // Receives the collapsed groups (Alt+[ ] walk the shown rows).
   collapsedRef?: { current: ReadonlySet<number> };
+  // Layers dragged in from another document: dropped above, below or into `target` (null: the top), Shift keeps their place.
+  importDrop?: (target: number | null, where: Where, samePlace: boolean) => void;
 }
+
+// A drop of layers dragged from another document (a stale drag without the layer data type is not one).
+const foreignLayers = (e: DragEvent, doc: string) => (e.dataTransfer.types.includes(LAYER_DRAG_TYPE) ? foreignDrag(doc) : null);
 
 const ICON = { size: 16, strokeWidth: 1.75 };
 const KIND_ICONS: Record<KindFilter, ReactNode> = {
@@ -309,9 +315,21 @@ export function LayersPanel(props: Props) {
           onClick={e => rowClick(e, n.id)}
           onDoubleClick={n.background ? e => { e.stopPropagation(); select(n.id, 'pixels'); props.layerFromBackground(); } : undefined}
           onContextMenu={e => openContext(e, n)}
-          onDragStart={e => { e.dataTransfer.effectAllowed = 'move'; setDragId(n.id); }}
-          onDragEnd={() => { setDragId(null); setDropHint(null); }}
+          onDragStart={e => {
+            e.dataTransfer.effectAllowed = 'copyMove';
+            const ids = props.selected.includes(n.id) ? props.selected : [n.id];
+            e.dataTransfer.setData(LAYER_DRAG_TYPE, JSON.stringify({ doc: doc.key, ids }));
+            startLayerDrag({ doc: doc.key, ids });
+            setDragId(n.id);
+          }}
+          onDragEnd={() => { setDragId(null); setDropHint(null); endLayerDrag(); }}
           onDragOver={e => {
+            if (foreignLayers(e, doc.key)) {
+              e.preventDefault();
+              e.dataTransfer.dropEffect = 'copy';
+              setDropHint({ id: n.id, where: zone(e, isGroup) });
+              return;
+            }
             if (fxDrag !== null && fxDrag !== n.id && n.kind !== 'adjustment') {
               e.preventDefault();
               e.dataTransfer.dropEffect = e.altKey || e.ctrlKey ? 'copy' : 'move';
@@ -325,6 +343,13 @@ export function LayersPanel(props: Props) {
           onDragLeave={() => setDropHint(h => (h?.id === n.id ? null : h))}
           onDrop={e => {
             e.preventDefault();
+            if (foreignLayers(e, doc.key)) {
+              e.stopPropagation();
+              setDropHint(null);
+              setDragId(null);
+              props.importDrop?.(n.id, zone(e, isGroup), e.shiftKey);
+              return;
+            }
             if (fxDrag !== null) {
               const from = fxDrag;
               setFxDrag(null);
@@ -481,7 +506,13 @@ export function LayersPanel(props: Props) {
         <button className="layer-filter-switch" aria-label={t`Layer filter`} aria-pressed={filterOn} title={t`Turn the layer filter on or off`} onClick={() => setFilterOn(v => !v)}><Trans>Filter</Trans></button>
       </div>
       {/* A click below the last row deselects all layers (Select > Deselect Layers). */}
-      <div className="layers-tree" role="tree" aria-label={t`Layers`} onClick={e => {
+      <div className="layers-tree" role="tree" aria-label={t`Layers`} onDrop={e => {
+        if (!foreignLayers(e, doc.key)) return;
+        e.preventDefault();
+        e.stopPropagation();
+        setDragId(null);
+        props.importDrop?.(null, 'above', e.shiftKey);
+      }} onClick={e => {
         const last = e.currentTarget.lastElementChild;
         if (e.target === e.currentTarget && (!last || e.clientY > last.getBoundingClientRect().bottom)) { props.setPicked([]); setActive(null); }
       }}>

@@ -1492,9 +1492,8 @@ impl Document {
     // Whether a style's planes depend on the layer's pixels and bounds alone, not on where it sits
     // (a shape's own fill, a group's children may read the position, but the window key hashes the
     // pixels they draw): noise and jitter (checked by the caller), gradients laid out on the document
-    // and unlinked patterns read the position; a vector mask's raster rounds by its window origin.
-    // Inner shadows read it only past the canvas (`fx_window`). A fill without a mask covers the
-    // canvas wherever it sits.
+    // and unlinked patterns read the position. Inner shadows read it only past the canvas
+    // (`fx_window`). A fill without a mask covers the canvas wherever it sits.
     fn fx_layer_space(node: &Node, style: &Style) -> bool {
         let on = |present: bool, enabled: bool| present && enabled;
         let positioned = |f: &FillContent| match f {
@@ -1508,8 +1507,7 @@ impl Document {
             Kind::Fill(_) => node.mask.as_ref().is_some_and(|m| m.enabled),
             Kind::Adjustment(_) => false,
         };
-        kind && !node.vector_mask.as_ref().is_some_and(|m| m.enabled)
-            && !style.gradient_overlays.iter().any(|o| on(o.present, o.enabled) && !o.gradient.align_with_layer)
+        kind && !style.gradient_overlays.iter().any(|o| on(o.present, o.enabled) && !o.gradient.align_with_layer)
             && !style.pattern_overlays.iter().any(|o| on(o.present, o.enabled) && !o.pattern.linked)
             && !style.strokes.iter().any(|s| on(s.present, s.enabled) && positioned(&s.fill))
             && !(bevel && style.texture.as_ref().is_some_and(|t| on(t.present, t.enabled) && !t.linked))
@@ -1672,13 +1670,14 @@ impl Document {
     // A key for a shape window's pixel hash without rasterizing it: the shape's paint and its path
     // relative to the window at 2^-20 level px, so a move by whole level px keeps the key. None where
     // the render reads the position: pattern content (anchored at the document origin), a padded
-    // window past the canvas edge, a raster mask; and for other kinds.
+    // window past the canvas edge, a raster or vector mask; and for other kinds.
     fn shape_window_key(&self, node: &Node, level: u32, x: i64, y: i64, pad: usize) -> Option<u64> {
         let Kind::Shape(s) = &node.kind else { return None };
         let (w, ht) = self.level_size(level);
         let (p, t) = (pad as i64, TILE as i64);
         let pattern = s.fill.iter().chain(s.stroke.as_ref().map(|st| &st.content)).any(|c| c.pattern_id().is_some());
-        if pattern || node.mask.as_ref().is_some_and(|m| m.enabled) || x - p < 0 || y - p < 0 || x + t + p > w as i64 || y + t + p > ht as i64 {
+        let masked = node.mask.as_ref().is_some_and(|m| m.enabled) || node.vector_mask.as_ref().is_some_and(|m| m.enabled);
+        if pattern || masked || x - p < 0 || y - p < 0 || x + t + p > w as i64 || y + t + p > ht as i64 {
             return None;
         }
         let k = 0.5f64.powi(level as i32);
@@ -1740,7 +1739,12 @@ impl Document {
                 gx = end;
             }
         }
-        mix(h, hm)
+        // The vector mask plane, origin independent (`feather_plane`), so a linked mask moved with the layer hashes the same.
+        let hv = r.vector.as_ref().map_or(0, |(m, level, doc)| {
+            let v = super::vector::feather_plane(m, *doc, *level, r.x0, r.y0, r.n, r.n, super::vector::FEATHER_MAX);
+            v.iter().fold(0x57E1_ED00_0000_0006, |h, k| mix(h, k.to_bits() as u64))
+        });
+        mix(mix(h, hm), hv)
     }
 
     fn emit_list(&self, nodes: &[Node], prog: &mut Program) {

@@ -18,6 +18,32 @@ fn norm(c: Vec<u8>) -> Vec<f32> {
     c.into_iter().map(|v| v as f32 / 255.0).collect()
 }
 
+/// `geom::fill_mask` of the w x h window at (x0, y0), rasterized in TILE blocks on the level grid:
+/// the raster rounds by its window origin, so each pixel always comes from the same block.
+fn aligned_fill_mask(path: &VectorPath, x0: i64, y0: i64, w: usize, h: usize) -> Vec<u8> {
+    let t = TILE as i64;
+    let mut out = vec![0u8; w * h];
+    // Blocks clear of the path (and 1 px of margin) hold no coverage.
+    let Some([l, tp, r, b]) = geom::bounds(path) else { return out };
+    let (l, tp, r, b) = (l.floor() - 1.0, tp.floor() - 1.0, r.ceil() + 1.0, b.ceil() + 1.0);
+    for by in y0.div_euclid(t)..=(y0 + h as i64 - 1).div_euclid(t) {
+        for bx in x0.div_euclid(t)..=(x0 + w as i64 - 1).div_euclid(t) {
+            let (bl, bt) = ((bx * t) as f64, (by * t) as f64);
+            if bl >= r || bt >= b || bl + t as f64 <= l || bt + t as f64 <= tp {
+                continue;
+            }
+            let block = geom::fill_mask(path, (bx * t) as i32, (by * t) as i32, TILE, TILE);
+            let (xa, xb) = ((bx * t).max(x0), ((bx + 1) * t).min(x0 + w as i64));
+            for y in (by * t).max(y0)..((by + 1) * t).min(y0 + h as i64) {
+                let from = ((y - by * t) * t + xa - bx * t) as usize;
+                let at = ((y - y0) * w as i64 + xa - x0) as usize;
+                out[at..at + (xb - xa) as usize].copy_from_slice(&block[from..from + (xb - xa) as usize]);
+            }
+        }
+    }
+    out
+}
+
 /// Largest feather (level px) blurred directly; a larger one is blurred at the coarsest pyramid
 /// level that brings it under this and upsampled bilinearly (within 2/255 of the exact Gaussian,
 /// see the tests), so a tile costs at most a ~320 px window and 65 taps per pass.
@@ -56,16 +82,18 @@ pub(super) fn feather_plane(m: &VectorMask, doc: (u32, u32), level: u32, x0: i64
     let kernel = (feather > 0.0).then(|| gaussian_kernel(feather));
     let r = kernel.as_ref().map_or(0, |k| (k.len() / 2) as i64);
     let size = |s: u32| (s as u64).div_ceil(1u64 << level.min(63)).max(1) as i64;
-    // The source window: the output grown by the kernel reach, inside the document.
+    // The source window: the output clamped into the document (pixels outside read the edge),
+    // grown by the kernel reach, inside the document.
     let span = |o: i64, n: usize, size: i64| {
         if r == 0 {
             return (o, n);
         }
-        let a = (o - r).clamp(0, size - 1);
-        (a, ((o + n as i64 + r).clamp(a + 1, size) - a) as usize)
+        let (lo, hi) = (o.clamp(0, size - 1), (o + n as i64 - 1).clamp(0, size - 1));
+        let a = (lo - r).max(0);
+        (a, ((hi + r + 1).min(size) - a) as usize)
     };
     let ((sx, sw), (sy, sh)) = (span(x0, w, size(doc.0)), span(y0, h, size(doc.1)));
-    let mut cov = norm(geom::fill_mask(&path, sx as i32, sy as i32, sw, sh));
+    let mut cov = norm(aligned_fill_mask(&path, sx, sy, sw, sh));
     if m.inverted {
         cov.iter_mut().for_each(|v| *v = 1.0 - *v);
     }

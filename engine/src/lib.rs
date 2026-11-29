@@ -17,6 +17,8 @@ mod geom;
 mod path;
 mod pattern;
 mod raw;
+mod raw_codecs;
+mod raw_cr3;
 mod region;
 mod resample;
 mod selection;
@@ -93,6 +95,12 @@ use wasm_bindgen::prelude::*;
 
 #[wasm_bindgen]
 pub struct Engine(EngineCore);
+
+/// `[x, y, w, h]` content bounds of an `export_nodes` package, or null.
+#[wasm_bindgen]
+pub fn package_bounds(pkg: &[u8]) -> Result<JsValue, JsError> {
+    Ok(rect_js(doc::package_bounds(pkg).map_err(err)?))
+}
 
 fn spot_of(color: &[u8], solidity: f32) -> Result<doc::Spot, JsError> {
     let &[r, g, b] = color else { return Err(err("spot color must have three values".into())) };
@@ -214,6 +222,18 @@ impl Engine {
 
     pub fn duplicate_node(&mut self, id: u32) -> Result<u32, JsError> {
         self.0.doc.duplicate_node(id).map_err(err)
+    }
+
+    /// `ids` with their subtrees as a self-contained package for `import_nodes` (another document).
+    pub fn export_nodes(&self, ids: Vec<u32>) -> Result<Vec<u8>, JsError> {
+        self.0.doc.export_nodes(&ids).map_err(err)
+    }
+
+    /// Imports an `export_nodes` package with new ids, converted to this document; `opts` is
+    /// `{ parent?, above?, index?, dx?, dy?, keep?, intent?, blackPointCompensation? }`. Returns the new top-level ids.
+    pub fn import_nodes(&mut self, pkg: &[u8], opts: &str) -> Result<Vec<u32>, JsError> {
+        let opts: doc::ImportOpts = serde_json::from_str(opts).map_err(|e| err(format!("invalid import options: {e}")))?;
+        self.0.doc.import_nodes(pkg, &opts).map_err(err)
     }
 
     pub fn move_node(&mut self, id: u32, parent: u32, index: u32) -> Result<(), JsError> {

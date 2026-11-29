@@ -1,6 +1,9 @@
 # Scripting
 
-File > Scripts > Browse… runs a JavaScript file (`.js`) on the open documents. While a script runs, the
+File > Scripts > Browse… runs a script on the open documents: a photobaer script (`.js`, the `app` object below),
+a Photoshop ExtendScript (`.jsx`) or a Photoshop UXP script (`.psjs`, or a `.js` that calls `require('photoshop')`).
+Compiled `.jsxbin` files are refused. Pick several files at once to give a `.jsx` the files it `#include`s; the
+script is the picked file no other one includes. While a script runs, the
 same menu item reads Stop Script and ends it.
 
 The script runs in its own Web Worker: it has no access to the page, the DOM or the editor's memory. It
@@ -20,7 +23,7 @@ use the network and the site's browser storage, so run only scripts you trust. T
 | `await app.save(name)` | Saves the active document as a download; the extension picks the format (PSD when there is none) and marks it saved. |
 | `await app.close()` | Closes the active document without asking; returns the document that is active after, or `null`. |
 
-ExtendScript and UXP scripts are not supported (not planned): scripts use this `app` object only.
+ExtendScript and UXP scripts get Photoshop's document object model instead; see below.
 
 ## Commands
 
@@ -56,3 +59,44 @@ await app.call('command', 'fill', tint, 'pixels', [255, 0, 0, 255]);
 await app.call('setProps', tint, { opacity: 0.5, blend: 'multiply' });
 await app.download(`${doc.name}-tinted.png`);
 ```
+
+## ExtendScript and UXP
+
+Both run in their own worker (`app/src/app/script.worker.ts`) over one Photoshop document object model
+(`app/src/app/scriptDom.ts`) that maps each member to the commands above. A member Photoshop has but photobaer
+cannot run throws `not supported in photobaer: <member>`; such an error ends the script with that message.
+
+**Synchronous calls.** ExtendScript is synchronous (`doc.layers.length` is a plain read), the editor answers
+asynchronously. The page is always cross-origin isolated (the engine needs it, see `vite.config.ts` and the README
+hosting note), so the script worker blocks on each request with `Atomics.wait` on a `SharedArrayBuffer` while the
+page answers (`app/src/app/scriptBridge.ts`). Scripts run unchanged: loops, closures, try/catch and getters behave as
+in Photoshop, and no source transform is involved. Limits: a page without the COOP/COEP headers cannot run
+ExtendScript or UXP scripts (it cannot run the editor either); every DOM read is one round trip to the page, so a
+loop over thousands of layers is slower than in Photoshop; Stop Script ends the worker even while it waits.
+
+| Area | ExtendScript (`.jsx`) | UXP (`.psjs`) |
+|------|------------------------|-----------------|
+| Entry | `app`, plus `activeDocument`, `documents`, `preferences` as globals | `require('photoshop')`: `app`, `action.batchPlay`, `core.executeAsModal`, `constants`; top-level `await` works |
+| Application | `activeDocument` (get/set), `documents` (`add`, `getByName`), `foregroundColor`, `backgroundColor`, `preferences.rulerUnits`, `displayDialogs`, `open(file)`, `openDialog()` | the same, plus `createDocument`, `showAlert`; methods return promises |
+| Document | `name`, `width`, `height` (UnitValue in the ruler units), `resolution`, `mode`, `bitsPerChannel`, `layers`, `artLayers`, `layerSets`, `activeLayer`, `selection`, `resizeImage`, `resizeCanvas`, `crop`, `trim`, `flatten`, `mergeVisibleLayers`, `flipCanvas`, `rotateCanvas`, `changeMode`, `convertProfile`, `duplicate`, `paste`, `close`, `save`, `saveAs` (JPEG, PNG, PSD, TIFF, BMP, Targa options), `exportDocument` (Save for Web JPEG/PNG), `suspendHistory` | the same with px numbers, plus `createLayer`, `createLayerGroup`, `groupLayers`, `closeWithoutSaving`, `saveAs.psd/jpg/png/bmp` |
+| Layers | `name`, `visible`, `opacity`, `fillOpacity`, `blendMode`, `kind`, `bounds`, `isBackgroundLayer`, locks, `grouped`, `translate`, `rotate`, `resize`, `duplicate`, `remove`, `move`, `merge`, `clear`, `invert`, `desaturate`, `autoContrast`, `autoLevels`, `equalize`, `posterize`, `threshold`, `adjustBrightnessContrast` and the `apply*` filters (Gaussian, Motion, Radial, Box, Smart, Surface Blur, Blur/More, Average, Add Noise, Median, Despeckle, Dust & Scratches, Sharpen/More/Edges, Unsharp Mask, High Pass, Maximum, Minimum, Offset, Find Edges, Solarize, Emboss, Facet, Fragment, Mosaic, Crystallize, Pointillize, Pinch, Twirl, Spherize, Ripple, Clouds, Difference Clouds, Fibers) | the same, plus `delete`, `scale`, `bringToFront`, `sendToBack` |
+| Selection | `select`, `selectAll`, `deselect`, `invert`, `feather`, `expand`, `contract`, `smooth`, `fill`, `stroke`, `copy`, `cut`, `clear`, `bounds` | the same, plus `selectRectangle`, `selectEllipse`, `selectPolygon`, `inverse` |
+| Values | `SolidColor` (`rgb`, `hsb`, `cmyk`, `lab`, `gray`), `RGBColor`, `HSBColor`, `CMYKColor`, `UnitValue`, the enums (`BlendMode`, `LayerKind`, `SaveOptions`, `ResampleMethod`, `Units`, `DialogModes`, `ElementPlacement`, `AnchorPosition`, `DocumentMode`, ...) | `app.SolidColor`, `constants.*` as strings |
+| Descriptors | `executeAction`, `executeActionGet`, `ActionDescriptor`, `ActionReference`, `ActionList`, `charIDToTypeID`, `stringIDToTypeID`, `typeIDToStringID` | `batchPlay` with `_obj` descriptors |
+| Globals | `$` (`writeln`/`write` to the browser console, `sleep`, `os`, `version`, `fileName`, `evalFile` of picked files), `alert`, `confirm`, `prompt`, `localize`, `File`, `Folder` | `require('uxp').storage.localFileSystem.getFileForOpening/getFileForSaving`, `entrypoints` (no-op) |
+
+Descriptor events that run (same for `executeAction` and `batchPlay`): `make` (layer, group, document), `set`
+(layer name, opacity, fill opacity, blend mode, visibility; the selection to all, none or a rectangle/ellipse),
+`select` (layer by target, name, ID or index; document), `delete`, `duplicate`, `hide`, `show`, `gaussianBlur`,
+`imageSize`, `canvasSize`, `fill` (foreground, background, white, black, gray, a color), `move` (by an offset),
+`flattenImage`, `mergeVisible`, `invert` and `get` (layer, document, application properties). Any other event throws
+`not supported in photobaer: action "<event>"`; `batchPlay` rejects instead of returning an error descriptor.
+
+**Files.** Browsers do not give scripts paths. `#include`, `File.read` and `app.open` work on files the user picked
+(with the script, or in the script's own open dialog, `File.openDialog` / `getFileForOpening`); `fsName` of such a
+file is its name. `new File("~/Desktop/out.jpg")` is fine as a save target: `saveAs` downloads `out.jpg`. Writing
+text files, `Folder.selectDialog`, ScriptUI windows, BridgeTalk and `app.doAction` are not supported.
+
+**Other limits.** The active layer starts as the top layer of the document (the editor's layer selection is not
+visible to scripts) and follows the script's own `activeLayer` changes and new layers. `foregroundColor` and
+`backgroundColor` are the script's own (black and white at start), not the toolbar's.

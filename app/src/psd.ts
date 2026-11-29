@@ -8,6 +8,8 @@ import { artboardIn, artboardOut, layoutIn, layoutOut } from './psd/layout.ts';
 import { rasterMaskOf, readSavedPaths, shapeIn, shapeOut, vectorMaskIn, vectorMaskOut, writeSavedPaths } from './psd/vector.ts';
 import { textIn, textOut } from './psd/text.ts';
 import { filterIn, filterOut, prepareList, opaqueFilter, readPsdRaw, writePsdRaw, type FilterJson, type RawSoLd, type SmartFilterOut } from './psd/filters.ts';
+import { animationIn, animationOut } from './psd/animation.ts';
+import type { Animation } from './app/timeline.ts';
 import { compositeFit, duotoneData, finishPsd, PSD_MAX_CHANNELS, psdBottomIsBackground, psdForAgPsd, psdLayerCount, psdTransparency, readDuotone, readPsdChannels, zipPredicted, type Depth, type DuotoneSpec, type PsdChannel } from './psd/depth.ts';
 
 export { filterIn };
@@ -860,7 +862,7 @@ function isEmptyPlaceholder(l: Layer): boolean {
 }
 
 // `psb` accepts PSB (large document) files too, for smart object sources.
-export function importPsd(bytes: Uint8Array, opts: { psb?: boolean } = {}): { engine: Engine; warnings: string[]; sources: PendingSource[] } {
+export function importPsd(bytes: Uint8Array, opts: { psb?: boolean } = {}): { engine: Engine; warnings: string[]; sources: PendingSource[]; animation: Animation | null } {
   ensureCanvas();
   if (!opts.psb && bytes.length >= 6 && bytes[4] === 0 && bytes[5] === 2) throw new Error('PSB files are not supported yet');
   // ag-psd cannot read a 16/32-bit composite with merged transparency; a layered file builds from its layers.
@@ -881,6 +883,7 @@ export function importPsd(bytes: Uint8Array, opts: { psb?: boolean } = {}): { en
     const warnings: string[] = [];
     const warn = (m: string) => { if (!warnings.includes(m)) warnings.push(m); };
     const sources: PendingSource[] = [];
+    let animation: Animation | null = null;
     const children = psd.children ?? [];
     // A flat PSD (no real layer records) reads back as [] or, via ag-psd's own writer, as one nameless
     // 0x0 placeholder layer; either way there is nothing to build, so the composite becomes the Background.
@@ -911,6 +914,7 @@ export function importPsd(bytes: Uint8Array, opts: { psb?: boolean } = {}): { en
         return id;
       });
       importLayerComps(c, psd);
+      animation = animationIn(psd, c.comps, bytes, warn);
       e.delete_node(1);
       // Only a plain bottom layer over the whole canvas, so the Background looks exactly as the layer did.
       const bottom = JSON.parse(e.layers_json())[0] as ManifestNode | undefined, l = children[0];
@@ -925,7 +929,7 @@ export function importPsd(bytes: Uint8Array, opts: { psb?: boolean } = {}): { en
       e.set_color_mode(JSON.stringify({ mode: 'duotone', ...duotone }));
     }
     channelsIn(e, bytes, warn);
-    return { engine: e, warnings, sources };
+    return { engine: e, warnings, sources, animation };
   } catch (err) {
     e.free();
     throw err;
@@ -1268,7 +1272,8 @@ export function grayIcc(e: Engine): Uint8Array | null {
 
 // ag-psd writes RGB/8-bit; Grayscale, 16/32 bits and saved channels are finished by psd/depth.ts.
 // `psb` writes the large document format (smart object sources, D5).
-export function exportPsd(e: Engine, opts: { psb?: boolean } = {}): { bytes: Uint8Array<ArrayBuffer>; warnings: string[] } {
+// `animation`: the document's Window > Timeline frames.
+export function exportPsd(e: Engine, opts: { psb?: boolean; animation?: Animation } = {}): { bytes: Uint8Array<ArrayBuffer>; warnings: string[] } {
   ensureCanvas();
   const w = e.width(), h = e.height();
   const duotone = duotoneOf(e), depth = e.depth() as Depth, gray = grayDoc(e) || !!duotone;
@@ -1312,6 +1317,7 @@ export function exportPsd(e: Engine, opts: { psb?: boolean } = {}): { bytes: Uin
       id: p.id, name: p.name, x: 0, y: 0, bounds: { x: 0, y: 0, w: p.width, h: p.height }, data: e.tile_bytes(BigInt(p.blob)),
     })),
   };
+  if (opts.animation) animationOut(psd, manifest.layers, opts.animation);
   if (x.files.size) psd.linkedFiles = [...x.files.values()];
   if (x.fx.length) psd.filterEffectsMasks = x.fx;
   const artboards = manifest.layers.filter(n => n.artboard).length;

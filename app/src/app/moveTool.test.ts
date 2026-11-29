@@ -15,7 +15,7 @@ type Calls = Record<string, (...a: unknown[]) => unknown>;
 const doc = { docId: 1, version: 1, width: 100, height: 100, layers: [{ id: 2, kind: 'pixel', name: 'L', locks: {}, visible: true, children: [] }], selection: null };
 const tick = () => new Promise(r => setTimeout(r, 0));
 
-function harness(handlers: Calls, autoSelect = false) {
+function harness(handlers: Calls, autoSelect = false, snap = false) {
   const calls: string[] = [];
   const errors: string[] = [];
   (client as unknown as { call: unknown }).call = (op: string, ...a: unknown[]) => {
@@ -33,7 +33,7 @@ function harness(handlers: Calls, autoSelect = false) {
   try {
     useMoveTool({
       viewer: { current: viewer }, tool: 'move', docRef: { current: doc }, activeRef: { current: { id: 2, target: 'pixels' } },
-      toolOptionsRef: { current: { autoSelect, snap: false } }, setActive: () => {}, setError: (e: string | null) => { if (e) errors.push(e); },
+      toolOptionsRef: { current: { autoSelect, snap } }, setActive: () => {}, setError: (e: string | null) => { if (e) errors.push(e); },
       show: () => {}, overlayRef: { current: null }, redrawOverlay: () => {}, run: async (_l: string | null, p: () => Promise<unknown>) => { try { await p(); } catch (e) { errors.push((e as Error).message); } },
       moveKeysRef: { current: null }, doc,
     } as never);
@@ -41,7 +41,8 @@ function harness(handlers: Calls, autoSelect = false) {
     internals.H = null;
   }
   const ev = (type: string, x = 10, y = 10) => viewer.onPointer({ type, x, y, shiftKey: false, altKey: false, ctrlKey: false, metaKey: false });
-  return { calls, errors, ev, cleanup: () => cleanup?.() };
+  const hover = () => (viewer as unknown as { onHover: () => void }).onHover();
+  return { calls, errors, ev, hover, viewer, cleanup: () => cleanup?.() };
 }
 
 const ok: Calls = { moveLayerBegin: () => doc, moveLayerStep: () => doc, moveLayerCommit: () => doc, moveLayerCancel: () => doc, moveFloat: () => null };
@@ -87,6 +88,45 @@ test('a press whose target lookup fails lets the next press start', async () => 
   assert.deepEqual(h.errors, ['document changed']);
   assert.equal(h.calls.filter(c => c === 'moveLayerBegin').length, 1, h.calls.join());
   assert.equal(h.calls.filter(c => c === 'moveLayerCommit').length, 1, h.calls.join());
+  h.cleanup();
+});
+
+test('a click without a drag next to a snap target moves nothing', async () => {
+  const steps: unknown[][] = [];
+  const h = harness({
+    ...ok, moveLayerStep: (...a: unknown[]) => { steps.push(a); return doc; },
+    snapTargets: () => ({ x: [10], y: [20] }), movingBounds: () => [13, 22, 30, 30],
+  }, false, true);
+  h.ev('down', 40, 40); h.ev('up', 40, 40);
+  for (let i = 0; i < 10; i++) await tick();
+  assert.deepEqual(steps.filter(([dx, dy]) => dx !== 0 || dy !== 0), []);
+  assert.equal(h.calls.filter(c => c === 'moveLayerCommit').length, 1, h.calls.join());
+  h.cleanup();
+});
+
+test('a drag next to a snap target still snaps once the pointer moves', async () => {
+  const steps: unknown[][] = [];
+  const h = harness({
+    ...ok, moveLayerStep: (...a: unknown[]) => { steps.push(a); return doc; },
+    snapTargets: () => ({ x: [10], y: [] }), movingBounds: () => [13, 50, 30, 30],
+  }, false, true);
+  h.ev('down', 40, 40); h.ev('move', 39, 40); h.ev('up', 39, 40);
+  for (let i = 0; i < 10; i++) await tick();
+  assert.deepEqual(steps.at(-1), [-3, 0]);
+  h.cleanup();
+});
+
+test('hovering prepares the float once per document version and view, never during a drag', async () => {
+  const h = harness(ok);
+  h.hover(); h.hover(); await tick(); h.hover();
+  assert.equal(h.calls.filter(c => c === 'moveFloatPrepare').length, 1, 'same version and view');
+  h.viewer.view.zoom = 2;
+  h.hover(); await tick();
+  assert.equal(h.calls.filter(c => c === 'moveFloatPrepare').length, 2, 'a zoom change prepares again');
+  h.ev('down', 40, 40); h.viewer.view.zoom = 3; h.hover();
+  assert.equal(h.calls.filter(c => c === 'moveFloatPrepare').length, 2, 'not while the press is open');
+  h.ev('up', 40, 40);
+  for (let i = 0; i < 10; i++) await tick();
   h.cleanup();
 });
 

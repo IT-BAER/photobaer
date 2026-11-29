@@ -5,8 +5,12 @@ use std::collections::{HashMap, HashSet};
 
 use crate::doc::{Document, TILE};
 use crate::filters::{self, Ctx, Filter, Plane};
+use crate::raw_codecs;
 
 const TRUNC: &str = "the raw file is truncated";
+
+#[path = "raw_fuji.rs"]
+mod fuji;
 
 /// The developed image: sRGB-encoded RGB, 0..65535, white balance as shot.
 pub struct Raw {
@@ -343,10 +347,73 @@ fn unpack(b: &[u8], n: usize, rows: usize, bps: usize, le: bool, out: &mut [u16]
     }
 }
 
-/// The raw IFD's samples, `w * h * spp`, from its strips or tiles (uncompressed or lossless JPEG).
+// The data of MakerNote tag `tag`, from the EXIF MakerNote.
+fn makernote<'a>(t: &Tiff<'a>, tag: u16) -> Result<Option<&'a [u8]>, String> {
+    let all = ifds(t, t.u32(4)? as usize)?;
+    Ok(all.iter().find_map(|i| i.get(&37500)).and_then(|e| raw_codecs::makernote_tag(t.b, e.off, t.le, tag)))
+}
+
+// Compressed NEF, PEF, ARW2 and ORF strips; None for the layouts `samples` reads itself.
+fn compressed(t: &Tiff, ifd: &Ifd, w: usize, h: usize, bps: usize, comp: u32) -> Result<Option<Vec<u16>>, String> {
+    let orf = comp == 1 && matches!(t.u16(2), Ok(0x4F52 | 0x5352));
+    if !matches!(comp, 34713 | 65535 | 32767 | 1) || (comp == 32767 && bps != 8) || (comp == 1 && !orf) {
+        return Ok(None);
+    }
+    let off = t.one(ifd, 273).ok_or("the raw image has no data")? as usize;
+    let count = t.tag(ifd, 279).map_or(usize::MAX, |c| c.iter().map(|v| *v as usize).sum());
+    let data = t.b.get(off..).ok_or(TRUNC)?;
+    let strip = &data[..count.min(data.len())];
+    Ok(Some(match comp {
+        34713 => match makernote(t, 0x96)?.or(makernote(t, 0x8C)?) {
+            Some(meta) => raw_codecs::nikon(strip, w, h, bps as u32, meta, t.le)?,
+            None => return Ok(None),
+        },
+        65535 => raw_codecs::pentax(strip, w, h, makernote(t, 0x220)?, t.le)?,
+        32767 => {
+            if count < w.saturating_mul(h) {
+                return Err("Sony ARW version 1 compression is not supported".into());
+            }
+            let all = ifds(t, t.u32(4)? as usize)?;
+            let curve = all.iter().find_map(|i| t.tag(i, 0x7010)).filter(|c| c.len() >= 4).map(|c| [c[0] as u16, c[1] as u16, c[2] as u16, c[3] as u16]);
+            raw_codecs::sony_arw2(strip, w, h, curve)?
+        }
+        // Olympus marks its compressed data only by a strip shorter than the unpacked samples.
+        _ if count < w.saturating_mul(h).saturating_mul(bps) / 8 => raw_codecs::olympus(data, w, h)?,
+        _ => return Ok(None),
+    }))
+}
+
+// An RW2 raw IFD: the 0x55 magic and the raw data offset (tag 0x118 is MinSampleValue in other TIFFs).
+fn is_rw2(t: &Tiff, ifd: &Ifd) -> bool {
+    t.u16(2) == Ok(0x55) && ifd.contains_key(&0x118)
+}
+
+// Panasonic RW2: sensor size in tags 2 and 3, borders (top, left, bottom, right) in tags 4 to 7, data at tag 0x118.
+fn rw2(t: &Tiff, ifd: &Ifd) -> Result<(usize, usize, Vec<u16>), String> {
+    if t.one(ifd, 0x2D).is_some_and(|v| v >= 5.0) || t.one(ifd, 0x0A).is_some_and(|v| v != 12.0) {
+        return Err("only 12-bit Panasonic raw data up to raw format 4 is supported".into());
+    }
+    let (w, h) = (t.one(ifd, 2).unwrap_or(0.0) as usize, t.one(ifd, 3).unwrap_or(0.0) as usize);
+    let v = raw_codecs::panasonic(t.b.get(t.one(ifd, 0x118).unwrap_or(0.0) as usize..).ok_or(TRUNC)?, w, h)?;
+    let at = |k: u16, d: usize| t.one(ifd, k).map_or(d, |v| v as usize);
+    // The crop starts on the red site of CFAPattern tag 9 (1 RGGB, 2 GRBG, 3 GBRG, 4 BGGR), so the result is RGGB.
+    let (dx, dy) = match t.one(ifd, 9).map(|v| v as u32) {
+        Some(2) => (1, 0),
+        Some(3) => (0, 1),
+        Some(4) => (1, 1),
+        _ => (0, 0),
+    };
+    let (w, h, v) = raw_codecs::crop(&v, w, h, [at(4, 0) + dy, at(5, 0) + dx, at(6, h), at(7, w)])?;
+    if w < 2 || h < 2 { Err("unsupported raw image layout".into()) } else { Ok((w, h, v)) }
+}
+
+/// The raw IFD's samples, `w * h * spp`, from its strips or tiles (uncompressed, lossless JPEG or a camera codec).
 fn samples(t: &Tiff, ifd: &Ifd, w: usize, h: usize, spp: usize) -> Result<Vec<u16>, String> {
     let bps = t.one(ifd, 258).unwrap_or(16.0) as usize;
     let comp = t.one(ifd, 259).unwrap_or(1.0) as u32;
+    if let Some(v) = if spp == 1 { compressed(t, ifd, w, h, bps, comp)? } else { None } {
+        return Ok(v);
+    }
     if !(comp == 1 || comp == 7) || bps == 0 || bps > 16 {
         return Err(format!("raw data with compression {comp} at {bps} bits is not supported"));
     }
@@ -427,8 +494,27 @@ struct Sensor {
     h: usize,
     spp: usize,
     v: Vec<f32>,
-    // Color of each 2x2 CFA position (0 R, 1 G, 2 B); None for LinearRaw.
-    cfa: Option<[u8; 4]>,
+    // None for LinearRaw.
+    cfa: Option<Cfa>,
+}
+
+/// A square color filter pattern, 2x2 (Bayer) or 6x6 (X-Trans): color per position, 0 R, 1 G, 2 B.
+#[derive(Clone, Debug, PartialEq)]
+struct Cfa {
+    n: usize,
+    p: Vec<u8>,
+}
+
+impl Cfa {
+    fn at(&self, y: usize, x: usize) -> usize {
+        self.p[(y % self.n) * self.n + x % self.n] as usize
+    }
+}
+
+impl From<[u8; 4]> for Cfa {
+    fn from(p: [u8; 4]) -> Cfa {
+        Cfa { n: 2, p: p.to_vec() }
+    }
 }
 
 /// White balance multipliers (smallest 1) and the matrix from balanced camera RGB to linear sRGB.
@@ -448,7 +534,8 @@ fn encode_lut() -> Vec<u16> {
         .collect()
 }
 
-// Bilinear demosaic (same-color mean of the 3x3 neighbourhood) and the color pipeline, to sRGB-encoded u16.
+// Same-color mean demosaic (3x3 for Bayer; 5x5 for 6x6 patterns, shifted inside the image at the borders
+// so it always spans a full 3x3 X-Trans cell) and the color pipeline, to sRGB-encoded u16.
 fn render(s: &Sensor, d: &Develop) -> Vec<u16> {
     let (w, h) = (s.w, s.h);
     let lut = encode_lut();
@@ -457,14 +544,15 @@ fn render(s: &Sensor, d: &Develop) -> Vec<u16> {
     for y in 0..h {
         for x in 0..w {
             let mut cam = [0f32; 3];
-            match s.cfa {
+            match &s.cfa {
                 None => cam.copy_from_slice(&s.v[(y * w + x) * s.spp..][..3]),
                 Some(p) => {
                     let (mut sum, mut cnt) = ([0f32; 3], [0f32; 3]);
-                    let own = p[(y & 1) * 2 + (x & 1)] as usize;
-                    for yy in y.saturating_sub(1)..(y + 2).min(h) {
-                        for xx in x.saturating_sub(1)..(x + 2).min(w) {
-                            let c = p[(yy & 1) * 2 + (xx & 1)] as usize;
+                    let own = p.at(y, x);
+                    let span = |v: usize, len: usize| if p.n == 2 { v.saturating_sub(1)..(v + 2).min(len) } else { let lo = v.saturating_sub(2).min(len.saturating_sub(5)); lo..(lo + 5).min(len) };
+                    for yy in span(y, h) {
+                        for xx in span(x, w) {
+                            let c = p.at(yy, xx);
                             if c != own || (yy == y && xx == x) {
                                 sum[c] += s.v[yy * w + xx];
                                 cnt[c] += 1.0;
@@ -486,12 +574,15 @@ fn render(s: &Sensor, d: &Develop) -> Vec<u16> {
     out
 }
 
-fn cfa_of(t: &Tiff, ifd: &Ifd) -> Result<Option<[u8; 4]>, String> {
+fn cfa_of(t: &Tiff, ifd: &Ifd) -> Result<Option<Cfa>, String> {
     let dim = t.tag(ifd, 33421).unwrap_or(vec![2.0, 2.0]);
+    let n = dim.first().copied().unwrap_or(0.0);
     match t.tag(ifd, 33422) {
         None => Ok(None),
-        Some(p) if dim.len() >= 2 && dim[0] == 2.0 && dim[1] == 2.0 && p.len() >= 4 && p[..4].iter().all(|v| *v <= 2.0) => Ok(Some([p[0] as u8, p[1] as u8, p[2] as u8, p[3] as u8])),
-        Some(_) => Err("only 2x2 Bayer color filter patterns are supported".into()),
+        Some(p) if dim.len() >= 2 && (n == 2.0 || n == 6.0) && dim[1] == n && p.len() >= (n * n) as usize && p[..(n * n) as usize].iter().all(|v| *v <= 2.0) => {
+            Ok(Some(Cfa { n: n as usize, p: p[..(n * n) as usize].iter().map(|v| *v as u8).collect() }))
+        }
+        Some(_) => Err("only 2x2 Bayer and 6x6 X-Trans color filter patterns are supported".into()),
     }
 }
 
@@ -507,7 +598,7 @@ fn dng(t: &Tiff, all: &[Ifd]) -> Result<(Sensor, Develop, Option<[usize; 4]>), S
     let (fw, fh) = (t.one(raw, 256).unwrap_or(0.0) as usize, t.one(raw, 257).unwrap_or(0.0) as usize);
     let linear = t.one(raw, 262) == Some(34892.0);
     let spp = t.one(raw, 277).unwrap_or(1.0) as usize;
-    let cfa = if linear { None } else { Some(cfa_of(t, raw)?.unwrap_or([0, 1, 1, 2])) };
+    let cfa = if linear { None } else { Some(cfa_of(t, raw)?.unwrap_or_else(|| [0, 1, 1, 2].into())) };
     if (linear && spp != 3) || (!linear && spp != 1) || fw == 0 || fh == 0 {
         return Err("only Bayer and three-channel linear DNG images are supported".into());
     }
@@ -583,7 +674,7 @@ fn tiff_raw(t: &Tiff, all: &[Ifd]) -> Result<(Sensor, Develop, Option<[usize; 4]
     let exif_cfa = all.iter().find_map(|i| t.tag(i, 41730)).filter(|p| p.len() == 8 && p[4..].iter().all(|v| *v <= 2.0)).map(|p| [p[4] as u8, p[5] as u8, p[6] as u8, p[7] as u8]);
     let mut found = None;
     let mut last_err = String::from("no supported raw image was found");
-    let mut cands: Vec<&Ifd> = all.iter().filter(|i| i.contains_key(&50752) || t.one(i, 262) == Some(32803.0) || (t.one(i, 259) == Some(1.0) && t.one(i, 258).is_some_and(|b| b > 8.0))).collect();
+    let mut cands: Vec<&Ifd> = all.iter().filter(|i| i.contains_key(&50752) || t.one(i, 262) == Some(32803.0) || is_rw2(t, i) || (t.one(i, 259) == Some(1.0) && t.one(i, 258).is_some_and(|b| b > 8.0))).collect();
     cands.sort_by_key(|i| std::cmp::Reverse(if i.contains_key(&50752) { u64::MAX } else { (t.one(i, 256).unwrap_or(0.0) * t.one(i, 257).unwrap_or(0.0)) as u64 }));
     for ifd in cands {
         let r = if let Some(sl) = t.tag(ifd, 50752) {
@@ -611,20 +702,28 @@ fn tiff_raw(t: &Tiff, all: &[Ifd]) -> Result<(Sensor, Develop, Option<[usize; 4]
                 }
                 Ok((w, h, v))
             }
+        } else if is_rw2(t, ifd) {
+            rw2(t, ifd)
         } else {
             let (w, h) = (t.one(ifd, 256).unwrap_or(0.0) as usize, t.one(ifd, 257).unwrap_or(0.0) as usize);
             if w < 2 || h < 2 || t.one(ifd, 277).unwrap_or(1.0) != 1.0 { Err("unsupported raw image layout".to_string()) } else { samples(t, ifd, w, h, 1).map(|v| (w, h, v)) }
         };
         match r {
             Ok(r) => {
-                found = Some((r, cfa_of(t, ifd)?));
+                // rw2() crops its mosaic to RGGB, whatever CFA pattern the file names.
+                found = Some((r, if is_rw2(t, ifd) { Some([0, 1, 1, 2].into()) } else { cfa_of(t, ifd)? }));
                 break;
             }
             Err(e) => last_err = e,
         }
     }
     let ((w, h, raw), cfa) = found.ok_or(last_err)?;
-    let cfa = cfa.or(exif_cfa).unwrap_or([0, 1, 1, 2]);
+    let cfa = cfa.unwrap_or_else(|| exif_cfa.unwrap_or([0, 1, 1, 2]).into());
+    let (s, d) = develop_bayer(w, h, raw, cfa);
+    Ok((s, d, None))
+}
+
+fn develop_bayer(w: usize, h: usize, raw: Vec<u16>, cfa: Cfa) -> (Sensor, Develop) {
     let mut hist = vec![0u32; 65536];
     raw.iter().for_each(|v| hist[*v as usize] += 1);
     let (mut acc, mut black) = (0usize, 0usize);
@@ -637,7 +736,7 @@ fn tiff_raw(t: &Tiff, all: &[Ifd]) -> Result<(Sensor, Develop, Option<[usize; 4]
     let (mut sum, mut cnt) = ([0f64; 3], [0f64; 3]);
     for (i, x) in v.iter().enumerate() {
         if *x < 0.95 {
-            let c = cfa[((i / w) & 1) * 2 + ((i % w) & 1)] as usize;
+            let c = cfa.at(i / w, i % w);
             sum[c] += f64::from(x.max(0.0));
             cnt[c] += 1.0;
         }
@@ -646,7 +745,7 @@ fn tiff_raw(t: &Tiff, all: &[Ifd]) -> Result<(Sensor, Develop, Option<[usize; 4]
     let hi = mean.iter().copied().fold(0.0, f64::max);
     let wb = mean.map(|m| (hi / m) as f32);
     let id = [[1.0, 0.0, 0.0], [0.0, 1.0, 0.0], [0.0, 0.0, 1.0]];
-    Ok((Sensor { w, h, spp: 1, v, cfa: Some(cfa) }, Develop { wb, m: id, gain: 1.0 }, None))
+    (Sensor { w, h, spp: 1, v, cfa: Some(cfa) }, Develop { wb, m: id, gain: 1.0 })
 }
 
 // Rotates or mirrors RGB by TIFF orientation `o`.
@@ -673,16 +772,27 @@ fn orient(rgb: Vec<u16>, w: usize, h: usize, o: u32) -> (Vec<u16>, usize, usize)
     (out, ow, oh)
 }
 
-/// Decodes a DNG or TIFF-based camera raw to sRGB at the as-shot white balance.
+/// Decodes a DNG, TIFF-based or CR3 camera raw to sRGB at the as-shot white balance.
 pub fn decode(b: &[u8]) -> Result<Raw, String> {
+    if b.starts_with(fuji::MAGIC) {
+        let (s, d, o) = fuji::sensor(b)?;
+        let (rgb, w, h) = orient(render(&s, &d), s.w, s.h, o);
+        return Ok(Raw { w, h, rgb });
+    }
+    if crate::raw_cr3::is_cr3(b) {
+        let m = crate::raw_cr3::decode(b)?;
+        let (s, d) = develop_bayer(m.w, m.h, m.raw, m.cfa.into());
+        let (rgb, w, h) = orient(render(&s, &d), m.w, m.h, m.orientation);
+        return Ok(Raw { w, h, rgb });
+    }
     let le = match b.get(0..2) {
         Some(b"II") => true,
         Some(b"MM") => false,
         _ => return Err("not a TIFF-based raw file".into()),
     };
     let t = Tiff { b, le };
-    // 42 is TIFF; ORF writes 0x4F52 or 0x5352.
-    if !matches!(t.u16(2)?, 42 | 0x4F52 | 0x5352) {
+    // 42 is TIFF; ORF writes 0x4F52 or 0x5352, RW2 0x55.
+    if !matches!(t.u16(2)?, 42 | 0x4F52 | 0x5352 | 0x55) {
         return Err("not a TIFF-based raw file".into());
     }
     let all = ifds(&t, t.u32(4)? as usize)?;

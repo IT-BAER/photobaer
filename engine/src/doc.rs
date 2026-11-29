@@ -75,6 +75,12 @@ pub use frame::FrameShape;
 #[cfg(test)]
 #[path = "matting_tests.rs"]
 mod matting_tests;
+#[path = "node_transfer.rs"]
+mod node_transfer;
+pub use node_transfer::{package_bounds, ImportOpts};
+#[cfg(test)]
+#[path = "node_transfer_tests.rs"]
+mod node_transfer_tests;
 pub use transform::{Lift, Remap};
 pub use brush::EngineCore;
 use brush::*;

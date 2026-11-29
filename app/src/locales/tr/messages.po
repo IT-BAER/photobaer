@@ -292,6 +292,7 @@ msgid "{n, plural, one {# shape} other {# shapes}}"
 msgstr "{n, plural, one {# şekil} other {# şekil}}"
 
 #: app/src/DocumentDialogs.tsx
+#: app/src/DuplicateLayerDialog.tsx
 msgid "{n} copy"
 msgstr "{n} kopyası"
 
@@ -405,6 +406,14 @@ msgstr "{profileName} (sRGB IEC61966-2.1 olarak saklandı)"
 msgid "{px} px = {logical} {units}"
 msgstr "{px} px = {logical} {units}"
 
+#: app/src/RenderVideoDialog.tsx
+msgid "{r} fps"
+msgstr "{r} fps"
+
+#: app/src/TimelinePanel.tsx
+msgid "{rate} fps"
+msgstr "{rate} fps"
+
 #: app/src/app/measureTools.tsx
 msgid "{samplerCount} of {MAX_SAMPLERS}"
 msgstr "{samplerCount} / {MAX_SAMPLERS}"
@@ -412,6 +421,10 @@ msgstr "{samplerCount} / {MAX_SAMPLERS}"
 #: app/src/TimelinePanel.tsx
 msgid "{seconds} sec."
 msgstr "{seconds} sn."
+
+#: app/src/RenderVideoDialog.tsx
+msgid "{seconds} seconds"
+msgstr "{seconds} saniye"
 
 #: app/src/ExportDialogs.tsx
 msgid "{size1} · {dims} · {pct}% of the uncompressed image"
@@ -796,6 +809,10 @@ msgstr "{effectName} Ekle"
 msgid "Add Anchor Point"
 msgstr "Bağlantı Noktası Ekle"
 
+#: app/src/AudioTrackRow.tsx
+msgid "Add Audio"
+msgstr "Ses Ekle"
+
 #: app/src/FocusAreaDialog.tsx
 msgid "Add Brush"
 msgstr "Ekleme Fırçası"
@@ -811,6 +828,14 @@ msgstr "Ön plan rengini ekle"
 #: app/src/app/measureTools.tsx
 msgid "Add guides inside the canvas first."
 msgstr "Önce tuvalin içine kılavuzlar ekle."
+
+#: app/src/i18n/history.ts
+msgid "Add Keyframe"
+msgstr "Anahtar Kare Ekle"
+
+#: app/src/TimelinePanel.tsx
+msgid "Add keyframe at playhead"
+msgstr "Oynatma kafasının konumuna anahtar kare ekle"
 
 #: app/src/app/shortcutList.ts
 msgid "Add Layer Above to Selection"
@@ -866,6 +891,10 @@ msgstr "Seçime ekle"
 #: app/src/filters/LiquifyDialog.tsx
 msgid "Add to Selection"
 msgstr "Seçime Ekle"
+
+#: app/src/i18n/history.ts
+msgid "Add Transition"
+msgstr "Geçiş Ekle"
 
 #: app/src/shell/GradientEditor.tsx
 msgid "Add transparency"
@@ -1006,6 +1035,10 @@ msgstr "Tümü Büyük Harf"
 #: app/src/app/helpers.ts
 msgid "All changes saved locally"
 msgstr "Tüm değişiklikler yerel olarak kaydedildi"
+
+#: app/src/RenderVideoDialog.tsx
+msgid "All Frames"
+msgstr "Tüm Kareler"
 
 #: app/src/app/menus.ts
 #: app/src/filters/LiquifyDialog.tsx
@@ -1442,6 +1475,7 @@ msgid "As Is"
 msgstr "Olduğu Gibi"
 
 #: app/src/DocumentDialogs.tsx
+#: app/src/DuplicateLayerDialog.tsx
 msgid "As:"
 msgstr "Adı:"
 
@@ -1477,6 +1511,18 @@ msgstr "En fazla 1000 değiştirme görüntüsü yüklenebilir."
 #: app/src/ScriptDialogs.tsx
 msgid "Attempt to Automatically Align Source Images"
 msgstr "Kaynak Görüntüleri Otomatik Olarak Hizalamayı Dene"
+
+#: app/src/RenderVideoDialog.tsx
+msgid "Audio"
+msgstr "Ses"
+
+#: app/src/AudioTrackRow.tsx
+msgid "Audio Track"
+msgstr "Ses İzi"
+
+#: app/src/AudioTrackRow.tsx
+msgid "Audio Track Volume"
+msgstr "Ses İzi Ses Düzeyi"
 
 #: app/src/app/measureTools.tsx
 #: app/src/FileDialogs.tsx
@@ -2453,6 +2499,7 @@ msgstr "Camera Raw Filtresi…"
 #: app/src/ChannelsPanel.tsx
 #: app/src/ColorDialog.tsx
 #: app/src/DocumentDialogs.tsx
+#: app/src/DuplicateLayerDialog.tsx
 #: app/src/ExportDialogs.tsx
 #: app/src/FileDialogs.tsx
 #: app/src/filters/FilterDialog.tsx
@@ -2465,6 +2512,7 @@ msgstr "Camera Raw Filtresi…"
 #: app/src/ModeDialog.tsx
 #: app/src/PdfDialog.tsx
 #: app/src/RawDialog.tsx
+#: app/src/RenderVideoDialog.tsx
 #: app/src/ScriptDialogs.tsx
 #: app/src/SelectAndMaskDialog.tsx
 #: app/src/shell/ColorPicker.tsx
@@ -2475,6 +2523,7 @@ msgstr "Camera Raw Filtresi…"
 #: app/src/shell/PreferencesDialog.tsx
 #: app/src/shell/TransformBar.tsx
 #: app/src/SvgDialog.tsx
+#: app/src/TimelinePanel.tsx
 #: app/src/TypePanels.tsx
 #: app/src/VariablesDialogs.tsx
 #: app/src/WorkspaceDialog.tsx
@@ -2923,6 +2972,10 @@ msgstr "Not eklemek için Not aracıyla tıkla."
 msgid "Clicking a shape arms the Custom Shape tool."
 msgstr "Bir şekle tıklamak Özel Şekil aracını etkinleştirir."
 
+#: app/src/TimelinePanel.tsx
+msgid "Clip {name}"
+msgstr "Klip {name}"
+
 #: app/src/VariablesDialogs.tsx
 msgid "Clip to Bounding Box"
 msgstr "Sınırlayıcı Kutuya Kırp"
@@ -3070,6 +3123,10 @@ msgstr "{name} öğesini daralt"
 #: app/src/shell/DockSection.tsx
 msgid "Collapse {title}"
 msgstr "{title} bölümünü daralt"
+
+#: app/src/TimelinePanel.tsx
+msgid "Collapse track"
+msgstr "İzi daralt"
 
 #: app/src/HelpDialogs.tsx
 msgid "Collecting…"
@@ -3864,6 +3921,11 @@ msgstr "Katmanları Yükledikten Sonra Akıllı Nesne Oluştur"
 msgid "Create Texture"
 msgstr "Doku Oluştur"
 
+#: app/src/i18n/history.ts
+#: app/src/TimelinePanel.tsx
+msgid "Create Video Timeline"
+msgstr "Video Zaman Çizelgesi Oluştur"
+
 #: app/src/app/typeMenu.ts
 #: app/src/i18n/history.ts
 msgid "Create Work Path"
@@ -3936,6 +3998,10 @@ msgstr "Kırpılıyor…"
 #: app/src/ModeDialog.tsx
 msgid "Cross"
 msgstr "Çarpı"
+
+#: app/src/TimelinePanel.tsx
+msgid "Cross Fade"
+msgstr "Çapraz Solma"
 
 #. placeholder {0}: yesNo(!!env.crossOriginIsolated)
 #: app/src/app/systemInfo.ts
@@ -4047,6 +4113,7 @@ msgstr "Eğriler"
 #: app/src/filters/LensTools.tsx
 #: app/src/levelsCurves.ts
 #: app/src/ModeDialog.tsx
+#: app/src/RenderVideoDialog.tsx
 #: app/src/shell/TransformBar.tsx
 msgid "Custom"
 msgstr "Özel"
@@ -4451,6 +4518,10 @@ msgstr "Kanalı sil"
 msgid "Delete Channel"
 msgstr "Kanalı Sil"
 
+#: app/src/AudioTrackRow.tsx
+msgid "Delete Clip"
+msgstr "Klibi Sil"
+
 #: app/src/i18n/history.ts
 msgid "Delete Color Sampler"
 msgstr "Renk Örnekleyiciyi Sil"
@@ -4475,6 +4546,14 @@ msgstr "Kılavuzu Sil"
 #: app/src/i18n/history.ts
 msgid "Delete Hidden Layers"
 msgstr "Gizli Katmanları Sil"
+
+#: app/src/TimelinePanel.tsx
+msgid "Delete keyframe"
+msgstr "Anahtar kareyi sil"
+
+#: app/src/i18n/history.ts
+msgid "Delete Keyframe"
+msgstr "Anahtar Kareyi Sil"
 
 #: app/src/App.tsx
 #: app/src/LayersPanel.tsx
@@ -4558,6 +4637,10 @@ msgid "Delete the selected step, action or set"
 msgstr "Seçili adımı, eylemi veya kümeyi sil"
 
 #: app/src/i18n/history.ts
+msgid "Delete Transition"
+msgstr "Geçişi Sil"
+
+#: app/src/i18n/history.ts
 msgid "Delete Vector Mask"
 msgstr "Vektörel Maskeyi Sil"
 
@@ -4629,6 +4712,7 @@ msgid "Despeckle"
 msgstr "Lekeleri Temizle"
 
 #: app/src/BatchDialog.tsx
+#: app/src/DuplicateLayerDialog.tsx
 #: app/src/ExportDialogs.tsx
 #: app/src/i18n/choices.ts
 msgid "Destination"
@@ -4744,6 +4828,10 @@ msgstr "Yön Dengesi"
 #: app/src/App.tsx
 msgid "Disable Filter Mask"
 msgstr "Filtre Maskesini Devre Dışı Bırak"
+
+#: app/src/i18n/history.ts
+msgid "Disable Keyframes"
+msgstr "Anahtar Kareleri Devre Dışı Bırak"
 
 #: app/src/app/menus.ts
 #: app/src/i18n/history.ts
@@ -4861,6 +4949,10 @@ msgstr "Belge Sınırları"
 msgid "Document Dimensions"
 msgstr "Belge Ölçüleri"
 
+#: app/src/RenderVideoDialog.tsx
+msgid "Document Frame Rate ({docFps} fps)"
+msgstr "Belge Kare Hızı ({docFps} fps)"
+
 #: app/src/ActionDialogs.tsx
 msgid "Document Has Layers"
 msgstr "Belgede Katmanlar Var"
@@ -4912,6 +5004,19 @@ msgstr "BELGE ADI"
 msgid "Document Profile"
 msgstr "Belge Profili"
 
+#: app/src/i18n/history.ts
+#: app/src/TimelinePanel.tsx
+msgid "Document Settings"
+msgstr "Belge Ayarları"
+
+#: app/src/TimelinePanel.tsx
+msgid "Document Settings…"
+msgstr "Belge Ayarları…"
+
+#: app/src/RenderVideoDialog.tsx
+msgid "Document Size ({w} x {h})"
+msgstr "Belge Boyutu ({w} x {h})"
+
 #: app/src/app/statusInfo.ts
 msgid "Document Sizes"
 msgstr "Belge Boyutları"
@@ -4919,6 +5024,10 @@ msgstr "Belge Boyutları"
 #: app/src/FileDialogs.tsx
 msgid "Document Title"
 msgstr "Belge Başlığı"
+
+#: app/src/DuplicateLayerDialog.tsx
+msgid "Document:"
+msgstr "Belge:"
 
 #: app/src/app/helpers.ts
 #: app/src/i18n/history.ts
@@ -5082,6 +5191,10 @@ msgstr "Kanalı çoğalt"
 msgid "Duplicate Channel"
 msgstr "Kanalı Çoğalt"
 
+#: app/src/DuplicateLayerDialog.tsx
+msgid "Duplicate Group"
+msgstr "Grubu Çoğalt"
+
 #: app/src/DocumentDialogs.tsx
 msgid "Duplicate Image"
 msgstr "Görüntüyü Çoğalt"
@@ -5091,9 +5204,14 @@ msgid "Duplicate layer"
 msgstr "Katmanı çoğalt"
 
 #: app/src/app/menus.ts
+#: app/src/DuplicateLayerDialog.tsx
 #: app/src/i18n/history.ts
 msgid "Duplicate Layer"
 msgstr "Katmanı Çoğalt"
+
+#: app/src/DuplicateLayerDialog.tsx
+msgid "Duplicate Layers"
+msgstr "Katmanları Çoğalt"
 
 #: app/src/DocumentDialogs.tsx
 msgid "Duplicate Merged Layers Only"
@@ -5103,7 +5221,12 @@ msgstr "Yalnızca Birleştirilmiş Katmanları Çoğalt"
 msgid "Duplicate Path Component"
 msgstr "Yol Bileşenini Çoğalt"
 
+#: app/src/DuplicateLayerDialog.tsx
+msgid "Duplicate: {count} layers"
+msgstr "Çoğalt: {count} katman"
+
 #: app/src/DocumentDialogs.tsx
+#: app/src/DuplicateLayerDialog.tsx
 msgid "Duplicate: {source}"
 msgstr "Çoğalt: {source}"
 
@@ -5122,6 +5245,10 @@ msgstr "Çoğaltılıyor…"
 #: app/src/filters/GalleryStack.tsx
 msgid "Duplication"
 msgstr "Çoğaltma"
+
+#: app/src/TimelinePanel.tsx
+msgid "Duration (seconds)"
+msgstr "Süre (saniye)"
 
 #: app/src/filters/labels.ts
 msgid "Dust & Scratches"
@@ -5334,6 +5461,14 @@ msgstr "Her adımı etkinleştir"
 msgid "Enable Filter Mask"
 msgstr "Filtre Maskesini Etkinleştir"
 
+#: app/src/TimelinePanel.tsx
+msgid "Enable keyframe animation for {name}"
+msgstr "{name} için anahtar kare animasyonunu etkinleştir"
+
+#: app/src/i18n/history.ts
+msgid "Enable Keyframes"
+msgstr "Anahtar Kareleri Etkinleştir"
+
 #: app/src/app/menus.ts
 #: app/src/i18n/history.ts
 msgid "Enable Layer Mask"
@@ -5367,6 +5502,10 @@ msgstr "Uç Nokta Hızı (bitiş)"
 #: app/src/filters/labels.ts
 msgid "End Point Speed (start)"
 msgstr "Uç Nokta Hızı (başlangıç)"
+
+#: app/src/TimelinePanel.tsx
+msgid "End transition duration in seconds"
+msgstr "Bitiş geçişinin süresi (saniye)"
 
 #: app/src/levelsCurves.ts
 msgid "Enhance Brightness and Contrast"
@@ -5519,6 +5658,10 @@ msgstr "Seçimi Genişlet"
 #: app/src/ActionsPanel.tsx
 msgid "Expand set"
 msgstr "Kümeyi genişlet"
+
+#: app/src/TimelinePanel.tsx
+msgid "Expand track"
+msgstr "İzi genişlet"
 
 #: app/src/app/menus.ts
 msgid "Expand…"
@@ -5745,6 +5888,7 @@ msgstr "Çarpan"
 
 #: app/src/adjustments.ts
 #: app/src/shell/BrushPanels.tsx
+#: app/src/TimelinePanel.tsx
 msgid "Fade"
 msgstr "Soldur"
 
@@ -5757,6 +5901,10 @@ msgstr "Soldur"
 msgid "Fade {step}"
 msgstr "{step} Soldur"
 
+#: app/src/AudioTrackRow.tsx
+msgid "Fade In (s):"
+msgstr "Girişte solma (sn):"
+
 #: app/src/i18n/errors.ts
 msgid "Fade needs a pixel layer."
 msgstr "Soldur için bir piksel katmanı gerekir."
@@ -5765,9 +5913,21 @@ msgstr "Soldur için bir piksel katmanı gerekir."
 msgid "Fade opacity must be in 0..=100"
 msgstr "Soldurma opaklığı 0..=100 aralığında olmalıdır"
 
+#: app/src/AudioTrackRow.tsx
+msgid "Fade Out (s):"
+msgstr "Çıkışta solma (sn):"
+
 #: app/src/shell/BrushPanels.tsx
 msgid "Fade Steps"
 msgstr "Soldurma Adımları"
+
+#: app/src/TimelinePanel.tsx
+msgid "Fade With Black"
+msgstr "Siyahla Soldur"
+
+#: app/src/TimelinePanel.tsx
+msgid "Fade With White"
+msgstr "Beyazla Soldur"
 
 #: app/src/app/menus.ts
 msgid "Fade…"
@@ -6382,6 +6542,10 @@ msgstr "Sonsuza kadar"
 msgid "Format"
 msgstr "Biçim"
 
+#: app/src/RenderVideoDialog.tsx
+msgid "Format:"
+msgstr "Biçim:"
+
 #: app/src/FindReplaceDialog.tsx
 #: app/src/shell/DeformSession.tsx
 msgid "Forward"
@@ -6409,6 +6573,10 @@ msgstr "Parça"
 msgid "Frame"
 msgstr "Çerçeve"
 
+#: app/src/RenderVideoDialog.tsx
+msgid "Frame {frame} of {frames}"
+msgstr "Kare {frame} / {frames}"
+
 #: app/src/i18n/errors.ts
 msgid "frame animations are not stored in PSD; the current frame is saved"
 msgstr "kare animasyonları PSD içinde saklanmaz; geçerli kare kaydedilir"
@@ -6429,6 +6597,14 @@ msgstr "Saniye cinsinden kare gecikmesi"
 #: app/src/i18n/history.ts
 msgid "Frame from Layers"
 msgstr "Katmanlardan Çerçeve"
+
+#: app/src/TimelinePanel.tsx
+msgid "Frame Rate"
+msgstr "Kare Hızı"
+
+#: app/src/RenderVideoDialog.tsx
+msgid "Frame Rate:"
+msgstr "Kare Hızı:"
 
 #: app/src/filters/labels.ts
 msgid "Frame Width"
@@ -7041,6 +7217,7 @@ msgstr "İbranice"
 #: app/src/filters/labels.ts
 #: app/src/filters/RenderEditors.tsx
 #: app/src/NewDocumentDialog.tsx
+#: app/src/RenderVideoDialog.tsx
 msgid "Height"
 msgstr "Yükseklik"
 
@@ -7246,6 +7423,10 @@ msgstr "Geçmiş"
 #: app/src/shell/tools.ts
 msgid "History Brush"
 msgstr "Geçmişe Dönme Fırçası"
+
+#: app/src/TimelinePanel.tsx
+msgid "Hold"
+msgstr "Tut"
 
 #: app/src/app/Dialogs.tsx
 #: app/src/app/typeMenu.ts
@@ -7529,13 +7710,25 @@ msgstr "{fileName} dosyasından içe aktarıldı: {parts}"
 msgid "Impressionist"
 msgstr "Empresyonist"
 
+#: app/src/AudioTrackRow.tsx
+msgid "In (s):"
+msgstr "Giriş (sn):"
+
 #: app/src/ScriptDialogs.tsx
 msgid "In a folder each type goes into a subfolder named JPEG, PSD, TIFF or PNG."
 msgstr "Bir klasörde her tür, JPEG, PSD, TIFF veya PNG adlı bir alt klasöre gider."
 
+#: app/src/RenderVideoDialog.tsx
+msgid "In and Out (seconds)"
+msgstr "Giriş ve çıkış (saniye)"
+
 #: app/src/filters/LiquifyDialog.tsx
 msgid "In Front"
 msgstr "Önde"
+
+#: app/src/RenderVideoDialog.tsx
+msgid "In point"
+msgstr "Giriş noktası"
 
 #: app/src/FocusAreaDialog.tsx
 msgid "In-Focus Range"
@@ -7764,6 +7957,7 @@ msgstr "Internet Standardı RGB"
 #: app/src/filters/GalleryStack.tsx
 #: app/src/PropertiesPanel.tsx
 #: app/src/shell/GradientEditor.tsx
+#: app/src/TimelinePanel.tsx
 msgid "Interpolation"
 msgstr "Aradeğerleme"
 
@@ -7973,6 +8167,22 @@ msgstr "Klavye Kısayolları ve Menüler"
 #: app/src/app/menus.ts
 msgid "Keyboard Shortcuts…"
 msgstr "Klavye Kısayolları…"
+
+#: app/src/TimelinePanel.tsx
+msgid "Keyframe"
+msgstr "Anahtar kare"
+
+#: app/src/TimelinePanel.tsx
+msgid "Keyframe at {at}"
+msgstr "{at} konumunda anahtar kare"
+
+#: app/src/i18n/history.ts
+msgid "Keyframe Interpolation"
+msgstr "Anahtar Kare Enterpolasyonu"
+
+#: app/src/i18n/errors.ts
+msgid "Keyframing is off for this property."
+msgstr "Bu özellik için anahtar kareler kapalı."
 
 #: app/src/FileDialogs.tsx
 msgid "Keywords"
@@ -8533,6 +8743,7 @@ msgstr "Çizgi"
 #: app/src/layerStyle.ts
 #: app/src/LayerStyleDialog.tsx
 #: app/src/shell/GradientEditor.tsx
+#: app/src/TimelinePanel.tsx
 msgid "Linear"
 msgstr "Doğrusal"
 
@@ -9565,6 +9776,10 @@ msgid "Move Artboard"
 msgstr "Çalışma Yüzeyini Taşı"
 
 #: app/src/i18n/history.ts
+msgid "Move Clip"
+msgstr "Klibi Taşı"
+
+#: app/src/i18n/history.ts
 msgid "Move Copy"
 msgstr "Kopyayı Taşı"
 
@@ -9576,6 +9791,10 @@ msgstr "Aşağı Taşı"
 #: app/src/i18n/history.ts
 msgid "Move Guide"
 msgstr "Kılavuzu Taşı"
+
+#: app/src/i18n/history.ts
+msgid "Move Keyframe"
+msgstr "Anahtar Kareyi Taşı"
 
 #: app/src/i18n/history.ts
 msgid "Move Layer Style"
@@ -9640,6 +9859,14 @@ msgstr "Birden Çok Alev, Çeşitli"
 msgid "Multiply"
 msgstr "Çoğalt"
 
+#: app/src/AudioTrackRow.tsx
+msgid "Mute Audio Track"
+msgstr "Ses İzini Sessize Al"
+
+#: app/src/AudioTrackRow.tsx
+msgid "Mute Clip"
+msgstr "Klibi Sessize Al"
+
 #: app/src/ActionDialogs.tsx
 #: app/src/ActionsPanel.tsx
 #: app/src/app/Dialogs.tsx
@@ -9647,6 +9874,7 @@ msgstr "Çoğalt"
 #: app/src/ChannelsPanel.tsx
 #: app/src/filters/labels.ts
 #: app/src/NewDocumentDialog.tsx
+#: app/src/ScriptDialogs.tsx
 #: app/src/VariablesDialogs.tsx
 #: app/src/WorkspaceDialog.tsx
 msgid "Name"
@@ -9657,7 +9885,9 @@ msgctxt "layer filter"
 msgid "Name"
 msgstr "Ad"
 
+#: app/src/DuplicateLayerDialog.tsx
 #: app/src/PresetManagerDialog.tsx
+#: app/src/RenderVideoDialog.tsx
 msgid "Name:"
 msgstr "Ad:"
 
@@ -9713,6 +9943,7 @@ msgstr "Nötrler M"
 msgid "Neutrals Y"
 msgstr "Nötrler Y"
 
+#: app/src/DuplicateLayerDialog.tsx
 #: app/src/i18n/choices.ts
 #: app/src/shell/ColorPicker.tsx
 #: app/src/ToolPresetsPanel.tsx
@@ -9764,8 +9995,13 @@ msgid "New Fill Layer"
 msgstr "Yeni Dolgu Katmanı"
 
 #: app/src/i18n/history.ts
+msgctxt "animation frame"
 msgid "New Frame"
-msgstr "Yeni Çerçeve"
+msgstr "Yeni Kare"
+
+#: app/src/i18n/history.ts
+msgid "New Frame Layer"
+msgstr "Yeni Çerçeve Katmanı"
 
 #: app/src/App.tsx
 #: app/src/LayersPanel.tsx
@@ -10195,6 +10431,7 @@ msgstr "parazit degradeleri siyahtan beyaza bir degrade olarak içe aktarıldı"
 #: app/src/shell/PreferencesDialog.tsx
 #: app/src/shell/TransformBar.tsx
 #: app/src/shell/typecommands.ts
+#: app/src/TimelinePanel.tsx
 #: app/src/TypePanels.tsx
 #: app/src/VariablesDialogs.tsx
 msgid "None"
@@ -10371,6 +10608,7 @@ msgstr "Yağlı Boya"
 #: app/src/CheckSpellingDialog.tsx
 #: app/src/ColorDialog.tsx
 #: app/src/DocumentDialogs.tsx
+#: app/src/DuplicateLayerDialog.tsx
 #: app/src/ExportDialogs.tsx
 #: app/src/FileDialogs.tsx
 #: app/src/filters/FilterDialog.tsx
@@ -10391,6 +10629,7 @@ msgstr "Yağlı Boya"
 #: app/src/shell/KeyboardDialog.tsx
 #: app/src/shell/PreferencesDialog.tsx
 #: app/src/SvgDialog.tsx
+#: app/src/TimelinePanel.tsx
 #: app/src/TypePanels.tsx
 #: app/src/VariablesDialogs.tsx
 msgid "OK"
@@ -10454,6 +10693,10 @@ msgid "Only pixel layers and smart objects can become frames."
 msgstr "Yalnızca piksel katmanları ve akıllı nesneler kareye dönüştürülebilir."
 
 #: app/src/i18n/errors.ts
+msgid "Only pixel layers without a position lock can be keyframed for position."
+msgstr "Konum için anahtar kareler yalnızca konum kilidi olmayan piksel katmanlarına eklenebilir."
+
+#: app/src/i18n/errors.ts
 msgid "only the first pattern overlay is stored in PSD"
 msgstr "PSD’de yalnızca ilk desenli kaplama saklanır"
 
@@ -10474,6 +10717,7 @@ msgstr "Yalnızca yukarıdan aşağıya ve soldan sağa (-Y h +X w) HDR dosyalar
 #: app/src/shell/BrushPanels.tsx
 #: app/src/shell/GradientEditor.tsx
 #: app/src/shell/tools.ts
+#: app/src/TimelinePanel.tsx
 msgid "Opacity"
 msgstr "Opaklık"
 
@@ -10511,6 +10755,7 @@ msgid "Open Recent"
 msgstr "Son Kullanılanları Aç"
 
 #: app/src/app/menus.ts
+#: app/src/ScriptDialogs.tsx
 msgid "Open…"
 msgstr "Aç…"
 
@@ -10621,9 +10866,17 @@ msgstr "Diğer Tuşlar"
 msgid "Other…"
 msgstr "Diğer…"
 
+#: app/src/AudioTrackRow.tsx
+msgid "Out (s):"
+msgstr "Çıkış (sn):"
+
 #: app/src/filters/GalleryStack.tsx
 msgid "Out From Center"
 msgstr "Merkezden Dışarı"
+
+#: app/src/RenderVideoDialog.tsx
+msgid "Out point"
+msgstr "Çıkış noktası"
 
 #: app/src/LayerStyleDialog.tsx
 msgid "Outer Bevel"
@@ -11358,6 +11611,7 @@ msgid "Platform: {platform}"
 msgstr "Platform: {platform}"
 
 #: app/src/BatchDialog.tsx
+#: app/src/TimelinePanel.tsx
 msgid "Play"
 msgstr "Oynat"
 
@@ -11448,6 +11702,7 @@ msgstr "Portre modu"
 
 #: app/src/app/Dialogs.tsx
 #: app/src/LayerStyleDialog.tsx
+#: app/src/TimelinePanel.tsx
 msgid "Position"
 msgstr "Konum"
 
@@ -11811,6 +12066,10 @@ msgstr "Dörtlü ton"
 msgid "Quality"
 msgstr "Kalite"
 
+#: app/src/RenderVideoDialog.tsx
+msgid "Quality:"
+msgstr "Kalite:"
+
 #: app/src/PropertiesPanel.tsx
 msgid "Quick Actions"
 msgstr "Hızlı Eylemler"
@@ -11870,6 +12129,7 @@ msgstr "Şekilleri Rastgele Yap"
 #: app/src/app/Dialogs.tsx
 #: app/src/app/helpers.ts
 #: app/src/LayerStyleDialog.tsx
+#: app/src/RenderVideoDialog.tsx
 #: app/src/ScriptDialogs.tsx
 #: app/src/shell/tools.ts
 msgid "Range"
@@ -12218,6 +12478,10 @@ msgstr "Bozulmayı Kaldır"
 msgid "Remove JPEG Artifact"
 msgstr "JPEG Artefaktını Kaldır"
 
+#: app/src/TimelinePanel.tsx
+msgid "Remove keyframe at playhead"
+msgstr "Oynatma kafasının konumundaki anahtar kareyi kaldır"
+
 #: app/src/shell/TransformBar.tsx
 msgid "Remove split"
 msgstr "Bölmeyi kaldır"
@@ -12269,8 +12533,18 @@ msgid "Rename…"
 msgstr "Yeniden Adlandır…"
 
 #: app/src/filters/schema.ts
+#: app/src/RenderVideoDialog.tsx
 msgid "Render"
 msgstr "Oluştur"
+
+#: app/src/RenderVideoDialog.tsx
+msgid "Render Video"
+msgstr "Video Oluştur"
+
+#: app/src/app/menus.ts
+#: app/src/AudioTrackRow.tsx
+msgid "Render Video…"
+msgstr "Video Oluştur…"
 
 #: app/src/ColorDialog.tsx
 #: app/src/FileDialogs.tsx
@@ -12839,6 +13113,7 @@ msgstr "Doygunluk ve parlaklık"
 #: app/src/BatchDialog.tsx
 #: app/src/ExportDialogs.tsx
 #: app/src/LayerStyleDialog.tsx
+#: app/src/ScriptDialogs.tsx
 #: app/src/WorkspaceDialog.tsx
 msgid "Save"
 msgstr "Kaydet"
@@ -12872,6 +13147,7 @@ msgid "Save as TIFF"
 msgstr "TIFF Olarak Kaydet"
 
 #: app/src/app/menus.ts
+#: app/src/ScriptDialogs.tsx
 msgid "Save As…"
 msgstr "Farklı Kaydet…"
 
@@ -13067,6 +13343,7 @@ msgid "Screen: {0} × {1} px, pixel ratio {2}"
 msgstr "Ekran: {0} × {1} piksel, piksel oranı {2}"
 
 #: app/src/app/menus.ts
+#: app/src/ScriptDialogs.tsx
 msgid "Scripts"
 msgstr "Komut Dosyaları"
 
@@ -13419,9 +13696,22 @@ msgstr "Küme adı"
 msgid "Set name:"
 msgstr "Takım adı:"
 
+#: app/src/i18n/history.ts
+#: app/src/TimelinePanel.tsx
+msgid "Set Timeline Frame Rate"
+msgstr "Zaman Çizelgesi Kare Hızını Ayarla"
+
+#: app/src/TimelinePanel.tsx
+msgid "Set Timeline Frame Rate…"
+msgstr "Zaman Çizelgesi Kare Hızını Ayarla…"
+
 #: app/src/filters/GalleryStack.tsx
 msgid "Set To Background"
 msgstr "Arka Plana Ayarla"
+
+#: app/src/i18n/history.ts
+msgid "Set Work Area"
+msgstr "Çalışma Alanını Ayarla"
 
 #: app/src/shell/KeyboardDialog.tsx
 msgid "Set:"
@@ -13827,6 +14117,7 @@ msgstr "Tek Satır Dizici"
 #: app/src/filters/LensTools.tsx
 #: app/src/filters/LiquifyDialog.tsx
 #: app/src/FocusAreaDialog.tsx
+#: app/src/RenderVideoDialog.tsx
 #: app/src/SelectAndMaskDialog.tsx
 #: app/src/shell/BrushPanels.tsx
 #: app/src/shell/OptionsBar.tsx
@@ -14365,6 +14656,14 @@ msgstr "Yıldız İçe Girinti"
 msgid "Star ratio"
 msgstr "Yıldız oranı"
 
+#: app/src/AudioTrackRow.tsx
+msgid "Start (s):"
+msgstr "Başlangıç (sn):"
+
+#: app/src/TimelinePanel.tsx
+msgid "Start transition duration in seconds"
+msgstr "Başlangıç geçişinin süresi (saniye)"
+
 #: app/src/BatchDialog.tsx
 msgid "Starting serial #"
 msgstr "Başlangıç seri numarası"
@@ -14429,6 +14728,10 @@ msgstr "Durak Rengi"
 #: app/src/BatchDialog.tsx
 msgid "Stop for Errors"
 msgstr "Hata Durumunda Dur"
+
+#: app/src/TimelinePanel.tsx
+msgid "Stop playback"
+msgstr "Oynatmayı durdur"
 
 #: app/src/ActionsPanel.tsx
 msgid "Stop recording"
@@ -14644,9 +14947,14 @@ msgstr "Yapı"
 #: app/src/MissingFonts.tsx
 #: app/src/shell/tools.ts
 #: app/src/shell/TransformBar.tsx
+#: app/src/TimelinePanel.tsx
 #: app/src/TypePanels.tsx
 msgid "Style"
 msgstr "Stil"
+
+#: app/src/i18n/errors.ts
+msgid "Style keyframes are always Hold."
+msgstr "Stil anahtar kareleri her zaman “Tut” olur."
 
 #: app/src/LayerStyleDialog.tsx
 #: app/src/PresetPanels.tsx
@@ -15006,6 +15314,10 @@ msgstr "Çalışma yüzeyi tuvalin dışında."
 msgid "The BMP file would be larger than 4 GB."
 msgstr "BMP dosyası 4 GB'tan büyük olurdu."
 
+#: app/src/AudioTrackRow.tsx
+msgid "The browser cannot decode the audio file “{file}”."
+msgstr "Tarayıcı “{file}” ses dosyasının kodunu çözemiyor."
+
 #: app/src/i18n/errors.ts
 msgid "The browser cannot play this video file."
 msgstr "Tarayıcı bu video dosyasını oynatamıyor."
@@ -15034,6 +15346,10 @@ msgstr "İçerik geri yazılmadı."
 msgid "The data you are pasting has an embedded color profile that does not match the destination document."
 msgstr "Yapıştırdığınız verilerde hedef belgeyle eşleşmeyen gömülü bir renk profili var."
 
+#: app/src/i18n/errors.ts
+msgid "The destination document is no longer open."
+msgstr "Hedef belge artık açık değil."
+
 #: app/src/ColorDialog.tsx
 msgid "The document “{askFile}” has an embedded color profile that does not match the current {askSpace} working space."
 msgstr "“{askFile}” belgesinin gömülü renk profili, geçerli {askSpace} çalışma alanıyla uyuşmuyor."
@@ -15041,6 +15357,10 @@ msgstr "“{askFile}” belgesinin gömülü renk profili, geçerli {askSpace} �
 #: app/src/i18n/errors.ts
 msgid "The document already has a frame animation."
 msgstr "Belgede zaten bir kare animasyonu var."
+
+#: app/src/i18n/errors.ts
+msgid "The document already has a video timeline."
+msgstr "Belgede zaten bir video zaman çizelgesi var."
 
 #: app/src/App.tsx
 msgid "The document could not be printed: {reason}"
@@ -15057,6 +15377,14 @@ msgstr "Belgede kare animasyonu yok."
 #: app/src/VariablesDialogs.tsx
 msgid "The document has no layer to bind."
 msgstr "Belgede bağlanacak katman yok."
+
+#: app/src/RenderVideoDialog.tsx
+msgid "The document has no timeline. Create a frame animation or add a video layer first."
+msgstr "Belgede zaman çizelgesi yok. Önce bir kare animasyonu oluştur veya bir video katmanı ekle."
+
+#: app/src/i18n/errors.ts
+msgid "The document has no video timeline."
+msgstr "Belgede video zaman çizelgesi yok."
 
 #: app/src/App.tsx
 msgid "The document is not open."
@@ -15077,6 +15405,10 @@ msgstr "İndirilen model bozuk. Yeniden dene."
 #: app/src/BatchDialog.tsx
 msgid "The droplet is saved as a .pbdroplet file. Open it in photobaer (File › Open, or drop it on the window together with images) to run the action on images."
 msgstr "Damlacık .pbdroplet dosyası olarak kaydedilir. Eylemi görüntülerde çalıştırmak için photobaer'da aç (Dosya › Aç veya görüntülerle birlikte pencereye bırak)."
+
+#: app/src/i18n/errors.ts
+msgid "The duration must be more than 0 and at most 3600 seconds."
+msgstr "Süre 0’dan büyük ve en fazla 3600 saniye olmalıdır."
 
 #: app/src/app/Dialogs.tsx
 msgid "The editing runs in this browser tab; photobaer-mcp runs on your computer and only connects the agent to the tab."
@@ -15143,6 +15475,10 @@ msgid "The frame delay must be between 0 and 3600 seconds."
 msgstr "Kare gecikmesi 0 ile 3600 saniye arasında olmalıdır."
 
 #: app/src/i18n/errors.ts
+msgid "The frame rate must be between 1 and 120 fps."
+msgstr "Kare hızı 1 ile 120 fps arasında olmalıdır."
+
+#: app/src/i18n/errors.ts
 msgid "The HDR file is damaged."
 msgstr "HDR dosyası bozuk."
 
@@ -15195,8 +15531,16 @@ msgid "the Intensity of 32-bit shape and type colors is not stored in PSD"
 msgstr "32 bit şekil ve metin renklerinin Yoğunluğu PSD içinde saklanmaz"
 
 #: app/src/i18n/errors.ts
+msgid "The layer has no layer style."
+msgstr "Katmanın katman stili yok."
+
+#: app/src/i18n/errors.ts
 msgid "The layer has no pixels."
 msgstr "Katmanda piksel yok."
+
+#: app/src/i18n/errors.ts
+msgid "The layer has no track in the timeline."
+msgstr "Katmanın zaman çizelgesinde izi yok."
 
 #: app/src/app/presetManager.ts
 msgid "The library is limited to {max} presets."
@@ -15312,6 +15656,10 @@ msgstr "Kaydedilen araç hazır ayarı kitaplığı geçerli bir JSON değil."
 msgid "The scaled replacement image is too large."
 msgstr "Ölçeklenen yerine geçecek görüntü çok büyük."
 
+#: app/src/ScriptDialogs.tsx
+msgid "The script asks for a file."
+msgstr "Komut dosyası bir dosya istiyor."
+
 #: app/src/app/presetManager.ts
 msgid "The section holds too many presets ({max} at most)."
 msgstr "Bölümde çok fazla hazır ayar var (en fazla {max})."
@@ -15368,6 +15716,10 @@ msgstr "Karolu EXR üst bilgisinde karo boyutu yok."
 msgid "The transform was cancelled."
 msgstr "Dönüştürme iptal edildi."
 
+#: app/src/i18n/errors.ts
+msgid "The transition duration must be more than 0 seconds."
+msgstr "Geçiş süresi 0 saniyeden uzun olmalıdır."
+
 #: app/src/DocumentDialogs.tsx
 msgid "The trap can be at most {MAX_TRAP} pixels wide."
 msgstr "Tuzak en fazla {MAX_TRAP} piksel genişliğinde olabilir."
@@ -15387,6 +15739,10 @@ msgstr "Video katmanı artık belgede değil."
 #: app/src/i18n/errors.ts
 msgid "The warped image exceeds the rendering limit."
 msgstr "Eğriltilmiş görüntü oluşturma sınırını aşıyor."
+
+#: app/src/i18n/errors.ts
+msgid "The work area must lie inside the duration and end after it starts."
+msgstr "Çalışma alanı süre içinde olmalı ve başladıktan sonra bitmelidir."
 
 #: app/src/FileDialogs.tsx
 msgid "The XMP is not well-formed. Correct it before you leave Raw Data."
@@ -15425,6 +15781,10 @@ msgid "There is no previous Indexed Color palette."
 msgstr "Önceki Dizinlenmiş Renk paleti yok."
 
 #: app/src/i18n/errors.ts
+msgid "There is no such keyframe."
+msgstr "Böyle bir anahtar kare yok."
+
+#: app/src/i18n/errors.ts
 msgid "There is no work path to save."
 msgstr "Kaydedilecek çalışma yolu yok."
 
@@ -15451,6 +15811,18 @@ msgstr "İnce"
 #: app/src/app/Dialogs.tsx
 msgid "This browser also has WebMCP enabled, so in-browser agents can use the same tools on this tab."
 msgstr "Bu tarayıcıda WebMCP de etkin olduğundan tarayıcı içi aracılar bu sekmede aynı araçları kullanabilir."
+
+#: app/src/RenderVideoDialog.tsx
+msgid "This browser cannot encode audio for this format. The video was saved without sound."
+msgstr "Bu tarayıcı bu biçim için sesi kodlayamıyor. Video sessiz olarak kaydedildi."
+
+#: app/src/RenderVideoDialog.tsx
+msgid "This browser cannot encode video (WebCodecs is missing). Use a current Chrome or Edge."
+msgstr "Bu tarayıcı video kodlayamıyor (WebCodecs eksik). Güncel bir Chrome veya Edge kullan."
+
+#: app/src/RenderVideoDialog.tsx
+msgid "This browser cannot encode WebM or MP4 video at this size."
+msgstr "Bu tarayıcı bu boyutta WebM veya MP4 video kodlayamıyor."
 
 #: app/src/App.tsx
 msgid "This browser cannot link files, so the file was placed embedded."
@@ -15610,6 +15982,10 @@ msgstr "Eğme-Kaydırma"
 #: app/src/TimelinePanel.tsx
 msgid "Timeline"
 msgstr "Zaman Çizelgesi"
+
+#: app/src/TimelinePanel.tsx
+msgid "Timeline panel menu"
+msgstr "Zaman Çizelgesi paneli menüsü"
 
 #: app/src/adjustments.ts
 #: app/src/filters/labels.ts
@@ -15870,6 +16246,14 @@ msgstr "dönüştürme sonucu çok büyük"
 msgid "Transform Selection"
 msgstr "Seçimi Dönüştür"
 
+#: app/src/TimelinePanel.tsx
+msgid "Transition at end"
+msgstr "Sondaki geçiş"
+
+#: app/src/TimelinePanel.tsx
+msgid "Transition at start"
+msgstr "Baştaki geçiş"
+
 #: app/src/FileDialogs.tsx
 msgid "Transmission Reference"
 msgstr "İletim Referansı"
@@ -15957,6 +16341,10 @@ msgstr "Kırp"
 #: app/src/PdfDialog.tsx
 msgid "Trim Box"
 msgstr "Son Boyut Kutusu"
+
+#: app/src/i18n/history.ts
+msgid "Trim Clip"
+msgstr "Klibi Kırp"
 
 #: app/src/ExportDialogs.tsx
 msgid "Trim to layer pixels"
@@ -16154,6 +16542,10 @@ msgstr "Bilinmeyen araç seçeneği: {key}"
 msgid "Unknown tool preset."
 msgstr "Bilinmeyen araç hazır ayarı."
 
+#: app/src/i18n/errors.ts
+msgid "Unknown transition."
+msgstr "Bilinmeyen geçiş."
+
 #: app/src/PropertiesPanel.tsx
 msgid "Unlink corner radii"
 msgstr "Köşe yarıçaplarının bağlantısını kaldır"
@@ -16200,6 +16592,14 @@ msgstr "Bir çalışma yüzeyine dönüştürmeden önce grubun kilidini aç."
 msgid "unmapped"
 msgstr "eşlenmemiş"
 
+#: app/src/AudioTrackRow.tsx
+msgid "Unmute Audio Track"
+msgstr "Ses İzinin Sessizliğini Kaldır"
+
+#: app/src/AudioTrackRow.tsx
+msgid "Unmute Clip"
+msgstr "Klibin Sessizliğini Kaldır"
+
 #: app/src/MissingFonts.tsx
 msgid "Unresolved fonts keep their current rendering until the text is edited. Original font names are kept; choose permanent replacements now or later from the Type menu."
 msgstr "Çözümlenmemiş yazı tipleri, metin düzenlenene kadar mevcut görünümlerini korur. Özgün yazı tipi adları saklanır; kalıcı değişiklikleri şimdi veya daha sonra Yazı menüsünden seç."
@@ -16220,6 +16620,7 @@ msgstr "Etiketsiz ({assumed} olarak kabul edilir)"
 msgid "Untagged {mode}"
 msgstr "Etiketsiz {mode}"
 
+#: app/src/DuplicateLayerDialog.tsx
 #: app/src/NewDocumentDialog.tsx
 msgid "Untitled"
 msgstr "Adsız"
@@ -16593,6 +16994,10 @@ msgstr "Yalnızca görünen katmanlar"
 msgid "Vivid Light"
 msgstr "Canlı Işık"
 
+#: app/src/AudioTrackRow.tsx
+msgid "Volume:"
+msgstr "Ses düzeyi:"
+
 #: app/src/ExportDialogs.tsx
 #: app/src/PropertiesPanel.tsx
 #: app/src/ScriptDialogs.tsx
@@ -16817,6 +17222,7 @@ msgstr "Geniş Keskin"
 #: app/src/filters/labels.ts
 #: app/src/NewDocumentDialog.tsx
 #: app/src/PropertiesPanel.tsx
+#: app/src/RenderVideoDialog.tsx
 #: app/src/shell/tools.ts
 msgid "Width"
 msgstr "Genişlik"
@@ -16873,6 +17279,19 @@ msgstr "Şundan Uzun Sözcükler"
 #: app/src/CheckSpellingDialog.tsx
 msgid "Words you add in Check Spelling appear here."
 msgstr "Yazım Denetimi’nde eklediğiniz sözcükler burada görünür."
+
+#: app/src/RenderVideoDialog.tsx
+#: app/src/TimelinePanel.tsx
+msgid "Work Area"
+msgstr "Çalışma Alanı"
+
+#: app/src/TimelinePanel.tsx
+msgid "Work area end"
+msgstr "Çalışma alanı sonu"
+
+#: app/src/TimelinePanel.tsx
+msgid "Work area start"
+msgstr "Çalışma alanı başlangıcı"
 
 #: app/src/App.tsx
 #: app/src/PathsPanel.tsx

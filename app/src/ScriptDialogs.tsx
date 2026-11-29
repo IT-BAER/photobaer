@@ -151,6 +151,56 @@ export function ImageProcessorDialog({ ref, start }: { ref: Ref<ScriptDialogHand
   );
 }
 
+// File > Scripts > Browse: photobaer .js, ExtendScript .jsx (with the files it #includes) and UXP .psjs.
+export const SCRIPT_ACCEPT = '.js,.jsx,.jsxinc,.psjs,text/javascript';
+
+export interface ScriptFileHandle {
+  pick(o: { title: string; accept: string; multiple: boolean }): Promise<File[] | null>;
+  name(o: { title: string; name: string }): Promise<string | null>;
+}
+type Ask = { kind: 'open'; title: string; accept: string; multiple: boolean; done: (f: File[] | null) => void } | { kind: 'save'; title: string; done: (n: string | null) => void };
+
+// A running script's open and save dialogs (File.openDialog, saveDlg, getFileForOpening/Saving): the file picker
+// needs a click on the page, so the script waits behind this dialog.
+export function ScriptFileDialog({ ref }: { ref: Ref<ScriptFileHandle> }) {
+  const dialog = useRef<HTMLDialogElement>(null);
+  const [ask, setAsk] = useState<Ask | null>(null);
+  const [name, setName] = useState('');
+  const finish = (v: File[] | string | null) => {
+    if (!ask) return;
+    if (ask.kind === 'open') ask.done(v as File[] | null); else ask.done(v as string | null);
+    setAsk(null);
+    dialog.current?.close();
+  };
+  useImperativeHandle(ref, () => ({
+    pick: o => new Promise(done => { setAsk({ kind: 'open', ...o, done }); dialog.current?.showModal(); }),
+    name: o => new Promise(done => { setName(o.name); setAsk({ kind: 'save', title: o.title, done }); dialog.current?.showModal(); }),
+  }));
+  function choose() {
+    if (ask?.kind !== 'open') return;
+    const input = Object.assign(document.createElement('input'), { type: 'file', multiple: ask.multiple, accept: ask.accept });
+    input.onchange = () => finish(input.files?.length ? [...input.files] : null);
+    input.click();
+  }
+  return (
+    <dialog ref={dialog} className="mode-dialog" aria-label={t`Scripts`} onCancel={() => finish(null)}>
+      <form onSubmit={e => { e.preventDefault(); if (ask?.kind === 'save' && name.trim()) finish(name.trim()); }}>
+        <h2>{ask?.kind === 'save' ? <Trans>Save As…</Trans> : <Trans>Open…</Trans>}</h2>
+        {ask?.title && <p className="hint">{ask.title}</p>}
+        {ask?.kind === 'save'
+          ? <label><Trans>Name</Trans> <input aria-label={t`Name`} value={name} maxLength={255} onChange={e => setName(e.currentTarget.value)} autoFocus /></label>
+          : <p className="hint"><Trans>The script asks for a file.</Trans></p>}
+        <div className="actions">
+          <button type="button" onClick={() => finish(null)}><Trans>Cancel</Trans></button>
+          {ask?.kind === 'save'
+            ? <button type="submit" className="primary" disabled={!name.trim()}><Trans>Save</Trans></button>
+            : <button type="button" className="primary" onClick={choose}><Trans>Choose…</Trans></button>}
+        </div>
+      </form>
+    </dialog>
+  );
+}
+
 type OpenFiles = { (): Thenable };
 interface Thenable { then(f: (files: File[]) => unknown): unknown }
 const STAT_NAMES: Record<StackStat, MessageDescriptor> = {

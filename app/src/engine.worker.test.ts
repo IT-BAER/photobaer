@@ -1835,6 +1835,51 @@ test('moveFloat on a big layer caps the whole image and adds a sharp image of th
   await call('moveLayerCancel');
 });
 
+test('moveFloatPrepare: the press gets the same float, the layer shows until then, an edit or another view drops it', async () => {
+  type Img = { image: { x: number; y: number; w: number; h: number; f: number }; data: ArrayBuffer; pending?: boolean };
+  const bytes = (f: Img) => [f.image.x, f.image.y, f.image.w, f.image.h, f.image.f, ...new Uint8Array(f.data)].join();
+  const view = [0, 0, 64, 64];
+  for (const shadow of [false, true]) {
+    await call('init');
+    await call('newDoc', 64, 64, 8, [255, 0, 0, 255]);
+    const id = ((await call('layerFromBackground', 1, { name: 'L' })).result as { layers: LayerNode[] }).layers[0].id;
+    if (shadow) await call('setLayerStyle', id, { ...emptyStyle(), drop_shadows: [defaultEffect('drop_shadows')] }, defaultBlending(), 1, null);
+    await call('moveLayerBegin', id, false, 'Move');
+    const ref = (await call('moveFloat', 0.5, view)).result as Img;
+    await call('moveLayerCancel');
+    assert.equal((await call('moveFloatPrepare', id, 0.5, view)).result, true);
+    assert.deepEqual(await px(5, 5), [255, 0, 0, 255], 'the layer still shows after a prepare');
+    await call('moveLayerBegin', id, false, 'Move');
+    const got = (await call('moveFloat', 0.5, view)).result as Img;
+    assert.equal(bytes(got), bytes(ref), shadow ? 'split float' : 'plain float');
+    assert.deepEqual((await call('sample', 5, 5, 1, null)).result, [0, 0, 0, 0], 'the press hides the layer');
+    await call('moveLayerCancel');
+    // A prepare for another view, then a move: the next press builds its own float at the new position.
+    await call('moveFloatPrepare', id, 0.5, [0, 0, 32, 32]);
+    await call('moveLayerBegin', id, false, 'Move');
+    await call('moveLayerStep', 4, 0);
+    await call('moveLayerCommit');
+    await call('moveFloatPrepare', id, 0.5, view);
+    await call('moveLayerBegin', id, false, 'Move');
+    const moved = (await call('moveFloat', 0.5, view)).result as Img;
+    if (!shadow) assert.equal(moved.image.x, 4, 'the float starts at the moved position');
+    assert.notEqual(bytes(moved), bytes(ref));
+    await call('moveLayerCancel');
+  }
+});
+
+test('moveFloatPrepare inside an open move does nothing and keeps the move open', async () => {
+  await call('init');
+  await call('newDoc', 16, 16, 8, [255, 0, 0, 255]);
+  const id = ((await call('layerFromBackground', 1, { name: 'L' })).result as { layers: LayerNode[] }).layers[0].id;
+  await call('moveLayerBegin', id, false, 'Move');
+  await call('moveLayerStep', 2, 0);
+  assert.equal((await call('moveFloatPrepare', id, 1, [0, 0, 16, 16])).result, false);
+  await call('moveLayerStep', 3, 0);
+  assert.equal(((await call('moveLayerCommit')).result as { undoLabel: string }).undoLabel, 'Move');
+  assert.deepEqual(await px(2, 5), [0, 0, 0, 0], 'one move of 3 px');
+});
+
 test('a floated move lands with its step as one Move', async () => {
   await call('init');
   await call('newDoc', 16, 16, 8, [255, 0, 0, 255]);
@@ -4936,14 +4981,14 @@ test('M9 tools: annotations are one undoable step, Straighten Layer levels pixel
   const bad = await call('straightenLayer', bg, Number.NaN);
   assert.ok(bad.error, 'a NaN angle is refused');
   const f = (await call('newFrame', { x: 10, y: 10, w: 30, h: 20 }, 'ellipse', bg)).result as Info & { created: number };
-  assert.equal(f.undoLabel, 'New Frame');
+  assert.equal(f.undoLabel, 'New Frame Layer');
   const frame = f.layers.find(l => l.id === f.created)!;
   assert.equal(frame.kind, 'group');
   assert.equal(frame.vector_mask!.path.subpaths.length, 1);
   const top = ((await call('addLayer', f.created)).result as Info & { created: number }).created;
   const g = (await call('newFrame', { x: 0, y: 0, w: 20, h: 20 }, 'rectangle', top, true)).result as Info & { created: number };
   assert.deepEqual(g.layers.find(l => l.id === g.created)!.children!.map(c => c.id), [top], 'the layer becomes the frame content');
-  assert.equal(g.history.labels.at(-1), 'New Frame', 'one step');
+  assert.equal(g.history.labels.at(-1), 'New Frame Layer', 'one step');
   const ab = (await call('newArtboardAt', 'Artboard 1', [120, 10, 220, 90], { type: 'white' })).result as Info & { created: number };
   assert.equal(ab.undoLabel, 'New Artboard');
   assert.deepEqual(ab.layers.find(l => l.id === ab.created)!.artboard!.rect, [120, 10, 220, 90]);

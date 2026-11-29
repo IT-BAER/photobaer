@@ -261,3 +261,40 @@ fn a_feather_of_1000_renders_a_tile_quickly() {
     let limit = if cfg!(debug_assertions) { 20.0 } else { 2.0 };
     assert!(s < limit, "{s} s");
 }
+
+#[test]
+fn a_vector_mask_plane_is_the_same_whatever_region_origin_renders_it() {
+    let p = |x: f64, y: f64| json!([x, y, x, y, x, y]);
+    let path = |v: serde_json::Value| -> VectorPath { serde_json::from_value(json!({ "fill_rule": "nonzero", "subpaths": v })).unwrap() };
+    let doc = (600u32, 500u32);
+    let paths = [
+        path(json!([
+            { "closed": true, "op": "combine", "points": [p(70.3, 55.7), p(480.13, 60.9), p(350.77, 420.41), p(65.2, 300.6)] },
+            { "closed": true, "op": "subtract", "points": [p(200.1, 150.3), p(260.7, 151.9), p(230.33, 211.1)] }
+        ])),
+        // Edges through pixel centres at slopes that do not divide exactly: coverage 0.5 that a rounding error flips.
+        path(json!([{ "closed": true, "op": "combine", "points": [p(20.5, 10.5), p(120.5, 310.5), p(527.5, 450.5), p(590.5, 3.5)] }])),
+    ];
+    // Odd offsets, edges cut through the anti-aliased boundary, outside the document and past it.
+    let mut regions: Vec<(i64, i64, usize)> = vec![(0, 0, 256), (37, 13, 300), (-5, -9, 77), (69, 54, 3), (255, 1, 129), (479, 299, 140), (-20, 400, 650)];
+    regions.extend((0..24).map(|i| ((i * 37 % 541) as i64 - 10, (i * 53 % 467) as i64 - 10, 64 + i as usize * 7)));
+    let cases = [(0.0, false, 0u32), (2.0, false, 0), (2.0, true, 1), (80.0, true, 0), (7.5, false, 2)];
+    for (path, (feather, inverted, level)) in paths.iter().flat_map(|p| cases.iter().map(move |c| (p, *c))) {
+        let m = vmask(path.clone(), inverted, 0.9, feather).unwrap();
+        let (x0, y0, n) = (-30i64, -30i64, 700usize);
+        let whole = super::feather_plane(&m, doc, level, x0, y0, n, n, super::FEATHER_MAX);
+        for &(rx, ry, rn) in &regions {
+            let part = super::feather_plane(&m, doc, level, rx, ry, rn, rn, super::FEATHER_MAX);
+            for y in 0..rn as i64 {
+                for x in 0..rn as i64 {
+                    let (wx, wy) = (rx + x - x0, ry + y - y0);
+                    if wx < 0 || wy < 0 || wx >= n as i64 || wy >= n as i64 {
+                        continue;
+                    }
+                    let (a, b) = (part[(y * rn as i64 + x) as usize], whole[(wy * n as i64 + wx) as usize]);
+                    assert_eq!(a.to_bits(), b.to_bits(), "feather {feather} level {level}: region ({rx}, {ry}) px ({x}, {y}): {a} vs {b}");
+                }
+            }
+        }
+    }
+}

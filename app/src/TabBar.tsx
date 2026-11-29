@@ -3,6 +3,7 @@ import { X } from 'lucide-react';
 import { useRef, useState, type PointerEvent as ReactPointerEvent } from 'react';
 import type { DocInfo } from './worker/types.ts';
 import { getPreferences } from './shell/preferences.ts';
+import { hoverStep, layerDrag, type Hover } from './app/layerDrag.ts';
 
 // A tab drag: the tab follows the pointer by `dx`; the tabs it passes slide aside; `rects` are measured at the start.
 interface Drag { key: string; from: number; to: number; x0: number; dx: number; rects: { left: number; width: number }[]; moved: boolean; dropped: boolean }
@@ -14,6 +15,7 @@ export function dropIndex(rects: { left: number; width: number }[], from: number
 }
 
 // One tab per open document; the active document's size and depth show in its tooltip. Tabs reorder by drag.
+// Layers dragged from the Layers panel switch to a tab they hover over (layerDrag.ts).
 export function TabBar({ doc, switchTo, close, move }: { doc: DocInfo; switchTo: (key: string) => void; close: (key: string) => void; move: (key: string, to: number) => Promise<void> }) {
   const bar = useRef<HTMLDivElement>(null);
   const [drag, setState] = useState<Drag | null>(null);
@@ -21,6 +23,13 @@ export function TabBar({ doc, switchTo, close, move }: { doc: DocInfo; switchTo:
   const { width, height, depth } = doc;
   const live = useRef<Drag | null>(null);
   const setDrag = (d: Drag | null) => { live.current = d; setState(d); };
+  const hover = useRef<Hover>(null);
+  const layerHover = (key: string | null) => {
+    if (!layerDrag()) return;
+    const r = hoverStep(hover.current, key, doc.key, performance.now());
+    hover.current = r.hover;
+    if (r.switchTo) switchTo(r.switchTo);
+  };
 
   const down = (e: ReactPointerEvent<HTMLDivElement>, i: number) => {
     if (e.button !== 0 || (e.target as HTMLElement).closest('button') || doc.docs.length < 2) return;
@@ -58,13 +67,15 @@ ${width} x ${height} px, ${depth}-bit`;
   };
 
   return (
-    <div ref={bar} className={`tab-bar${drag?.moved ? ' dragging' : ''}${getPreferences().largeTabs ? ' large' : ''}`} role="tablist" aria-label={t`Open documents`}>
+    <div ref={bar} className={`tab-bar${drag?.moved ? ' dragging' : ''}${getPreferences().largeTabs ? ' large' : ''}`} role="tablist" aria-label={t`Open documents`}
+      onDragLeave={e => { if (!e.currentTarget.contains(e.relatedTarget as Node | null)) layerHover(null); }}>
       {doc.docs.map((tab, i) => {
         const dragged = drag?.moved && i === drag.from;
         return (
           <div key={tab.key} className={`doc-tab${tab.active ? ' active' : ''}${dragged ? ' drag' : ''}`} role="tab" aria-selected={tab.active} tabIndex={tab.active ? 0 : -1}
             title={tab.active ? activeTitle(tab.name) : tab.name}
             style={drag?.moved ? { transform: `translateX(${offset(i)}px)`, transition: dragged && !drag.dropped ? 'none' : 'transform 150ms ease' } : undefined}
+            onDragOver={() => layerHover(tab.key)}
             onPointerDown={e => down(e, i)} onPointerMove={pointerMove} onPointerUp={up} onPointerCancel={() => setDrag(null)}
             onClick={() => { if (!live.current?.moved && !tab.active) switchTo(tab.key); }}
             onAuxClick={e => { if (e.button === 1) { e.preventDefault(); close(tab.key); } }}

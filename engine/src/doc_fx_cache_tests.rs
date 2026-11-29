@@ -257,6 +257,71 @@ fn masks_and_layer_options_match_the_per_tile_path() {
     }
 }
 
+#[test]
+fn a_moved_vector_masked_layer_reuses_its_effect_planes() {
+    let shadow = styles().into_iter().find(|s| s.0 == "drop shadow").unwrap().1;
+    let pixel = |s: &str| doc_with(s);
+    for (kind, make) in [("pixel", &pixel as &dyn Fn(&str) -> (Document, u32)), ("shape", &shape_doc)] {
+        for feather in [0.0, 2.0] {
+            let (mut d, id) = make(&shadow);
+            d.set_vector_mask(id, &vector_mask(feather, false)).unwrap();
+            assert_same(&render(&d, false), &render(&d, true), &format!("{kind} feather {feather}"));
+            let moves = [(37, 13), (256, 0), (-5, 3)];
+            for (i, &(dx, dy)) in moves.iter().enumerate() {
+                d.offset_layer(id, dx, dy).unwrap();
+                let renders = level0_renders(&d);
+                assert_eq!(renders, 0, "{kind} feather {feather} moved by ({dx}, {dy}): no effect plane renders again");
+                // The same moves on a new document: nothing cached.
+                let (mut fresh, fid) = make(&shadow);
+                fresh.set_vector_mask(fid, &vector_mask(feather, false)).unwrap();
+                moves[..=i].iter().for_each(|&(mx, my)| fresh.offset_layer(fid, mx, my).unwrap());
+                let what = format!("{kind} feather {feather} after ({dx}, {dy})");
+                assert_same(&level0(&d, false), &level0(&fresh, false), &what);
+                assert_same(&render(&d, false), &render(&d, true), &what);
+            }
+        }
+    }
+}
+
+// Level 0 tiles after a move of a 2000 x 2000 px vector-masked layer with a drop shadow: per document
+// tile (the path vector-masked layers took before) and from layer-space windows.
+// cargo test --release --manifest-path engine/Cargo.toml bench_vector_masked_move -- --ignored --nocapture
+#[test]
+#[ignore = "timing guide, not a gate"]
+fn bench_vector_masked_move() {
+    use std::time::Instant;
+    let p = |x: f64, y: f64| json!([x, y, x, y, x, y]);
+    let vm = json!({
+        "path": { "fill_rule": "nonzero", "subpaths": [
+            { "closed": true, "op": "combine", "points": [p(210.3, 160.7), p(2050.13, 230.9), p(1900.77, 2010.41), p(150.2, 1800.6)] }
+        ] },
+        "enabled": true, "linked": true, "inverted": false, "density": 1.0, "feather": 0.0
+    })
+    .to_string();
+    for legacy in [true, false] {
+        let mut d = Document::new(2400, 2400, 8).unwrap();
+        d.fill(1, Target::Pixels, 255, 255, 255, 255).unwrap();
+        let id = d.add_layer("big", 1).unwrap();
+        let n = 2000usize;
+        let px: Vec<u8> = (0..n * n).flat_map(|i| [(i % 251) as u8, (i / n % 253) as u8, 9, 255]).collect();
+        d.put_rgba8(id, 100, 100, n as u32, n as u32, &px).unwrap();
+        d.set_style(id, &styles().into_iter().find(|s| s.0 == "drop shadow").unwrap().1).unwrap();
+        d.set_vector_mask(id, &vm).unwrap();
+        level0(&d, legacy);
+        let mut ms: Vec<f64> = (0..5)
+            .map(|i| {
+                d.offset_layer(id, if i % 2 == 0 { 37 } else { -21 }, 13).unwrap();
+                let t = Instant::now();
+                level0(&d, legacy);
+                t.elapsed().as_secs_f64() * 1000.0
+            })
+            .collect();
+        ms.sort_by(f64::total_cmp);
+        let (nx, ny) = d.level_tiles(0);
+        println!("bench_vector_masked_move: {}: {:.1} ms for {} tiles after a move", if legacy { "per tile" } else { "layer space" }, ms[ms.len() / 2], nx * ny);
+    }
+}
+
 /// A linked vector mask over a quad around `doc_with`'s ellipse, at fractional points.
 fn vector_mask(feather: f64, inverted: bool) -> String {
     let p = |x: f64, y: f64| json!([x, y, x, y, x, y]);

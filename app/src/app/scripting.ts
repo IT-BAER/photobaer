@@ -1,7 +1,10 @@
-// File > Scripts > Browse: a user script runs in its own Worker (no DOM); `app` in the script is a
-// proxy whose calls the page answers through `scriptHost`. The API is documented in docs/scripting.md.
+// File > Scripts > Browse: a user script runs in its own Worker (no DOM). A photobaer .js script gets `app`, a
+// proxy whose calls the page answers through `scriptHost`; ExtendScript (.jsx) and UXP (.psjs) scripts run in
+// script.worker.ts over the Photoshop DOM, blocking on the page's answers (scriptBridge.ts). See docs/scripting.md.
 import { NO_RECORD } from '../actions.ts';
 import type { DocInfo } from '../worker/types.ts';
+import { syncServer, type BridgeMessage } from './scriptBridge.ts';
+import type { ScriptStart } from './script.worker.ts';
 
 export interface ScriptDeps {
   doc(): DocInfo | null;
@@ -11,6 +14,14 @@ export interface ScriptDeps {
   open(name: string, bytes: Uint8Array): Promise<DocInfo | null>;
   save(name: string): Promise<void>;
   close(): Promise<DocInfo | null>;
+  confirm(message: string): boolean | Promise<boolean>;
+  prompt(message: string, value: string): string | null | Promise<string | null>;
+  // Makes the open document `key` the active one; returns it.
+  activate(key: string): Promise<DocInfo | null>;
+  newDoc(width: number, height: number, resolution: number, name: string, mode: 'rgb' | 'gray' | 'cmyk' | 'lab' | 'bitmap', bg: [number, number, number, number] | null): Promise<DocInfo | null>;
+  // The script's open and save dialogs: picked files (null: cancelled) and a file name.
+  pickFiles(o: { title: string; accept: string; multiple: boolean }): Promise<File[] | null>;
+  askName(o: { title: string; name: string }): Promise<string | null>;
 }
 
 // The script's `app` object; the user text runs as the body of an async function.
@@ -63,6 +74,21 @@ export async function scriptHost(kind: string, op: unknown, args: unknown, deps:
     if (!deps.doc()) throw new Error('There is no document to close.');
     return deps.close();
   }
+  if (kind === 'confirm') return !!await deps.confirm(String(a[0]));
+  if (kind === 'prompt') { const r = await deps.prompt(String(a[0]), a[1] == null ? '' : String(a[1])); return r == null ? null : String(r); }
+  if (kind === 'activate') {
+    if (!deps.doc()?.docs.some(t => t.key === a[0])) throw new Error('There is no open document with that key.');
+    return deps.activate(String(a[0]));
+  }
+  if (kind === 'newDoc') {
+    const [w, h, res] = [a[0], a[1], a[2]].map(Number);
+    const size = (v: number, what: string) => { if (!Number.isInteger(v) || v < 1 || v > 300000) throw new Error(`New document ${what}: 1 to 300000 px.`); };
+    size(w, 'width'); size(h, 'height');
+    if (!(res > 0 && res <= 10000)) throw new Error('New document resolution: 1 to 10000 ppi.');
+    const mode = (['rgb', 'gray', 'cmyk', 'lab', 'bitmap'] as const).find(m => m === a[4]) ?? 'rgb';
+    const bg = Array.isArray(a[5]) && a[5].length === 4 ? a[5].map(v => Math.min(255, Math.max(0, Number(v) || 0))) as [number, number, number, number] : null;
+    return deps.newDoc(w, h, res, String(a[3] ?? ''), mode, bg);
+  }
   if (kind !== 'call') throw new Error(`Unknown request "${kind}".`);
   if (typeof op !== 'string' || !/^[a-z][A-Za-z0-9]*$/.test(op) || op in Object.prototype || NO_RECORD.has(op)) throw new Error(`"${String(op)}" cannot run in a script.`);
   if (!deps.doc()) throw new Error('Open a document first.');
@@ -88,4 +114,92 @@ export function runScript(text: string, deps: ScriptDeps, signal?: AbortSignal):
       }
     };
   });
+}
+
+export type Runtime = 'js' | 'extendscript' | 'uxp';
+const JSXBIN = 'Compiled ExtendScript (.jsxbin) cannot run in photobaer: use the .jsx source.';
+
+// .jsx is ExtendScript, .psjs or a script that requires 'photoshop'/'uxp' is UXP, other .js the photobaer API.
+export function scriptRuntime(name: string, text: string): Runtime {
+  if (/\.jsxbin$/i.test(name) || text.startsWith('@JSXBIN@')) throw new Error(JSXBIN);
+  if (/\.jsx(?:inc)?$/i.test(name)) return 'extendscript';
+  if (/\.psjs$/i.test(name) || /\brequire\s*\(\s*['"](?:photoshop|uxp)['"]\s*\)/.test(text)) return 'uxp';
+  return 'js';
+}
+
+const INCLUDES = /^[ \t]*(?:#|\/\/[ \t]*@)include[ \t]+(["']?)(.+?)\1[ \t]*;?[ \t]*$/gm;
+const base = (p: string) => p.trim().replace(/^.*[\\/]/, '').toLowerCase();
+
+// The script among the picked files: the one no other picked file #includes.
+export function pickMain<T extends { name: string; text: string }>(files: T[]): T {
+  if (files.length === 1) return files[0];
+  const included = new Set(files.flatMap(f => [...f.text.matchAll(INCLUDES)].map(m => base(m[2]))));
+  const mains = files.filter(f => !included.has(base(f.name)) && /\.(jsx|psjs|js)$/i.test(f.name));
+  if (mains.length !== 1) throw new Error('Pick one script, plus the files it #includes.');
+  return mains[0];
+}
+
+// The page side of a script worker's requests: picked files by token, the script's dialogs, then scriptHost.
+function syncAnswer(deps: ScriptDeps, files: Map<string, File>) {
+  const add = (f: File) => { const token = `d${files.size + 1}`; files.set(token, f); return { token, name: f.name }; };
+  const picked = (token: unknown) => {
+    const f = files.get(String(token));
+    if (!f) throw new Error('That file was not picked.');
+    return f;
+  };
+  return async (kind: string, op: string | null, args: unknown[]): Promise<unknown> => {
+    if (kind === 'openFile') { const f = picked(args[0]); return deps.open(f.name, new Uint8Array(await f.arrayBuffer())); }
+    if (kind === 'readFile') return picked(args[0]).text();
+    if (kind === 'openDialog') {
+      const got = await deps.pickFiles({ title: String(args[0] ?? ''), accept: String(args[1] ?? ''), multiple: !!args[2] });
+      return got ? got.map(add) : null;
+    }
+    if (kind === 'saveDialog') return deps.askName({ title: String(args[0] ?? ''), name: String(args[1] ?? '') });
+    return scriptHost(kind, op, args, deps);
+  };
+}
+
+export type WorkerMessage = BridgeMessage | { done: true; error?: string };
+
+// Starts `start` on a worker reached through `post`; returns the handler for the worker's messages.
+export function scriptSession(post: (m: unknown) => void, start: ScriptStart, deps: ScriptDeps, files: Map<string, File>, end: (err?: string) => void) {
+  const serve = syncServer(syncAnswer(deps, files));
+  post({ start });
+  return (m: WorkerMessage) => {
+    if ('done' in m) end(m.error);
+    else void serve(m);
+  };
+}
+
+function runSync(start: ScriptStart, deps: ScriptDeps, files: Map<string, File>, signal?: AbortSignal): Promise<void> {
+  if (typeof SharedArrayBuffer === 'undefined' || !globalThis.crossOriginIsolated) {
+    return Promise.reject(new Error('ExtendScript and UXP scripts need a cross-origin isolated page (the COOP and COEP headers in README).'));
+  }
+  const w = new Worker(new URL('./script.worker.ts', import.meta.url), { type: 'module' });
+  return new Promise<void>((resolve, reject) => {
+    const end = (err?: string) => { w.terminate(); if (err === undefined) resolve(); else reject(new Error(err)); };
+    signal?.addEventListener('abort', () => end('The script was stopped.'));
+    w.onerror = e => { e.preventDefault(); end(e.message || 'The script could not start.'); };
+    const onMessage = scriptSession(m => w.postMessage(m), start, deps, files, end);
+    w.onmessage = e => onMessage(e.data as WorkerMessage);
+  });
+}
+
+// File > Scripts > Browse with the picked files: the main script runs, the others serve its #include and File reads.
+export async function runScriptFiles(picked: File[], deps: ScriptDeps, signal?: AbortSignal): Promise<void> {
+  const texts = await Promise.all(picked.map(async f => ({ name: f.name, text: await f.text(), file: f })));
+  const main = pickMain(texts);
+  try {
+    const runtime = scriptRuntime(main.name, main.text);
+    if (runtime === 'js') return await runScript(main.text, deps, signal);
+    const files = new Map<string, File>();
+    texts.forEach((t, i) => files.set(`p${i + 1}`, t.file));
+    await runSync({
+      runtime, name: main.name, text: main.text,
+      includes: texts.filter(t => t !== main).map(t => [t.name, t.text]),
+      files: [...files].map(([token, f]) => ({ token, name: f.name })),
+    }, deps, files, signal);
+  } catch (e) {
+    throw new Error(`${main.name}: ${e instanceof Error ? e.message : String(e)}`);
+  }
 }
